@@ -68,11 +68,21 @@ The cloud colour matters. Click the cloud to switch it.
 - The orange cloud gives the app HTTPS. Without it, browsers refuse to run the app.
 - The grey cloud lets devices reach the relay server directly. Cloudflare can't carry that traffic, so with an orange cloud the relay silently stops working.
 
-**1b. Go to SSL/TLS → Overview and choose Flexible.**
+**1b. Choose how Cloudflare reaches your server.** Pick one:
 
-**1c. Go to SSL/TLS → Edge Certificates and turn on Always Use HTTPS.** The app only works over HTTPS, so this sends anyone who types `http://` to the right place.
+- **Recommended: Full (strict).** The connection from Cloudflare to your server is encrypted too. The installer sets it all up if you give it a Cloudflare API token. Make one now:
+  1. Click your profile icon (top right) → **My Profile** → **API Tokens** → **Create Token** → **Create Custom Token**.
+  2. Give it any name. Under **Permissions**, add these three rows:
+     - **Zone** · **SSL and Certificates** · **Edit**
+     - **Zone** · **Zone Settings** · **Edit**
+     - **Zone** · **Zone** · **Read**
+  3. Under **Zone Resources**: **Include** · **Specific zone** · your domain.
+  4. **Continue to summary** → **Create Token**, and copy the token. You paste it into the installer in Step 3; it isn't saved anywhere.
 
-> Already using Full or Full (strict) for this domain? That works too, but the server then needs a certificate. See [Full (strict)](docs/ARCHITECTURE.md#flexible-mode) after installing.
+  Leave the SSL/TLS mode as it is: the installer switches it to Full (strict) itself, after checking that everything works.
+- **Simpler: Flexible.** Go to **SSL/TLS → Overview** and choose **Flexible**. You can switch to Full (strict) any time later with `sudo ./yourfile https`.
+
+**1c. Only if you chose Flexible: go to SSL/TLS → Edge Certificates and turn on Always Use HTTPS.** The app only works over HTTPS, so this sends anyone who types `http://` to the right place. (With a token, the installer turns it on for you.)
 
 DNS changes can take a few minutes to take effect. You can carry on meanwhile.
 
@@ -130,6 +140,7 @@ It works through six steps and shows a ✔ for every check that passes. It asks 
 1. **Domain for the app** — your domain, for example `yourfile.here`.
 2. **Domain for the TURN server** — press Enter to accept `turn.yourfile.here`.
 3. **This server's public IPv4 address** — it finds this itself; press Enter.
+4. **Cloudflare API token** — paste the token from Step 1b and press Enter. Nothing appears while you paste; that's normal. Chose Flexible? Just press Enter.
 
 Then it shows exactly what it will change and asks **Go ahead?** Type `y` and press Enter. If you type `n`, nothing is changed.
 
@@ -139,6 +150,7 @@ A successful install ends like this:
 Checking the result
   ✔ nginx passes requests to the app
   ✔ Live connections (WebSockets) work through nginx
+  ✔ HTTPS on port 443 works
   ✔ Your other sites answer exactly as before
 
 ✔ yourfile.here 0.1.0 is installed.
@@ -172,6 +184,7 @@ Some hosting companies (Hetzner, AWS, Google Cloud, Oracle, Azure, DigitalOcean 
 | Port | Protocol | Why |
 | --- | --- | --- |
 | `80` | TCP | Cloudflare reaches your server here (probably already open for your other sites) |
+| `443` | TCP | Only with Full (strict): Cloudflare reaches your server here (probably already open for your other sites) |
 | `3478` | TCP and UDP | The relay server |
 | the relay range the installer printed (for example `49160-49200`) | UDP | Relayed transfers |
 
@@ -185,6 +198,7 @@ Run these from the app's folder: `cd /opt/yourfile.here`
 | --- | --- |
 | `sudo ./yourfile status` | Is it running? |
 | `sudo ./yourfile doctor` | Finds problems and tells you how to fix each one |
+| `sudo ./yourfile https` | Switches an install that uses Flexible to Full (strict). Asks for the API token from Step 1b. |
 | `sudo ./yourfile update` | Gets the newest version and restarts only this app. Links that are open at that moment stop working, so update when nobody is sending. |
 | `sudo ./yourfile logs` | Shows what the app is doing. Press **Ctrl+C** to stop watching. |
 | `sudo ./yourfile uninstall` | Removes the app, its nginx site and its firewall rules. Your settings are kept in case you reinstall. |
@@ -200,7 +214,10 @@ Start with `sudo ./yourfile doctor`. If that doesn't solve it, find what you see
 | What you see | What to do |
 | --- | --- |
 | **Error 521** or **522** from Cloudflare | Cloudflare can't reach your server. Run `sudo ./yourfile status`. If the app is running, port 80 is probably closed in your hosting company's firewall (Step 5). |
-| **Too many redirects** | In Cloudflare, SSL/TLS must be **Flexible** (Step 1b). If another site on this server forces HTTPS for every domain, that's the cause: ask for help rather than changing it. |
+| **Error 525** or **526** from Cloudflare | Cloudflare is set to Full (strict) but your server has no certificate for the domain. Run `sudo ./yourfile https` with a token (Step 1b), or set SSL/TLS to **Flexible**. |
+| **Cloudflare couldn't reach this server on port 443, so it was switched back** | Your site still works (Flexible). Open port 443 (TCP) in your hosting company's firewall (Step 5), then run `sudo ./yourfile https`. |
+| **The API token can't…** | The token is missing a permission or the domain. Make a new one exactly as in Step 1b. |
+| **Too many redirects** | Set SSL/TLS to **Flexible** in Cloudflare, or run `sudo ./yourfile https` to use Full (strict). If another site on this server forces HTTPS for every domain, that's the cause: ask for help rather than changing it. |
 | The page doesn't load at all | Check the `@` record in Cloudflare points to your server's IP with the **orange** cloud. New records can take a few minutes. |
 | **Open this page over HTTPS** | You opened `http://` or the server's IP. Open `https://yourfile.here`, and turn on **Always Use HTTPS** (Step 1c). The `@` record must have the **orange** cloud. |
 | Transfers get stuck on **Connecting…** between different networks (e.g. phone data to home Wi-Fi) | The relay isn't reachable. Check the `turn` record has the **grey** cloud, then open the ports in Step 5. |

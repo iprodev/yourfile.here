@@ -4,7 +4,19 @@
 
 This app is deployed on a VPS that **already runs other applications**. Keeping them running matters more than finishing the install.
 
-**Use the installer.** `sudo ./yourfile install` carries out the three phases below: it checks the server without changing anything, picks free ports, records how every other nginx site responds, shows its plan and asks before changing anything, then verifies the result and compares the other sites against the baseline. `sudo ./yourfile doctor` diagnoses an existing install, `update` upgrades it, and `uninstall` removes exactly what it added. Show the owner the installer's plan and get their approval before answering its final question.
+**Use the installer.** `sudo ./yourfile install` carries out the three phases below: it checks the server without changing anything, picks free ports, records how every other nginx site responds, shows its plan and asks before changing anything, then verifies the result and compares the other sites against the baseline. `sudo ./yourfile doctor` diagnoses an existing install, `update` upgrades it, `https` switches it to Cloudflare Full (strict), and `uninstall` removes exactly what it added.
+
+Running it without a terminal (as an agent):
+
+1. Answers come from environment variables: `DOMAIN` (required), `TURN_DOMAIN` (default `turn.<domain>`), `PUBLIC_IP` (detected), and `CF_API_TOKEN` for Full (strict). Without a token it uses Flexible.
+2. Run it once **without** `--yes`. With no terminal it never waits: it runs every check, prints the plan, answers "no" to "Go ahead?" and stops with "Nothing was changed".
+   ```sh
+   sudo DOMAIN=yourfile.here CF_API_TOKEN='<token from the owner>' ./yourfile install
+   ```
+3. Show the owner the checks and the plan. Only after they approve, run the same command with `--yes`.
+4. Report the "Checking the result" section, then run `sudo ./yourfile doctor`.
+
+The Cloudflare API token is a secret: pass it only as the environment variable on the command line. Never write it to a file, `.env`, a commit or a log, and never print it. The installer doesn't store it.
 
 Follow the manual phases only if the installer can't be used, and get the owner's explicit approval before each change.
 

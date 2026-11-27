@@ -105,16 +105,25 @@ Built-in limits: 10,000 open links per server, 20 per IP address, 16 recipients 
 
 ## Installing without the installer
 
-1. Cloudflare: `yourfile.here` as an A record to the server, Proxied, SSL/TLS mode Flexible; `turn.yourfile.here` as an A record to the server, DNS only.
+1. Cloudflare: `yourfile.here` as an A record to the server, Proxied, SSL/TLS mode Flexible (or Full (strict), see below); `turn.yourfile.here` as an A record to the server, DNS only.
 2. `cp .env.example .env`, set `PUBLIC_IP` and `TURN_SECRET` (`openssl rand -hex 32`), then `docker compose up -d --build`.
-3. Copy `deploy/nginx/site.conf.template` to `/etc/nginx/sites-available/yourfile.here`, replace `__DOMAIN__` and `__APP_PORT__`, symlink it into `sites-enabled`, then `sudo nginx -t && sudo systemctl reload nginx`. On a server without IPv6, delete the `listen [::]:80;` line.
+3. Copy `deploy/nginx/site.conf.template` to `/etc/nginx/sites-available/yourfile.here`, replace `__DOMAIN__` and `__APP_PORT__`, symlink it into `sites-enabled`, then `sudo nginx -t && sudo systemctl reload nginx`. On a server without IPv6, delete the `listen [::]:80;` line. For Full (strict), add `listen 443 ssl;`, `ssl_certificate` and `ssl_certificate_key` (a Cloudflare Origin Certificate) between `# BEGIN tls` and `# END tls`.
 4. Open `3478/tcp`, `3478/udp` and the relay range in the firewall.
 
-The nginx site restores visitors' real IPs from `CF-Connecting-IP`, trusting it only from Cloudflare's address ranges, and passes them to the app as `X-Real-IP`. It proxies the WebSockets under `/ws` and must not redirect to HTTPS: with Flexible, Cloudflare already does that and a redirect would loop.
+The nginx site restores visitors' real IPs from `CF-Connecting-IP`, trusting it only from Cloudflare's address ranges, and passes them to the app as `X-Real-IP`. It proxies the WebSockets under `/ws` and must not redirect port 80 to HTTPS: with Flexible, Cloudflare already does that and a redirect would loop.
 
-### Flexible mode
+### Flexible and Full (strict)
 
-With Flexible, the hop from Cloudflare to the server is plain HTTP. Files and keys never cross it, but the app's JavaScript does, and the encryption is only as trustworthy as that JavaScript. For production, switch to Full (strict): create a free Origin Certificate in Cloudflare, add the `listen 443 ssl` lines at the bottom of the nginx site, and change the mode in Cloudflare.
+With Flexible, the hop from Cloudflare to the server is plain HTTP. Files and keys never cross it, but the app's JavaScript does, and the encryption is only as trustworthy as that JavaScript. Full (strict) closes that gap.
+
+Given a Cloudflare API token (`CF_API_TOKEN`, or pasted during install), the installer:
+
+1. checks the token can see the zone, make origin certificates and change SSL settings, and that nothing but nginx holds port 443;
+2. makes an ECDSA key on the server (`/etc/ssl/yourfile-here`, root only) and sends Cloudflare only a certificate request; Cloudflare's Origin CA returns a 15-year certificate for the domain;
+3. adds `listen 443 ssl` and the certificate to the site, between `# BEGIN tls` and `# END tls`, then `nginx -t` and a reload (if nginx refuses, the site stays on port 80 only);
+4. checks that the server answers HTTPS for the domain and that the site works from the internet, switches Cloudflare to Full (strict) and Always Use HTTPS, checks again for up to a minute, and switches back to the previous mode if it fails.
+
+Port 80 keeps serving the site, so switching Cloudflare back to Flexible never breaks it. The token is passed to curl on stdin and never stored. `sudo ./yourfile https` does the same for an existing install.
 
 ### TURN over TLS
 
