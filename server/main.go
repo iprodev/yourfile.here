@@ -67,6 +67,8 @@ func main() {
 		OriginPatterns: splitList(*origins),
 	}, log)
 
+	lobby := NewLobby(LobbyConfig{OriginPatterns: splitList(*origins)}, hub.clientIP, log)
+
 	static, err := fs.Sub(publicFS, "public")
 	if err != nil {
 		log.Error("embedded web app missing", "err", err)
@@ -75,13 +77,14 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           newMux(hub, static, ice),
+		Handler:           newMux(hub, lobby, static, ice),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go hub.Run(ctx)
+	go lobby.Run(ctx)
 
 	go func() {
 		log.Info("listening", "addr", *addr)
@@ -97,14 +100,15 @@ func main() {
 	_ = srv.Shutdown(shutdownCtx)
 }
 
-func newMux(hub *Hub, static fs.FS, ice *iceConfig) http.Handler {
+func newMux(hub *Hub, lobby *Lobby, static fs.FS, ice *iceConfig) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /ws", hub)
+	mux.Handle("GET /ws/nearby", lobby)
 	mux.Handle("GET /api/config", ice)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		rooms, peers := hub.Stats()
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]int{"rooms": rooms, "peers": peers})
+		_ = json.NewEncoder(w).Encode(map[string]int{"links": rooms, "recipients": peers, "nearby_devices": lobby.Stats()})
 	})
 	mux.Handle("/", appHandler(static))
 	return securityHeaders(mux)

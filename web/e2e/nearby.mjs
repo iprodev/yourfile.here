@@ -1,0 +1,125 @@
+// Nearby mode end to end: two isolated browser profiles on the same network
+// find each other, verify a matching code, and exchange files and text.
+//
+//   BASE_URL=http://127.0.0.1:8080 node e2e/nearby.mjs
+import assert from 'node:assert/strict'
+import { BASE, clickText, launch, makeFile, newPage, ok, savedBytes, scratchDir, sha256, unzip } from './helpers.mjs'
+
+const tileFor = (page, name) =>
+  page.waitForSelector(`.device ::-p-text(${name})`, { timeout: 15_000 }).then((el) =>
+    el.evaluateHandle((n) => n.closest('.device')),
+  )
+
+const statusOf = (tile) => tile.$eval('.device__status', (el) => el.textContent)
+
+async function waitStatus(page, name, pattern, timeout = 60_000) {
+  await page.waitForFunction(
+    (n, source) => {
+      const tile = [...document.querySelectorAll('.device')].find((d) => d.querySelector('.device__name')?.textContent === n)
+      return tile && new RegExp(source).test(tile.querySelector('.device__status').textContent)
+    },
+    { timeout },
+    name,
+    pattern.source,
+  )
+}
+
+async function dialogTitle(page) {
+  await page.waitForSelector('dialog.incoming[open]', { timeout: 30_000 })
+  return page.$eval('dialog.incoming[open] .modal__title', (el) => el.textContent)
+}
+
+console.log('nearby mode')
+const browser = await launch()
+const { dir, cleanup } = scratchDir()
+
+try {
+  // Separate profiles, like two different devices.
+  const alpha = await newPage(await browser.createBrowserContext(), { name: 'Alpha Fox' })
+  const beta = await newPage(await browser.createBrowserContext(), { name: 'Beta Owl' })
+  await alpha.goto(BASE)
+  await beta.goto(BASE)
+
+  await tileFor(alpha, 'Beta Owl')
+  const alphaOnBeta = await tileFor(beta, 'Alpha Fox')
+  assert.equal(await statusOf(alphaOnBeta), 'On this network')
+  ok('devices on the same network found each other')
+
+  // Files, with a code both screens must agree on.
+  const files = [makeFile(dir, 'a.bin', 2_000_000), makeFile(dir, 'b.txt', 777)]
+  const betaOnAlpha = await tileFor(alpha, 'Beta Owl')
+  await (await betaOnAlpha.$('input[type=file]')).uploadFile(...files.map((f) => f.path))
+  assert.equal(await dialogTitle(beta), 'Alpha Fox wants to send you 2 files')
+  const betaCode = await beta.$eval('dialog.incoming[open] .code', (el) => el.textContent)
+  await waitStatus(alpha, 'Beta Owl', /code \d{3} \d{3}/)
+  const alphaCode = (await statusOf(await tileFor(alpha, 'Beta Owl'))).match(/\d{3} \d{3}/)[0]
+  assert.match(betaCode, /^\d{3} \d{3}$/)
+  assert.equal(alphaCode, betaCode)
+  ok(`both screens show the same code (${betaCode})`)
+
+  await clickText(beta, 'Save 2 files', 'dialog.incoming[open]')
+  const entries = unzip(await savedBytes(beta))
+  assert.deepEqual(
+    entries.map((e) => [e.name, sha256(e.data)]),
+    files.map((f) => [f.name, f.sha]),
+  )
+  await waitStatus(alpha, 'Beta Owl', /^Sent$/)
+  ok('two files arrived intact and the sender saw "Sent"')
+  await clickText(beta, 'Close', 'dialog.incoming[open]')
+
+  // A message.
+  await (await (await tileFor(alpha, 'Beta Owl')).$('.device__message')).click()
+  await alpha.waitForSelector('dialog[open] textarea')
+  const text = 'Wi-Fi password: correct horse battery staple\nsecond line'
+  await alpha.type('dialog[open] textarea', text)
+  await clickText(alpha, 'Send', 'dialog[open]')
+  assert.equal(await dialogTitle(beta), 'Message from Alpha Fox')
+  assert.equal(await beta.$eval('dialog.incoming[open] .message', (el) => el.textContent), text)
+  await waitStatus(alpha, 'Beta Owl', /Message delivered/)
+  ok('a message arrived exactly as typed')
+  await clickText(beta, 'Close', 'dialog.incoming[open]')
+
+  // Declining.
+  await (await (await tileFor(alpha, 'Beta Owl')).$('input[type=file]')).uploadFile(files[1].path)
+  assert.equal(await dialogTitle(beta), 'Alpha Fox wants to send you a file')
+  await clickText(beta, 'Decline', 'dialog.incoming[open]')
+  await waitStatus(alpha, 'Beta Owl', /declined/)
+  ok('declining tells the sender')
+
+  // Pairing with a six-digit code.
+  await alpha.click('.chip')
+  await clickText(alpha, 'Show a pairing code', 'dialog[open]')
+  const pairCode = (await alpha.waitForSelector('dialog[open] .big-code').then((el) => el.evaluate((n) => n.textContent))).replace(/\D/g, '')
+  await beta.click('.chip')
+  await beta.type('dialog[open] input[inputmode=numeric]', pairCode)
+  await clickText(beta, 'Pair', 'dialog[open] form')
+  await beta.waitForSelector('dialog[open] ::-p-text(Paired with Alpha Fox)')
+  await alpha.waitForSelector('dialog[open] ::-p-text(Paired with Beta Owl)')
+  ok('pairing with a code worked on both sides')
+
+  // A temporary room.
+  await clickText(alpha, 'Create a room', 'dialog[open]')
+  await alpha.waitForFunction(() => /^[A-Z]{5}$/.test(document.querySelectorAll('dialog[open] .big-code')[0]?.textContent ?? ''))
+  const roomCode = await alpha.$eval('dialog[open] .big-code', (el) => el.textContent)
+  await beta.type('dialog[open] input[autocapitalize=characters]', roomCode)
+  await clickText(beta, 'Join', 'dialog[open]')
+  await beta.waitForSelector(`dialog[open] ::-p-text(${roomCode})`)
+  await clickText(alpha, 'Done', 'dialog[open]')
+  await clickText(beta, 'Done', 'dialog[open]')
+  await waitStatus(beta, 'Alpha Fox', new RegExp(`On this network, Paired, Room ${roomCode}`), 10_000)
+  ok(`paired and in room ${roomCode}: both shown on the device`)
+
+  // Renaming shows up on the other side.
+  await beta.click('.chip')
+  const nameField = await beta.waitForSelector('dialog[open] input.field')
+  await nameField.click({ clickCount: 3 })
+  await nameField.type('Gamma Seal')
+  await clickText(beta, 'Save', 'dialog[open]')
+  await tileFor(alpha, 'Gamma Seal')
+  ok('a rename reaches the other device')
+
+  console.log('  all nearby checks passed\n')
+} finally {
+  await browser.close()
+  cleanup()
+}

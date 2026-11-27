@@ -371,10 +371,18 @@ func (c *client) read(ctx context.Context) (*envelope, error) {
 }
 
 func (c *client) send(e envelope) {
-	b, err := json.Marshal(e)
+	c.sendJSON(e)
+}
+
+func (c *client) sendJSON(v any) {
+	b, err := json.Marshal(v)
 	if err != nil {
 		return
 	}
+	c.sendRaw(b)
+}
+
+func (c *client) sendRaw(b []byte) {
 	select {
 	case <-c.closed:
 	case c.out <- outbound{data: b}:

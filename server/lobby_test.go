@@ -1,0 +1,304 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+type testDevice struct {
+	t     *testing.T
+	ws    *websocket.Conn
+	id    string
+	inbox chan lobbyEvent
+}
+
+type lobbyEvent struct {
+	Type   string          `json:"type"`
+	Peer   string          `json:"peer"`
+	From   string          `json:"from"`
+	Code   string          `json:"code"`
+	Key    string          `json:"key"`
+	Name   string          `json:"name"`
+	Reason string          `json:"reason"`
+	Peers  []PeerView      `json:"peers"`
+	Data   json.RawMessage `json:"data"`
+}
+
+func newTestLobby(t *testing.T) *httptest.Server {
+	t.Helper()
+	ipFor := func(r *http.Request) string { return r.Header.Get("X-Test-IP") }
+	lobby := NewLobby(LobbyConfig{MaxFailures: 3}, ipFor, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv := httptest.NewServer(lobby)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func connectDevice(t *testing.T, srv *httptest.Server, ip, name string, pairKeys ...string) *testDevice {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	url := "ws" + strings.TrimPrefix(srv.URL, "http")
+	ws, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"X-Test-IP": {ip}}})
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { ws.CloseNow() })
+	d := &testDevice{t: t, ws: ws, inbox: make(chan lobbyEvent, 256)}
+	// A canceled Read closes a coder/websocket connection, so one goroutine
+	// owns reading and tests wait on the channel instead.
+	go func() {
+		defer close(d.inbox)
+		for {
+			_, data, err := ws.Read(context.Background())
+			if err != nil {
+				return
+			}
+			var e lobbyEvent
+			if json.Unmarshal(data, &e) == nil {
+				d.inbox <- e
+			}
+		}
+	}()
+	d.send(map[string]any{"type": "hello", "name": name, "device": "mobile", "pairKeys": pairKeys})
+	d.id = d.next("welcome").Peer
+	return d
+}
+
+func (d *testDevice) send(v any) {
+	d.t.Helper()
+	b, _ := json.Marshal(v)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := d.ws.Write(ctx, websocket.MessageText, b); err != nil {
+		d.t.Fatalf("write: %v", err)
+	}
+}
+
+// next skips messages until one of the wanted type arrives.
+func (d *testDevice) next(typ string) lobbyEvent {
+	d.t.Helper()
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case e, ok := <-d.inbox:
+			if !ok {
+				d.t.Fatalf("connection closed while waiting for %q", typ)
+			}
+			if e.Type == typ {
+				return e
+			}
+		case <-timeout:
+			d.t.Fatalf("timed out waiting for %q", typ)
+		}
+	}
+}
+
+// quiet collects whatever arrives in the next 300 ms.
+func (d *testDevice) quiet() []lobbyEvent {
+	var got []lobbyEvent
+	timeout := time.After(300 * time.Millisecond)
+	for {
+		select {
+		case e, ok := <-d.inbox:
+			if !ok {
+				return got
+			}
+			got = append(got, e)
+		case <-timeout:
+			return got
+		}
+	}
+}
+
+// waitPeers reads peer lists until want(list) is true.
+func (d *testDevice) waitPeers(want func([]PeerView) bool) []PeerView {
+	d.t.Helper()
+	for {
+		e := d.next("peers")
+		if want(e.Peers) {
+			return e.Peers
+		}
+	}
+}
+
+func hasPeer(id string, via ...string) func([]PeerView) bool {
+	return func(list []PeerView) bool {
+		for _, p := range list {
+			if p.ID == id {
+				for _, v := range via {
+					if !contains(p.Via, v) {
+						return false
+					}
+				}
+				return true
+			}
+		}
+		return false
+	}
+}
+
+func (d *testDevice) expectNoPeers() {
+	d.t.Helper()
+	for _, e := range d.quiet() {
+		if e.Type == "peers" && len(e.Peers) > 0 {
+			d.t.Fatalf("expected to see nobody, saw %+v", e.Peers)
+		}
+	}
+}
+
+func TestSameNetworkDevicesSeeEachOther(t *testing.T) {
+	srv := newTestLobby(t)
+	a := connectDevice(t, srv, "203.0.113.5", "Quiet Otter")
+	b := connectDevice(t, srv, "203.0.113.5", "Red Owl")
+
+	peers := a.waitPeers(hasPeer(b.id, "network"))
+	if peers[0].Name != "Red Owl" || peers[0].Device != "mobile" {
+		t.Fatalf("unexpected view %+v", peers[0])
+	}
+	b.waitPeers(hasPeer(a.id, "network"))
+
+	b.send(map[string]any{"type": "rename", "name": "  Blue\x07  Fox  "})
+	a.waitPeers(func(l []PeerView) bool { return len(l) == 1 && l[0].Name == "Blue Fox" })
+
+	b.ws.Close(websocket.StatusNormalClosure, "")
+	a.waitPeers(func(l []PeerView) bool { return len(l) == 0 })
+}
+
+func TestIPv6DevicesGroupBySlash64(t *testing.T) {
+	srv := newTestLobby(t)
+	a := connectDevice(t, srv, "2001:db8:1:2:aaaa::1", "A")
+	b := connectDevice(t, srv, "2001:db8:1:2:bbbb::9", "B")
+	a.waitPeers(hasPeer(b.id, "network"))
+
+	c := connectDevice(t, srv, "2001:db8:1:3::1", "C")
+	c.expectNoPeers()
+}
+
+func TestDifferentNetworksStayApartUntilPaired(t *testing.T) {
+	srv := newTestLobby(t)
+	home := connectDevice(t, srv, "198.51.100.1", "Laptop")
+	away := connectDevice(t, srv, "192.0.2.77", "Phone")
+	away.expectNoPeers()
+
+	home.send(map[string]any{"type": "pair-start"})
+	code := home.next("pair-code").Code
+	if len(code) != 6 {
+		t.Fatalf("pair code %q", code)
+	}
+
+	away.send(map[string]any{"type": "pair-join", "code": "000000"})
+	if away.next("pair-error").Reason == "" {
+		t.Fatal("wrong code should explain itself")
+	}
+
+	away.send(map[string]any{"type": "pair-join", "code": code[:3] + " " + code[3:]})
+	gotAway := away.next("paired")
+	gotHome := home.next("paired")
+	if gotAway.Key == "" || gotAway.Key != gotHome.Key || gotAway.Name != "Laptop" || gotHome.Name != "Phone" {
+		t.Fatalf("pairing mismatch: %+v / %+v", gotAway, gotHome)
+	}
+	away.waitPeers(hasPeer(home.id, "paired"))
+
+	// The code is single use.
+	third := connectDevice(t, srv, "192.0.2.200", "Stranger")
+	third.send(map[string]any{"type": "pair-join", "code": code})
+	third.next("pair-error")
+
+	// Pairing survives reconnecting with the stored key.
+	away.ws.Close(websocket.StatusNormalClosure, "")
+	back := connectDevice(t, srv, "192.0.2.99", "Phone", gotAway.Key)
+	back.waitPeers(hasPeer(home.id, "paired"))
+
+	// Unpairing on one side hides both.
+	back.send(map[string]any{"type": "pair-keys", "pairKeys": []string{}})
+	home.waitPeers(func(l []PeerView) bool { return len(l) == 0 })
+}
+
+func TestRooms(t *testing.T) {
+	srv := newTestLobby(t)
+	a := connectDevice(t, srv, "198.51.100.1", "A")
+	b := connectDevice(t, srv, "192.0.2.1", "B")
+
+	b.send(map[string]any{"type": "room-join", "code": "ZZZZZ"})
+	b.next("room-error")
+
+	a.send(map[string]any{"type": "room-create"})
+	code := a.next("room").Code
+	if len(code) != 5 || strings.ToUpper(code) != code {
+		t.Fatalf("room code %q", code)
+	}
+	b.send(map[string]any{"type": "room-join", "code": strings.ToLower(code)})
+	if got := b.next("room").Code; got != code {
+		t.Fatalf("joined %q, want %q", got, code)
+	}
+	peers := b.waitPeers(hasPeer(a.id, "room"))
+	if peers[0].Room != code {
+		t.Fatalf("room not shown: %+v", peers[0])
+	}
+
+	a.send(map[string]any{"type": "room-leave"})
+	b.waitPeers(func(l []PeerView) bool { return len(l) == 0 })
+}
+
+func TestSignalsOnlyBetweenVisibleDevices(t *testing.T) {
+	srv := newTestLobby(t)
+	a := connectDevice(t, srv, "198.51.100.1", "A")
+	b := connectDevice(t, srv, "198.51.100.1", "B")
+	stranger := connectDevice(t, srv, "192.0.2.1", "C")
+	a.waitPeers(hasPeer(b.id))
+
+	a.send(map[string]any{"type": "signal", "to": b.id, "data": map[string]string{"sdp": "x"}})
+	got := b.next("signal")
+	if got.From != a.id || string(got.Data) != `{"sdp":"x"}` {
+		t.Fatalf("signal %+v", got)
+	}
+
+	stranger.send(map[string]any{"type": "signal", "to": b.id, "data": map[string]string{"sdp": "evil"}})
+	for _, e := range b.quiet() {
+		if strings.Contains(string(e.Data), "evil") {
+			t.Fatal("a stranger's signal was relayed")
+		}
+	}
+}
+
+func TestWrongCodesAreRateLimited(t *testing.T) {
+	srv := newTestLobby(t)
+	owner := connectDevice(t, srv, "198.51.100.1", "Owner")
+	owner.send(map[string]any{"type": "pair-start"})
+	code := owner.next("pair-code").Code
+
+	guesser := connectDevice(t, srv, "192.0.2.1", "Guesser")
+	for i := 0; i < 3; i++ {
+		guesser.send(map[string]any{"type": "pair-join", "code": "123"})
+		guesser.next("pair-error")
+	}
+	guesser.send(map[string]any{"type": "pair-join", "code": code})
+	if reason := guesser.next("pair-error").Reason; !strings.Contains(reason, "Too many") {
+		t.Fatalf("expected a lockout, got %q", reason)
+	}
+}
+
+func TestNetworkKey(t *testing.T) {
+	cases := map[string]string{
+		"203.0.113.9":          "203.0.113.9",
+		"::ffff:203.0.113.9":   "203.0.113.9",
+		"192.168.1.20":         "lan",
+		"10.1.2.3":             "lan",
+		"127.0.0.1":            "lan",
+		"2001:db8:1:2:3:4:5:6": "2001:db8:1:2::/64",
+	}
+	for in, want := range cases {
+		if got := networkKey(in); got != want {
+			t.Errorf("networkKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

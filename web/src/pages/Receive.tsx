@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Shell } from '../components/Shell'
-import { FileCard, Placeholder, Slot } from '../components/Slot'
+import { FilesCard, Placeholder, Slot } from '../components/Slot'
 import { formatBytes } from '../lib/bytes'
 import { decodeLinkKey } from '../lib/crypto'
-import type { FileMeta } from '../lib/protocol'
-import { IncomingTransfer } from '../lib/receiver'
-import { canStreamToDisk, openSink } from '../lib/save'
+import { LinkReceiver } from '../lib/link/receiver'
 import { Signaling, loadIceServers } from '../lib/signaling'
+import { type Offer, totalSize } from '../lib/transfer/protocol'
+import { canStreamToDisk, chooseSink } from '../lib/transfer/sinks'
 
 type Phase =
   | 'connecting'
@@ -26,10 +26,10 @@ const MEMORY_WARNING_BYTES = 2 * 1024 ** 3
 export function Receive({ code }: { code: string }) {
   const [linkKey] = useState(() => decodeLinkKey(location.hash.slice(1)))
   const [phase, setPhase] = useState<Phase>(linkKey ? 'connecting' : 'no-key')
-  const [meta, setMeta] = useState<FileMeta | null>(null)
+  const [offer, setOffer] = useState<Offer | null>(null)
   const [received, setReceived] = useState(0)
   const [speed, setSpeed] = useState(0)
-  const transferRef = useRef<IncomingTransfer | null>(null)
+  const transferRef = useRef<LinkReceiver | null>(null)
   const phaseRef = useRef(phase)
   phaseRef.current = phase
 
@@ -54,13 +54,13 @@ export function Receive({ code }: { code: string }) {
               case 'full':
                 return set('full')
               case 'joined':
-                transferRef.current = new IncomingTransfer({
+                transferRef.current = new LinkReceiver({
                   linkKey,
                   iceServers,
                   signal: (data) => sig.send({ type: 'signal', data }),
-                  onMeta: (m) => {
+                  onOffer: (o) => {
                     clearTimeout(timer)
-                    setMeta(m)
+                    setOffer(o)
                     set('ready')
                   },
                   onProgress: setReceived,
@@ -126,8 +126,8 @@ export function Receive({ code }: { code: string }) {
   }, [phase])
 
   const save = async () => {
-    if (!meta || !transferRef.current) return
-    const sink = await openSink(meta)
+    if (!offer || !transferRef.current) return
+    const sink = await chooseSink(offer.files)
     if (!sink) return
     setPhase('saving')
     try {
@@ -138,15 +138,16 @@ export function Receive({ code }: { code: string }) {
   }
 
   const copy = COPY[phase]
-  const showFile = meta !== null && (phase === 'ready' || phase === 'saving' || phase === 'done')
-  const percent = meta && meta.size > 0 ? Math.floor((received / meta.size) * 100) : 0
+  const showFile = offer !== null && (phase === 'ready' || phase === 'saving' || phase === 'done')
+  const total = offer ? totalSize(offer.files) : 0
+  const percent = total > 0 ? Math.floor((received / total) * 100) : 0
 
   return (
     <Shell>
       <section className="stage">
         <Slot state={showFile ? 'filled' : phase === 'connecting' ? 'empty' : 'void'}>
           {showFile ? (
-            <FileCard meta={meta!} />
+            <FilesCard files={offer!.files} />
           ) : phase === 'connecting' ? (
             <Placeholder text="your file here" hint="Connecting to the sender…" />
           ) : (
@@ -162,22 +163,22 @@ export function Receive({ code }: { code: string }) {
         {phase === 'ready' && (
           <div className="actions">
             <button className="button button--primary" onClick={save}>
-              Save file
+              {offer && offer.files.length > 1 ? `Save ${offer.files.length} files` : 'Save file'}
             </button>
-            {meta && !canStreamToDisk() && meta.size > MEMORY_WARNING_BYTES && (
+            {offer && !canStreamToDisk(offer.files) && total > MEMORY_WARNING_BYTES && (
               <p className="notice">
-                This browser keeps the whole file in memory until it’s saved. For files this large, Chrome or Edge
-                save straight to disk.
+                This browser keeps everything in memory until it’s saved. For this much data, Chrome or Edge save
+                straight to disk.
               </p>
             )}
           </div>
         )}
 
-        {phase === 'saving' && meta && (
+        {phase === 'saving' && offer && (
           <div className="actions">
-            <progress className="meter" max={meta.size || 1} value={received} aria-label="Download progress" />
+            <progress className="meter" max={total || 1} value={received} aria-label="Download progress" />
             <p className="notice">
-              {percent}%, {formatBytes(received)} of {formatBytes(meta.size)}
+              {percent}%, {formatBytes(received)} of {formatBytes(total)}
               {speed > 0 && `, ${formatBytes(speed)}/s`}
             </p>
           </div>

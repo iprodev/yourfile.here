@@ -1,0 +1,112 @@
+// Shared helpers for the end-to-end checks.
+import { createHash, randomBytes } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import puppeteer from 'puppeteer-core'
+
+export const BASE = process.env.BASE_URL ?? 'http://127.0.0.1:8080'
+export const FORCE_RELAY = process.env.FORCE_RELAY === '1'
+const CHROME = process.env.CHROME_PATH ?? '/usr/bin/google-chrome'
+
+export const ok = (message) => console.log(`  ok  ${message}`)
+
+export async function launch() {
+  if (FORCE_RELAY) console.log('  ..  relay only: every byte goes through TURN')
+  return puppeteer.launch({
+    executablePath: CHROME,
+    headless: true,
+    args: ['--no-sandbox', '--disable-features=WebRtcHideLocalIpsWithMdns'],
+  })
+}
+
+/**
+ * A page that can't open save dialogs (headless) and records what it would
+ * have downloaded in window.__saved. `name` presets the nearby device name.
+ */
+export async function newPage(context, { name } = {}) {
+  const page = await context.newPage()
+  if (process.env.E2E_DEBUG) {
+    const tag = name ?? 'page'
+    page.on('console', (m) => console.log(`  [${tag}] ${m.type()}: ${m.text()}`))
+    page.on('pageerror', (e) => console.log(`  [${tag}] error: ${e.message}`))
+  }
+  await page.evaluateOnNewDocument(
+    (relay, presetName) => {
+      if (presetName) localStorage.setItem('yourfile.name', presetName)
+      delete window.showSaveFilePicker
+      delete window.showDirectoryPicker
+      window.__saved = []
+      const create = URL.createObjectURL.bind(URL)
+      URL.createObjectURL = (blob) => {
+        window.__saved.push(blob)
+        return create(blob)
+      }
+      if (relay) {
+        const Native = window.RTCPeerConnection
+        window.RTCPeerConnection = function (config = {}) {
+          return new Native({ ...config, iceTransportPolicy: 'relay' })
+        }
+        window.RTCPeerConnection.prototype = Native.prototype
+      }
+    },
+    FORCE_RELAY,
+    name ?? null,
+  )
+  return page
+}
+
+export function scratchDir() {
+  const dir = mkdtempSync(join(tmpdir(), 'yourfile-e2e-'))
+  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
+}
+
+export function makeFile(dir, name, size) {
+  const data = randomBytes(size)
+  const path = join(dir, name)
+  writeFileSync(path, data)
+  return { name, path, size, sha: sha256(data) }
+}
+
+export function sha256(data) {
+  return createHash('sha256').update(data).digest('hex')
+}
+
+/** Waits for the page to record its nth download and returns its bytes. */
+export async function savedBytes(page, index = 0, timeout = 180_000) {
+  await page.waitForFunction((i) => window.__saved.length > i, { timeout }, index)
+  const b64 = await page.evaluate(async (i) => {
+    const buf = new Uint8Array(await window.__saved[i].arrayBuffer())
+    let bin = ''
+    for (let j = 0; j < buf.length; j += 0x8000) bin += String.fromCharCode(...buf.subarray(j, j + 0x8000))
+    return btoa(bin)
+  }, index)
+  return Buffer.from(b64, 'base64')
+}
+
+/** Reads a stored (uncompressed) ZIP into [{ name, data }]. */
+export function unzip(buf) {
+  const entries = []
+  let offset = 0
+  while (buf.readUInt32LE(offset) === 0x04034b50) {
+    const method = buf.readUInt16LE(offset + 8)
+    const size = buf.readUInt32LE(offset + 18)
+    const nameLen = buf.readUInt16LE(offset + 26)
+    const extraLen = buf.readUInt16LE(offset + 28)
+    if (method !== 0) throw new Error('expected a stored entry')
+    const name = buf.toString('utf8', offset + 30, offset + 30 + nameLen)
+    const start = offset + 30 + nameLen + extraLen
+    entries.push({ name, data: buf.subarray(start, start + size) })
+    offset = start + size
+  }
+  if (buf.readUInt32LE(offset) !== 0x02014b50) throw new Error('central directory missing')
+  return entries
+}
+
+export const headingContains = (page, text, timeout = 30_000) =>
+  page.waitForFunction((t) => document.querySelector('h1')?.textContent?.includes(t), { timeout }, text)
+
+export async function clickText(page, text, root = 'body') {
+  const el = await page.waitForSelector(`${root} ::-p-text(${text})`, { visible: true })
+  await el.click()
+}

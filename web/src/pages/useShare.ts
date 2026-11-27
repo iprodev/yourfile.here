@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { encodeLinkKey, newLinkKey } from '../lib/crypto'
-import { OutgoingTransfer, type PeerState } from '../lib/sender'
+import { LinkPeer, type PeerState } from '../lib/link/sender'
 import { Signaling, loadIceServers } from '../lib/signaling'
 
 export interface ShareState {
@@ -10,16 +10,16 @@ export interface ShareState {
   error: string | null
 }
 
-/** Opens a link for `file` and serves it to everyone who opens it, until unmounted. */
-export function useShare(file: File | null): ShareState {
+/** Opens a link for `files` and serves them to everyone who opens it, until unmounted. */
+export function useShare(files: File[] | null): ShareState {
   const [url, setUrl] = useState<string | null>(null)
   const [peers, setPeers] = useState<Record<string, PeerState>>({})
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!file) return
+    if (!files || files.length === 0) return
     let disposed = false
-    const transfers = new Map<string, OutgoingTransfer>()
+    const transfers = new Map<string, LinkPeer>()
     const linkKey = newLinkKey()
 
     setUrl(null)
@@ -45,9 +45,9 @@ export function useShare(file: File | null): ShareState {
               waiting.add(peer)
               void loadIceServers().then((iceServers) => {
                 if (disposed || !waiting.delete(peer)) return // they left while we fetched the config
-                const transfer = new OutgoingTransfer({
+                const transfer = new LinkPeer({
                   id: peer,
-                  file,
+                  files,
                   linkKey,
                   iceServers,
                   signal: (data) => sig.send({ type: 'signal', to: peer, data }),
@@ -84,7 +84,7 @@ export function useShare(file: File | null): ShareState {
       sig.close()
       transfers.forEach((t) => t.close())
     }
-  }, [file])
+  }, [files])
 
   useEffect(() => {
     if (!url) return

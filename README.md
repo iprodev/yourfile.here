@@ -2,7 +2,10 @@
 
 **Your file. Here. Then nowhere.**
 
-Send a file of any size straight from your browser to someone else's. Nothing is uploaded or stored: the file streams over WebRTC from the sender's tab to the recipient's tab, encrypted end to end. The link works while the sender keeps the tab open, and stops working for good when they close it.
+Send files of any size straight from your browser to someone else's. Nothing is uploaded or stored: files stream over WebRTC from one tab to another, encrypted end to end. There are two ways to send:
+
+- **By link**: drop files and get a short link. It works while your tab is open and stops working for good when you close it.
+- **Nearby**: devices on the same network see each other automatically, like AirDrop. Paired devices and devices in the same temporary room see each other from anywhere. Send files or a text message; the recipient accepts or declines.
 
 ```
 https://yourfile.here/k9x4#m3Le6eUlBMX1l1a5ZLznQg
@@ -12,6 +15,10 @@ https://yourfile.here/k9x4#m3Le6eUlBMX1l1a5ZLznQg
 
 ## How it works
 
+The server is a single Go binary. It serves the web app (Vite + React + TypeScript, embedded at build time) and two WebSocket endpoints that only introduce browsers to each other and relay WebRTC signaling. It never sees file contents, file names, messages or link keys.
+
+### Link mode
+
 ```
  sender tab                     server                      recipient tab
  ──────────                     ──────                      ─────────────
@@ -20,30 +27,45 @@ https://yourfile.here/k9x4#m3Le6eUlBMX1l1a5ZLznQg
  offer / ICE  ◀──── relayed signaling (SDP + ICE only) ────▶  answer / ICE
 
  ════════════════ WebRTC data channel, browser to browser ════════════════
- Hello(salt) ─▶ Meta ─▶            (sealed with AES-GCM)
-                       ◀─ Ready    (proves the recipient holds the key)
+ Hello(salt) ─▶ Offer ─▶           (sealed with AES-GCM)
+                        ◀─ Accept  (proves the recipient holds the key)
  Chunk ─▶ Chunk ─▶ … ─▶ End        ◀─ Ack … ◀─ Done
 ```
 
-- **Server**: a single Go binary. It serves the web app and a WebSocket endpoint that pairs a sender with recipients by short code and relays WebRTC signaling. It never sees file contents, names, or keys. When the sender's socket closes, the room is deleted and its code is tombstoned for 24 hours, so an old link keeps saying "gone" instead of pointing at someone else's file.
-- **Web app**: Vite + React + TypeScript, embedded in the binary at build time.
-
-### Security model
+When the sender's socket closes, the room is deleted and its code is tombstoned for 24 hours, so an old link keeps saying "gone" instead of pointing at someone else's files.
 
 - The sender's browser generates a random 128-bit key and puts it in the URL fragment. Browsers never send the fragment to servers.
 - Each recipient connection derives its own AES-GCM key from the link key with HKDF and a fresh random salt, so nonces are never reused across recipients.
 - Every frame is sealed with a nonce made of a direction tag and a counter, so a dropped, replayed, or reordered frame fails to decrypt.
-- The sender streams nothing until the recipient sends a sealed `Ready` frame, which proves it holds the key. Someone who guesses a share code gets an encrypted file name and nothing else.
-- The WebRTC channel is also DTLS-encrypted. The extra layer means a TURN relay, or a compromised signaling server swapping connection details, still only sees ciphertext.
+- The sender streams nothing until the recipient sends a sealed `Accept` frame, which proves it holds the key. Someone who guesses a share code gets encrypted file names and nothing else.
+
+### Nearby mode
+
+Every open home page connects to `/ws/nearby` with a display name (random, like "Quiet Otter", and editable). The server groups devices and shows each one the others it shares a group with:
+
+- **Same network**: the same public IPv4 address, the same IPv6 /64, or any private address (when self-hosted on a LAN). At most 50 devices per network group.
+- **Paired**: one device shows a six-digit code (valid five minutes, single use), the other types it in. Both get a random pair key, kept only in their browsers; reconnecting with it puts them back together on any network. Unpairing on either side ends it.
+- **Temporary room**: a five-letter code. Everyone who enters it sees each other until they leave or close the tab.
+
+Signaling is relayed only between devices that can see each other. Wrong pairing and room codes are rate-limited per IP.
+
+There is no key in a link here, so nearby transfers rely on WebRTC's DTLS encryption, and both screens show a six-digit code to compare. The code is computed from both DTLS certificate fingerprints and a random nonce from each side, so a signaling server that swapped connection details would make the codes differ. Each side commits to its nonce (sends its SHA-256) before seeing the other's, so a man in the middle can't grind certificates or nonces until the codes collide: it gets one one-in-a-million guess per connection. Comparing is optional; it is there for when it matters.
+
+One caveat: on mobile networks, many unrelated people can share one public IPv4 address (carrier-grade NAT), so strangers may see each other's device names. Nothing is sent without the recipient accepting, and pairing or rooms avoid the problem.
+
+### Both modes
+
+- Several files can go at once. Chrome and Edge write them into a folder the recipient picks; other browsers download them as one ZIP (stored, no compression; past 4 GB each file downloads on its own).
+- The WebRTC channel is DTLS-encrypted, so a TURN relay only ever sees ciphertext.
 - As with any web app, you trust the server to deliver honest JavaScript. Self-host if that matters to you.
 
 ### Flow control
 
-The sender reads the file in 64 KB slices (smaller if the peer's SCTP limit requires it), respects the data channel's buffered amount, and keeps at most 256 chunks (about 16 MB) unacknowledged. The recipient acknowledges every 16 chunks after writing them, so a slow disk slows the sender instead of filling memory.
+The sender reads files in 64 KB slices (smaller if the peer's SCTP limit requires it), respects the data channel's buffered amount, and keeps at most 256 chunks (about 16 MB) unacknowledged. The recipient acknowledges every 16 chunks after writing them, so a slow disk slows the sender instead of filling memory.
 
 ### Saving on the recipient's side
 
-Chrome and Edge stream straight to a file the user picks (File System Access API), so size is limited only by disk space. Other browsers collect the file in memory and download it at the end. The page warns before files over 2 GB.
+Chrome and Edge stream straight to disk (File System Access API), so size is limited only by disk space. Other browsers collect files in memory and download them at the end. The page warns before more than 2 GB.
 
 ## Run it
 
@@ -67,7 +89,7 @@ make test         # go vet, Go tests with the race detector, TypeScript type-che
 make e2e          # two headless Chrome tabs and a real transfer (set CHROME_PATH if needed)
 ```
 
-The end-to-end test sends a 24 MB random file, checks its SHA-256 on arrival, then checks that a wrong key is refused, a missing key is explained, and the link is gone once the sender's tab closes. Set `FILE_BYTES` to try other sizes.
+The end-to-end tests drive real browser tabs. Link mode: a 24 MB random file arrives with a matching SHA-256, a wrong key is refused, a missing key is explained, the link is gone once the sender's tab closes, and three files (one empty) arrive as a valid ZIP. Nearby mode, with two separate browser profiles: they find each other, both screens show the same code, files and a message arrive intact, declining reaches the sender, and pairing, rooms and renaming work. Set `FILE_BYTES` to try other sizes and `E2E_DEBUG=1` to see browser console output.
 
 ## Configuration
 
@@ -118,7 +140,7 @@ sudo ln -s /etc/nginx/sites-available/yourfile.here /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-The site config restores visitors' real IPs from `CF-Connecting-IP`, trusting it only from Cloudflare's address ranges, and passes them to the app as `X-Real-IP`. It proxies the `/ws` WebSocket and must not redirect to HTTPS: with Flexible, Cloudflare already does that and a redirect would loop.
+The site config restores visitors' real IPs from `CF-Connecting-IP`, trusting it only from Cloudflare's address ranges, and passes them to the app as `X-Real-IP`. It proxies the WebSockets under `/ws` (links and nearby mode) and must not redirect to HTTPS: with Flexible, Cloudflare already does that and a redirect would loop.
 
 **4. Firewall**
 
@@ -150,13 +172,16 @@ Some networks only let HTTPS-looking traffic out. To add `turns:` on 5349, get a
 ## Project layout
 
 ```
-server/          Go server: signaling hub, static file serving, security headers
-  hub.go         rooms, codes, tombstones, relay
+server/          Go server: signaling, static file serving, security headers
+  hub.go         link mode: rooms, codes, tombstones, relay
+  lobby.go       nearby mode: network groups, pairing, rooms, relay
   ice.go         ICE config and short-lived TURN credentials
   public/        build output of web/ (embedded, not committed)
 web/
-  src/lib/       crypto, framing, signaling, sender and receiver logic
-  src/pages/     home (send) and receive screens
+  src/lib/transfer/  protocol, flow control, save targets, ZIP writer
+  src/lib/link/      link mode sender and receiver
+  src/lib/nearby/    lobby client, sessions with verification codes, names
+  src/pages/         home (link + nearby) and receive screens
   e2e/           headless Chrome transfer test
 deploy/          coturn config and the nginx site for Cloudflare
 docker-compose.yml   app + coturn, hardened and isolated
@@ -164,9 +189,9 @@ docker-compose.yml   app + coturn, hardened and isolated
 
 ## Roadmap
 
-- Several files in one link (streamed as a zip)
+- QR codes for share links, pairing codes and rooms
+- Install as an app with a share target on Android and iOS
 - Streaming downloads in Firefox and Safari through a service worker
-- QR code for the link
 - Localization, including right-to-left languages
 
 ---

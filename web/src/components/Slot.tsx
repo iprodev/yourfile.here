@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import type { FileMeta } from '../lib/protocol'
 import { formatBytes } from '../lib/bytes'
+import { type FileEntry, totalSize } from '../lib/transfer/protocol'
 
 export type SlotState = 'empty' | 'over' | 'filled' | 'void'
 
@@ -30,14 +30,31 @@ export function Placeholder({ text, hint }: { text: string; hint?: string }) {
   )
 }
 
-export function FileCard({ meta }: { meta: Pick<FileMeta, 'name' | 'size' | 'type'> }) {
+const LISTED = 4
+
+export function FilesCard({ files }: { files: FileEntry[] }) {
+  if (files.length === 1) {
+    const [file] = files
+    return (
+      <>
+        <span className="slot__name">{file.name}</span>
+        <span className="slot__meta">
+          {formatBytes(file.size)}
+          {file.type ? `, ${file.type}` : ''}
+        </span>
+      </>
+    )
+  }
   return (
     <>
-      <span className="slot__name">{meta.name}</span>
-      <span className="slot__meta">
-        {formatBytes(meta.size)}
-        {meta.type ? `, ${meta.type}` : ''}
-      </span>
+      <span className="slot__name">{files.length} files</span>
+      <span className="slot__meta">{formatBytes(totalSize(files))} in total</span>
+      <ul className="slot__list">
+        {files.slice(0, LISTED).map((f, i) => (
+          <li key={i}>{f.name}</li>
+        ))}
+        {files.length > LISTED && <li>and {files.length - LISTED} more</li>}
+      </ul>
     </>
   )
 }

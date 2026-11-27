@@ -1,0 +1,104 @@
+import type { Bytes } from '../bytes'
+
+/**
+ * Data channel frames, shared by both modes.
+ *
+ * Link mode:   Hello(salt) in the clear, then every frame sealed with AES-GCM.
+ * Nearby mode: Commit, Reveal (short-code agreement), then frames in the clear
+ *              inside the DTLS-encrypted channel.
+ *
+ * sender → receiver: Offer(json) · Chunk… · End
+ * receiver → sender: Accept | Decline · Ack… · Done
+ */
+export const Frame = {
+  Hello: 0x00,
+  Offer: 0x01,
+  Chunk: 0x02,
+  End: 0x03,
+  Accept: 0x10,
+  Ack: 0x11,
+  Done: 0x12,
+  Decline: 0x13,
+  Commit: 0x20,
+  Reveal: 0x21,
+} as const
+
+export interface FileEntry {
+  name: string
+  size: number
+  type: string
+  lastModified: number
+}
+
+export interface Offer {
+  files: FileEntry[]
+  text?: string
+}
+
+/** Plaintext chunk size; trimmed further if the peer's SCTP limit is smaller. */
+export const CHUNK_BYTES = 64 * 1024
+/** The receiver acknowledges after writing this many chunks. */
+export const ACK_EVERY = 16
+/** The sender pauses when this many chunks are unacknowledged (about 16 MB). */
+export const WINDOW_CHUNKS = 256
+export const MAX_FILES = 1000
+export const MAX_TEXT_CHARS = 20_000
+
+export function frame(type: number, payload?: Uint8Array): Bytes {
+  const out = new Uint8Array(1 + (payload?.length ?? 0))
+  out[0] = type
+  if (payload) out.set(payload, 1)
+  return out
+}
+
+export function encodeAck(chunks: number, bytes: number): Bytes {
+  const out = new Uint8Array(12)
+  const view = new DataView(out.buffer)
+  view.setUint32(0, chunks)
+  view.setFloat64(4, bytes)
+  return out
+}
+
+export function decodeAck(payload: Uint8Array): { chunks: number; bytes: number } {
+  const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength)
+  return { chunks: view.getUint32(0), bytes: view.getFloat64(4) }
+}
+
+export function encodeJSON(value: unknown): Bytes {
+  return new TextEncoder().encode(JSON.stringify(value))
+}
+
+export function entryOf(file: File): FileEntry {
+  return { name: file.name, size: file.size, type: file.type, lastModified: file.lastModified }
+}
+
+export function decodeOffer(bytes: Uint8Array): Offer {
+  const raw = JSON.parse(new TextDecoder().decode(bytes))
+  if (!Array.isArray(raw?.files) || raw.files.length > MAX_FILES) throw new Error('bad offer')
+  const files: FileEntry[] = raw.files.map((f: Partial<FileEntry>) => {
+    if (typeof f?.name !== 'string' || typeof f.size !== 'number' || !(f.size >= 0)) throw new Error('bad file entry')
+    return {
+      name: cleanFileName(f.name),
+      size: f.size,
+      type: typeof f.type === 'string' ? f.type.slice(0, 128) : '',
+      lastModified: typeof f.lastModified === 'number' ? f.lastModified : Date.now(),
+    }
+  })
+  const text = typeof raw.text === 'string' ? raw.text.slice(0, MAX_TEXT_CHARS) : undefined
+  if (files.length === 0 && text === undefined) throw new Error('empty offer')
+  return text === undefined ? { files } : { files, text }
+}
+
+/** Keeps a received name safe to use as a single path segment. */
+export function cleanFileName(name: string): string {
+  const cleaned = name
+    .replace(/[\u0000-\u001f\u007f/\\]/g, '_')
+    .replace(/^\.+$/, '_')
+    .trim()
+    .slice(0, 200)
+  return cleaned || 'file'
+}
+
+export function totalSize(files: FileEntry[]): number {
+  return files.reduce((sum, f) => sum + f.size, 0)
+}

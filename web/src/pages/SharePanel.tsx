@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { formatBytes } from '../lib/bytes'
-import type { PeerState } from '../lib/sender'
+import type { PeerState } from '../lib/link/sender'
 import type { ShareState } from './useShare'
 
 interface Props {
