@@ -19,7 +19,6 @@ export function useShare(file: File | null): ShareState {
   useEffect(() => {
     if (!file) return
     let disposed = false
-    let signaling: Signaling | null = null
     const transfers = new Map<string, OutgoingTransfer>()
     const linkKey = newLinkKey()
 
@@ -27,21 +26,25 @@ export function useShare(file: File | null): ShareState {
     setPeers({})
     setError(null)
 
-    void loadIceServers().then((iceServers) => {
-      if (disposed) return
-      const sig = new Signaling(
-        { role: 'sender' },
-        {
-          onMessage(message) {
-            switch (message.type) {
-              case 'room':
-                setUrl(`${location.origin}/${message.code}#${encodeLinkKey(linkKey)}`)
-                break
-              case 'error':
-                setError(message.reason ? capitalize(message.reason) + '.' : 'The server could not create a link.')
-                break
-              case 'peer-joined': {
-                const peer = message.peer
+    const waiting = new Set<string>()
+    void loadIceServers() // warm the cache before the first recipient arrives
+
+    const sig = new Signaling(
+      { role: 'sender' },
+      {
+        onMessage(message) {
+          switch (message.type) {
+            case 'room':
+              setUrl(`${location.origin}/${message.code}#${encodeLinkKey(linkKey)}`)
+              break
+            case 'error':
+              setError(message.reason ? capitalize(message.reason) + '.' : 'The server could not create a link.')
+              break
+            case 'peer-joined': {
+              const peer = message.peer
+              waiting.add(peer)
+              void loadIceServers().then((iceServers) => {
+                if (disposed || !waiting.delete(peer)) return // they left while we fetched the config
                 const transfer = new OutgoingTransfer({
                   id: peer,
                   file,
@@ -54,31 +57,31 @@ export function useShare(file: File | null): ShareState {
                 })
                 transfers.set(peer, transfer)
                 void transfer.start()
-                break
-              }
-              case 'signal':
-                if (message.from) transfers.get(message.from)?.handleSignal(message.data)
-                break
-              case 'peer-left':
-                transfers.get(message.peer)?.peerLeft()
-                transfers.delete(message.peer)
-                break
+              })
+              break
             }
-          },
-          onClose(unexpected) {
-            if (unexpected && !disposed) {
-              setUrl(null)
-              setError('Lost the connection to the server, so the link stopped working.')
-            }
-          },
+            case 'signal':
+              if (message.from) transfers.get(message.from)?.handleSignal(message.data)
+              break
+            case 'peer-left':
+              waiting.delete(message.peer)
+              transfers.get(message.peer)?.peerLeft()
+              transfers.delete(message.peer)
+              break
+          }
         },
-      )
-      signaling = sig
-    })
+        onClose(unexpected) {
+          if (unexpected && !disposed) {
+            setUrl(null)
+            setError('Lost the connection to the server, so the link stopped working.')
+          }
+        },
+      },
+    )
 
     return () => {
       disposed = true
-      signaling?.close()
+      sig.close()
       transfers.forEach((t) => t.close())
     }
   }, [file])

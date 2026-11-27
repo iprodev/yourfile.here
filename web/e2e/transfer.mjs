@@ -4,6 +4,11 @@
 //
 // Start the server with ICE_SERVERS='[]' when running offline, so Chrome
 // does not wait on unreachable STUN servers.
+//
+// FORCE_RELAY=1 makes both browsers use TURN only, which checks that the TURN
+// server and the credentials the app issues actually work:
+//
+//   FORCE_RELAY=1 BASE_URL=https://yourfile.here npm run e2e
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -14,6 +19,7 @@ import puppeteer from 'puppeteer-core'
 const BASE = process.env.BASE_URL ?? 'http://127.0.0.1:8080'
 const CHROME = process.env.CHROME_PATH ?? '/usr/bin/google-chrome'
 const SIZE = Number(process.env.FILE_BYTES ?? 24 * 1024 * 1024 + 123)
+const FORCE_RELAY = process.env.FORCE_RELAY === '1'
 
 const dir = mkdtempSync(join(tmpdir(), 'yourfile-e2e-'))
 const filePath = join(dir, 'sample.bin')
@@ -31,8 +37,24 @@ const browser = await puppeteer.launch({
   args: ['--no-sandbox', '--disable-features=WebRtcHideLocalIpsWithMdns'],
 })
 
+async function newPage() {
+  const page = await browser.newPage()
+  if (FORCE_RELAY) {
+    await page.evaluateOnNewDocument(() => {
+      const Native = window.RTCPeerConnection
+      window.RTCPeerConnection = function (config = {}) {
+        return new Native({ ...config, iceTransportPolicy: 'relay' })
+      }
+      window.RTCPeerConnection.prototype = Native.prototype
+    })
+  }
+  return page
+}
+
+if (FORCE_RELAY) console.log('  ..  relay only: every byte goes through TURN')
+
 try {
-  const sender = await browser.newPage()
+  const sender = await newPage()
   await sender.goto(BASE)
   await (await sender.$('input[type=file]')).uploadFile(filePath)
   await sender.waitForFunction(() => document.querySelector('.link-field')?.value.includes('#'))
@@ -40,7 +62,7 @@ try {
   assert.match(link, /\/[a-z2-9]{4}#[A-Za-z0-9_-]{22}$/)
   ok(`sender got a link: ${link}`)
 
-  const receiver = await browser.newPage()
+  const receiver = await newPage()
   // Force the in-memory path (no save dialog in headless) and capture the result.
   await receiver.evaluateOnNewDocument(() => {
     delete window.showSaveFilePicker
@@ -70,18 +92,18 @@ try {
   await headingContains(receiver, 'Saved')
   ok('both sides show the transfer as finished')
 
-  const wrongKey = await browser.newPage()
+  const wrongKey = await newPage()
   await wrongKey.goto(link.replace(/#.*/, `#${'A'.repeat(22)}`))
   await headingContains(wrongKey, 'doesn’t match')
   ok('a link with the wrong key is refused')
 
-  const noKey = await browser.newPage()
+  const noKey = await newPage()
   await noKey.goto(link.replace(/#.*/, ''))
   await headingContains(noKey, 'missing its key')
   ok('a link without its key says so')
 
   await sender.close()
-  const late = await browser.newPage()
+  const late = await newPage()
   await late.goto(link)
   await headingContains(late, 'gone', 15_000)
   ok('the link is gone once the sender closes the tab')

@@ -3,3 +3,4 @@ bin
 server/public/*
 !server/public/.gitkeep
 .git
+.env

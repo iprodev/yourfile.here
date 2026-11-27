@@ -11,6 +11,7 @@ import (
 	"flag"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -33,9 +34,17 @@ func main() {
 	codeLength := flag.Int("code-length", envInt("CODE_LENGTH", 4), "characters in a share code")
 	origins := flag.String("origins", env("ALLOWED_ORIGINS", ""), "comma-separated extra WebSocket origin patterns (same host is always allowed)")
 	ipHeader := flag.String("ip-header", env("CLIENT_IP_HEADER", ""), "trusted header carrying the client IP, e.g. CF-Connecting-IP")
-	iceServers := flag.String("ice-servers", env("ICE_SERVERS", defaultICEServers), "JSON array of RTCIceServer objects handed to browsers")
+	iceServers := flag.String("ice-servers", env("ICE_SERVERS", defaultICEServers), "JSON array of static RTCIceServer objects handed to browsers")
+	turnURLs := flag.String("turn-urls", env("TURN_URLS", ""), "comma-separated TURN URLs that get short-lived credentials")
+	turnSecret := flag.String("turn-secret", env("TURN_SECRET", ""), "shared secret with coturn (static-auth-secret); prefer the env var")
+	turnTTL := flag.Duration("turn-ttl", envDuration("TURN_TTL", 12*time.Hour), "lifetime of issued TURN credentials")
 	debug := flag.Bool("debug", os.Getenv("DEBUG") != "", "verbose logging")
+	healthcheck := flag.Bool("healthcheck", false, "probe /healthz on the local server and exit (for container health checks)")
 	flag.Parse()
+
+	if *healthcheck {
+		os.Exit(probe(*addr))
+	}
 
 	level := slog.LevelInfo
 	if *debug {
@@ -43,9 +52,13 @@ func main() {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 
-	if !json.Valid([]byte(*iceServers)) {
-		log.Error("ICE_SERVERS is not valid JSON")
+	ice, err := newICEConfig(*iceServers, splitList(*turnURLs), *turnSecret, *turnTTL)
+	if err != nil {
+		log.Error("bad ICE configuration", "err", err)
 		os.Exit(1)
+	}
+	if len(ice.turnURLs) > 0 {
+		log.Info("TURN enabled", "urls", ice.turnURLs, "credential_ttl", ice.turnTTL)
 	}
 
 	hub := NewHub(HubConfig{
@@ -62,7 +75,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           newMux(hub, static, *iceServers),
+		Handler:           newMux(hub, static, ice),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -84,14 +97,10 @@ func main() {
 	_ = srv.Shutdown(shutdownCtx)
 }
 
-func newMux(hub *Hub, static fs.FS, iceServers string) http.Handler {
+func newMux(hub *Hub, static fs.FS, ice *iceConfig) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /ws", hub)
-	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write([]byte(`{"iceServers":` + iceServers + `}`))
-	})
+	mux.Handle("GET /api/config", ice)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		rooms, peers := hub.Stats()
 		w.Header().Set("Content-Type", "application/json")
@@ -144,6 +153,34 @@ func env(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func envDuration(key string, fallback time.Duration) time.Duration {
+	if v, err := time.ParseDuration(os.Getenv(key)); err == nil {
+		return v
+	}
+	return fallback
+}
+
+// probe exits 0 if the server listening on addr answers /healthz.
+func probe(addr string) int {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return 1
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	client := http.Client{Timeout: 3 * time.Second}
+	res, err := client.Get("http://" + net.JoinHostPort(host, port) + "/healthz")
+	if err != nil {
+		return 1
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
 }
 
 func envInt(key string, fallback int) int {

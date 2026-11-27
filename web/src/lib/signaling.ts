@@ -51,15 +51,23 @@ export class Signaling {
 
 const FALLBACK_ICE: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }]
 
-let iceConfig: Promise<RTCIceServer[]> | null = null
+// TURN credentials expire, so a sender whose tab stays open for hours fetches
+// a fresh set for each new recipient instead of reusing the first one.
+const ICE_CACHE_MS = 5 * 60_000
+let iceCache: { at: number; servers: Promise<RTCIceServer[]> } | null = null
 
 /** ICE servers come from the server so TURN can be configured without a rebuild. */
 export function loadIceServers(): Promise<RTCIceServer[]> {
-  iceConfig ??= fetch('/api/config')
-    .then((res) => (res.ok ? res.json() : null))
-    .then((config) => (Array.isArray(config?.iceServers) ? config.iceServers : FALLBACK_ICE))
-    .catch(() => FALLBACK_ICE)
-  return iceConfig
+  if (!iceCache || Date.now() - iceCache.at > ICE_CACHE_MS) {
+    iceCache = {
+      at: Date.now(),
+      servers: fetch('/api/config', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((config) => (Array.isArray(config?.iceServers) ? config.iceServers : FALLBACK_ICE))
+        .catch(() => FALLBACK_ICE),
+    }
+  }
+  return iceCache.servers
 }
 
 /** Runs async work strictly in arrival order. */

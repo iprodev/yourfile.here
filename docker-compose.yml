@@ -1,0 +1,72 @@
+# Production stack for one VPS.
+#
+#   app   the web app + signaling server. Reachable only on 127.0.0.1, so the
+#         host's nginx is the single way in.
+#   turn  coturn, for recipients whose networks block direct connections.
+#
+# Each service gets its own network, so the TURN relay has no route to the app.
+# Configuration lives in .env (copy .env.example).
+
+name: yourfile-here
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  app:
+    <<: *hardening
+    build: .
+    image: yourfile-here:latest
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    environment:
+      ADDR: ":8080"
+      # nginx sets X-Real-IP from Cloudflare's CF-Connecting-IP.
+      CLIENT_IP_HEADER: X-Real-IP
+      ICE_SERVERS: '[{"urls":["stun:${TURN_DOMAIN:-turn.yourfile.here}:3478","stun:stun.cloudflare.com:3478"]}]'
+      TURN_URLS: "turn:${TURN_DOMAIN:-turn.yourfile.here}:3478?transport=udp,turn:${TURN_DOMAIN:-turn.yourfile.here}:3478?transport=tcp"
+      TURN_SECRET: ${TURN_SECRET:?set TURN_SECRET in .env}
+      TURN_TTL: ${TURN_TTL:-12h}
+    mem_limit: 256m
+    pids_limit: 256
+    networks: [app]
+    healthcheck:
+      test: ["CMD", "/yourfile-here", "-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  turn:
+    <<: *hardening
+    image: coturn/coturn:4.19
+    command:
+      - -c
+      - /etc/coturn/turnserver.conf
+      - --external-ip=${PUBLIC_IP:?set PUBLIC_IP in .env}
+      - --realm=${TURN_DOMAIN:-turn.yourfile.here}
+      - --static-auth-secret=${TURN_SECRET:?set TURN_SECRET in .env}
+      - --min-port=${TURN_MIN_PORT:-49160}
+      - --max-port=${TURN_MAX_PORT:-49200}
+    volumes:
+      - ./deploy/turnserver.conf:/etc/coturn/turnserver.conf:ro
+    tmpfs:
+      - /var/lib/coturn
+      - /tmp
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "${TURN_MIN_PORT:-49160}-${TURN_MAX_PORT:-49200}:${TURN_MIN_PORT:-49160}-${TURN_MAX_PORT:-49200}/udp"
+    mem_limit: 256m
+    pids_limit: 256
+    networks: [turn]
+
+networks:
+  app: {}
+  turn: {}

@@ -4,3 +4,4 @@ node_modules/
 !/server/public/.gitkeep
 *.log
 .DS_Store
+.env

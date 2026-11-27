@@ -77,40 +77,89 @@ Flags or environment variables:
 | --- | --- | --- | --- |
 | `ADDR` | `-addr` | `:8080` | Listen address |
 | `CODE_LENGTH` | `-code-length` | `4` | Characters in a share code (31-character alphabet, no 0/o/1/l/i) |
-| `ICE_SERVERS` | `-ice-servers` | Cloudflare and Google STUN | JSON array of `RTCIceServer` objects sent to browsers |
+| `ICE_SERVERS` | `-ice-servers` | Cloudflare and Google STUN | JSON array of static `RTCIceServer` objects sent to browsers |
+| `TURN_URLS` | `-turn-urls` | none | Comma-separated TURN URLs; each browser gets fresh credentials for them |
+| `TURN_SECRET` | `-turn-secret` | none | Secret shared with coturn (`static-auth-secret`) |
+| `TURN_TTL` | `-turn-ttl` | `12h` | How long an issued TURN credential stays valid |
 | `CLIENT_IP_HEADER` | `-ip-header` | none | Trusted header with the client IP, e.g. `CF-Connecting-IP` |
 | `ALLOWED_ORIGINS` | `-origins` | same host only | Extra WebSocket origin patterns, comma-separated |
 | `DEBUG` | `-debug` | off | Verbose logging |
 
 Built-in limits: 10,000 open links per server, 20 per IP address, 16 recipients per link, 64 KB per signaling message.
 
-## Deploy
+## Deploy on a VPS (Docker, nginx, Cloudflare)
 
-```sh
-docker build -t yourfile-here .
-docker run -p 8080:8080 -e CLIENT_IP_HEADER=CF-Connecting-IP yourfile-here
+The stack is two containers: the app, published only on `127.0.0.1:8080` so the host's nginx is the single way in, and coturn for recipients whose networks block direct connections. Each container runs read-only, without Linux capabilities, with memory and process limits, on its own network.
+
+```
+visitor ──HTTPS──▶ Cloudflare ──HTTP:80──▶ nginx (host) ──▶ 127.0.0.1:8080  app container
+visitor ──UDP/TCP 3478 + relay ports──────────────────────▶ coturn container  (turn.yourfile.here)
 ```
 
-Behind Cloudflare, enable WebSockets and set `CLIENT_IP_HEADER=CF-Connecting-IP` so per-IP limits see real addresses.
+**1. Cloudflare**
 
-STUN alone connects most people. Recipients behind strict or symmetric NATs need a TURN server; add it through `ICE_SERVERS`:
+- `yourfile.here`: A record to the VPS, Proxied. SSL/TLS mode Flexible. WebSockets on (the default).
+- `turn.yourfile.here`: A record to the VPS, DNS only. Cloudflare can't proxy TURN.
+
+**2. Containers**
 
 ```sh
-ICE_SERVERS='[{"urls":"stun:stun.cloudflare.com:3478"},{"urls":"turn:turn.example.com:3478","username":"user","credential":"secret"}]'
+git clone https://github.com/iprodev/yourfile.here && cd yourfile.here
+cp .env.example .env        # set PUBLIC_IP and TURN_SECRET (openssl rand -hex 32)
+docker compose up -d --build
+docker compose ps           # app should turn "healthy"
 ```
 
-`GET /healthz` reports open links and connected recipients.
+**3. nginx**
+
+```sh
+sudo cp deploy/nginx/yourfile.here.conf /etc/nginx/sites-available/yourfile.here
+sudo ln -s /etc/nginx/sites-available/yourfile.here /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+The site config restores visitors' real IPs from `CF-Connecting-IP`, trusting it only from Cloudflare's address ranges, and passes them to the app as `X-Real-IP`. It proxies the `/ws` WebSocket and must not redirect to HTTPS: with Flexible, Cloudflare already does that and a redirect would loop.
+
+**4. Firewall**
+
+Open `80/tcp` (ideally only to Cloudflare's ranges), `3478/tcp`, `3478/udp` and the relay range (`49160-49200/udp` by default). Keep `8080` closed; it is bound to localhost anyway.
+
+**5. Check it**
+
+```sh
+curl -s http://127.0.0.1:8080/healthz
+FORCE_RELAY=1 BASE_URL=https://yourfile.here npm --prefix web run e2e   # from any machine with Chrome
+```
+
+The second command sends a file with both browsers forced through TURN, which proves coturn and the issued credentials work.
+
+**Updating:** `git pull && docker compose up -d --build`
+
+### TURN credentials
+
+The app signs a credential for each visitor with the TURN REST API scheme coturn checks with `use-auth-secret`: the username carries an expiry time, the password is an HMAC of it. Credentials can't be reused after they expire, and the TURN server is useless to anyone who doesn't ask the app first. Senders fetch fresh credentials for each new recipient, so a tab left open for days keeps working. coturn refuses to relay to loopback, private and Docker ranges, so it can't be used to reach the host.
+
+### About Flexible mode
+
+With Flexible, the hop from Cloudflare to the VPS is plain HTTP. Files and keys never cross it, but the app's JavaScript does, and the encryption is only as trustworthy as that JavaScript. For production, switch to Full (strict): create a free Origin Certificate in Cloudflare, add the `listen 443 ssl` lines at the bottom of the nginx config, and change the mode in Cloudflare.
+
+### TURN over TLS
+
+Some networks only let HTTPS-looking traffic out. To add `turns:` on 5349, get a certificate for `turn.yourfile.here` (it is DNS only, so Let's Encrypt works), mount it into the coturn container, replace `no-tls` with `cert=` and `pkey=` lines in `deploy/turnserver.conf`, publish `5349`, and add `turns:turn.yourfile.here:5349?transport=tcp` to `TURN_URLS`.
 
 ## Project layout
 
 ```
 server/          Go server: signaling hub, static file serving, security headers
   hub.go         rooms, codes, tombstones, relay
+  ice.go         ICE config and short-lived TURN credentials
   public/        build output of web/ (embedded, not committed)
 web/
   src/lib/       crypto, framing, signaling, sender and receiver logic
   src/pages/     home (send) and receive screens
   e2e/           headless Chrome transfer test
+deploy/          coturn config and the nginx site for Cloudflare
+docker-compose.yml   app + coturn, hardened and isolated
 ```
 
 ## Roadmap
