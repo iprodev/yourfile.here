@@ -265,7 +265,7 @@ make e2e        # end-to-end tests in Chrome
 
 For hot reload, run `npm --prefix web run dev` next to `make run`.
 
-To release: change `VERSION`, commit, then `git tag v0.2.0 && git push origin v0.2.0`. GitHub builds the release with Linux binaries and checksums; servers install it with `sudo ./yourfile update`. Details, configuration options and a manual install guide are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+To release: change `VERSION`, commit, then `git tag v0.2.0 && git push origin v0.2.0` (or publish a release with the new tag `v0.2.0` on GitHub's Releases page). GitHub builds the release with Linux binaries and checksums; servers install it with `sudo ./yourfile update`. Details, configuration options and a manual install guide are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 

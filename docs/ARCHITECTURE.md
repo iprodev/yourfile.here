@@ -146,7 +146,7 @@ docker-compose.yml   app + coturn, hardened and isolated
 ## Releasing
 
 1. Change `VERSION` (for example to `0.2.0`) and commit.
-2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`. Or, on GitHub, open **Releases → Draft a new release**, type `v0.2.0` as a new tag on `main`, and publish.
 
 The release workflow checks that the tag matches `VERSION`, builds the web app and Linux binaries (amd64 and arm64), bundles the source with the installer, and publishes a GitHub Release with checksums. Servers pick it up with `sudo ./yourfile update`.
 
