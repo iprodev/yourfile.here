@@ -111,6 +111,8 @@ Built-in limits: 10,000 open links per server, 20 per IP address, 16 recipients 
 
 ## Deploy on a VPS (Docker, nginx, Cloudflare)
 
+On a server that already runs other apps, follow [AGENTS.md](AGENTS.md): it is a step-by-step, non-disruptive install (look first, add only this project's pieces, verify the other sites still answer), written so a coding agent on the server can follow it too.
+
 The stack is two containers: the app, published only on `127.0.0.1:8080` so the host's nginx is the single way in, and coturn for recipients whose networks block direct connections. Each container runs read-only, without Linux capabilities, with memory and process limits, on its own network.
 
 ```
