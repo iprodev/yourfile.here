@@ -151,8 +151,8 @@ snapshot_sites() { # snapshot_sites OUR_DOMAIN -> "name http:code,https:code" li
   local name plain secure
   while read -r name; do
     [[ -n "$name" ]] || continue
-    plain=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H "Host: $name" http://127.0.0.1/ || true)
-    secure=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 --resolve "$name:443:127.0.0.1" "https://$name/" || true)
+    plain=$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 5 -H "Host: $name" http://127.0.0.1/ || true)
+    secure=$(curl --noproxy '*' -sk -o /dev/null -w '%{http_code}' --max-time 5 --resolve "$name:443:127.0.0.1" "https://$name/" || true)
     printf '%s http:%s,https:%s\n' "$name" "$plain" "$secure"
   done < <(other_sites "$1")
 }
@@ -188,7 +188,7 @@ render_site() { # render_site DOMAIN PORT [CERT KEY] > file
 wait_healthy() { # wait_healthy PORT SECONDS
   local i
   for ((i = 0; i < $2; i++)); do
-    curl -fsS --max-time 2 "http://127.0.0.1:$1/healthz" >/dev/null 2>&1 && return 0
+    curl --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:$1/healthz" >/dev/null 2>&1 && return 0
     sleep 1
   done
   return 1
@@ -374,7 +374,7 @@ tls_issue() { # tls_issue DOMAIN CERT KEY
 # the site from the internet, and switches back if it doesn't work.
 tls_switch() { # tls_switch DOMAIN
   local domain=$1 before i
-  if ! curl -fsS -k --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain/healthz" >/dev/null 2>&1; then
+  if ! curl --noproxy '*' -fsS -k --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain/healthz" >/dev/null 2>&1; then
     warn "This server doesn't answer HTTPS for $domain yet, so Cloudflare's SSL mode wasn't changed."
     return 0
   fi
@@ -616,7 +616,7 @@ verify() { # verify DOMAIN PORT BASELINE
   step "Checking the result"
   local tries reached=0
   for ((tries = 0; tries < 10; tries++)); do
-    if curl -fsS --max-time 5 -H "Host: $domain" http://127.0.0.1/healthz >/dev/null 2>&1; then reached=1; break; fi
+    if curl --noproxy '*' -fsS --max-time 5 -H "Host: $domain" http://127.0.0.1/healthz >/dev/null 2>&1; then reached=1; break; fi
     sleep 0.5
   done
   if ((reached)); then
@@ -625,12 +625,12 @@ verify() { # verify DOMAIN PORT BASELINE
     warn "nginx doesn't reach the app (run: sudo ./yourfile doctor)"
   fi
   local code
-  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 -H "Host: $domain" \
+  code=$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 3 -H "Host: $domain" \
     -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
     -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "http://127.0.0.1/ws?role=sender" || true)
   if [[ "$code" == 101 ]]; then ok "Live connections (WebSockets) work through nginx"; else warn "WebSocket check returned $code instead of 101"; fi
   if [[ -n "$(env_get TLS_CERT)" ]]; then
-    if curl -fsS -k --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain/healthz" >/dev/null 2>&1; then
+    if curl --noproxy '*' -fsS -k --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain/healthz" >/dev/null 2>&1; then
       ok "HTTPS on port 443 works"
     else
       warn "HTTPS on port 443 doesn't answer (run: sudo ./yourfile doctor)"
@@ -817,7 +817,7 @@ cmd_status() {
   domain=$(env_get DOMAIN)
   step "yourfile.here at https://$domain"
   compose ps
-  if curl -fsS --max-time 3 "http://127.0.0.1:$port/healthz" 2>/dev/null; then
+  if curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/healthz" 2>/dev/null; then
     echo
     ok "App answers on 127.0.0.1:$port"
   else
@@ -842,7 +842,7 @@ cmd_doctor() {
   ip=$(env_get PUBLIC_IP); site=$(env_get NGINX_SITE)
 
   if docker info >/dev/null 2>&1; then ok "Docker is running"; else problem "Docker isn't running." "sudo systemctl start docker"; fi
-  if curl -fsS --max-time 3 "http://127.0.0.1:$port/healthz" >/dev/null 2>&1; then
+  if curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/healthz" >/dev/null 2>&1; then
     ok "App is up on 127.0.0.1:$port"
   else
     problem "The app isn't answering." "sudo ./yourfile logs   (then: cd $ROOT && sudo docker compose up -d)"
@@ -850,7 +850,7 @@ cmd_doctor() {
   if [[ -n "$(compose ps -q turn 2>/dev/null)" ]]; then ok "TURN server is running"; else problem "The TURN server isn't running." "cd $ROOT && sudo docker compose up -d"; fi
   if [[ -f "$site" ]]; then ok "nginx site is in place ($site)"; else problem "The nginx site is missing." "sudo ./yourfile update"; fi
   if nginx -t >/dev/null 2>&1; then ok "nginx configuration is valid"; else problem "nginx's configuration has an error." "sudo nginx -t   (it names the file and line)"; fi
-  if curl -fsS --max-time 5 -H "Host: $domain" http://127.0.0.1/healthz >/dev/null 2>&1; then
+  if curl --noproxy '*' -fsS --max-time 5 -H "Host: $domain" http://127.0.0.1/healthz >/dev/null 2>&1; then
     ok "nginx reaches the app"
   else
     problem "nginx doesn't pass $domain to the app." "sudo nginx -t && sudo systemctl reload nginx"
@@ -878,7 +878,7 @@ cmd_doctor() {
     else
       problem "The origin certificate is missing, doesn't match its key, or expires within 30 days." "sudo CF_API_TOKEN=<token> ./yourfile https"
     fi
-    if curl -fsS -k --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain/healthz" >/dev/null 2>&1; then
+    if curl --noproxy '*' -fsS -k --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain/healthz" >/dev/null 2>&1; then
       ok "nginx serves $domain on port 443"
     else
       problem "nginx doesn't serve $domain on port 443." "sudo nginx -t, then: sudo ./yourfile update"
