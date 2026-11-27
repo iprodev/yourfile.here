@@ -1,0 +1,6 @@
+node_modules/
+/bin/
+/server/public/*
+!/server/public/.gitkeep
+*.log
+.DS_Store

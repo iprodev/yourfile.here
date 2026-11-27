@@ -1,0 +1,100 @@
+import { useEffect, useState } from 'react'
+import { encodeLinkKey, newLinkKey } from '../lib/crypto'
+import { OutgoingTransfer, type PeerState } from '../lib/sender'
+import { Signaling, loadIceServers } from '../lib/signaling'
+
+export interface ShareState {
+  /** Full share URL, including the key fragment. Null until the server assigns a code. */
+  url: string | null
+  peers: PeerState[]
+  error: string | null
+}
+
+/** Opens a link for `file` and serves it to everyone who opens it, until unmounted. */
+export function useShare(file: File | null): ShareState {
+  const [url, setUrl] = useState<string | null>(null)
+  const [peers, setPeers] = useState<Record<string, PeerState>>({})
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!file) return
+    let disposed = false
+    let signaling: Signaling | null = null
+    const transfers = new Map<string, OutgoingTransfer>()
+    const linkKey = newLinkKey()
+
+    setUrl(null)
+    setPeers({})
+    setError(null)
+
+    void loadIceServers().then((iceServers) => {
+      if (disposed) return
+      const sig = new Signaling(
+        { role: 'sender' },
+        {
+          onMessage(message) {
+            switch (message.type) {
+              case 'room':
+                setUrl(`${location.origin}/${message.code}#${encodeLinkKey(linkKey)}`)
+                break
+              case 'error':
+                setError(message.reason ? capitalize(message.reason) + '.' : 'The server could not create a link.')
+                break
+              case 'peer-joined': {
+                const peer = message.peer
+                const transfer = new OutgoingTransfer({
+                  id: peer,
+                  file,
+                  linkKey,
+                  iceServers,
+                  signal: (data) => sig.send({ type: 'signal', to: peer, data }),
+                  onState: (state) => {
+                    if (!disposed) setPeers((prev) => ({ ...prev, [state.id]: state }))
+                  },
+                })
+                transfers.set(peer, transfer)
+                void transfer.start()
+                break
+              }
+              case 'signal':
+                if (message.from) transfers.get(message.from)?.handleSignal(message.data)
+                break
+              case 'peer-left':
+                transfers.get(message.peer)?.peerLeft()
+                transfers.delete(message.peer)
+                break
+            }
+          },
+          onClose(unexpected) {
+            if (unexpected && !disposed) {
+              setUrl(null)
+              setError('Lost the connection to the server, so the link stopped working.')
+            }
+          },
+        },
+      )
+      signaling = sig
+    })
+
+    return () => {
+      disposed = true
+      signaling?.close()
+      transfers.forEach((t) => t.close())
+    }
+  }, [file])
+
+  useEffect(() => {
+    if (!url) return
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [url])
+
+  return { url, peers: Object.values(peers), error }
+}
+
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}

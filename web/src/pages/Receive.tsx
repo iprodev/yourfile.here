@@ -1,0 +1,238 @@
+import { useEffect, useRef, useState } from 'react'
+import { Shell } from '../components/Shell'
+import { FileCard, Placeholder, Slot } from '../components/Slot'
+import { formatBytes } from '../lib/bytes'
+import { decodeLinkKey } from '../lib/crypto'
+import type { FileMeta } from '../lib/protocol'
+import { IncomingTransfer } from '../lib/receiver'
+import { canStreamToDisk, openSink } from '../lib/save'
+import { Signaling, loadIceServers } from '../lib/signaling'
+
+type Phase =
+  | 'connecting'
+  | 'no-key'
+  | 'gone'
+  | 'full'
+  | 'ready'
+  | 'saving'
+  | 'done'
+  | 'bad-key'
+  | 'interrupted'
+  | 'failed'
+
+const CONNECT_TIMEOUT_MS = 25_000
+const MEMORY_WARNING_BYTES = 2 * 1024 ** 3
+
+export function Receive({ code }: { code: string }) {
+  const [linkKey] = useState(() => decodeLinkKey(location.hash.slice(1)))
+  const [phase, setPhase] = useState<Phase>(linkKey ? 'connecting' : 'no-key')
+  const [meta, setMeta] = useState<FileMeta | null>(null)
+  const [received, setReceived] = useState(0)
+  const [speed, setSpeed] = useState(0)
+  const transferRef = useRef<IncomingTransfer | null>(null)
+  const phaseRef = useRef(phase)
+  phaseRef.current = phase
+
+  useEffect(() => {
+    if (!linkKey) return
+    let disposed = false
+    let signaling: Signaling | null = null
+    let timer = 0
+    const set = (next: Phase) => {
+      if (!disposed) setPhase(next)
+    }
+
+    void loadIceServers().then((iceServers) => {
+      if (disposed) return
+      const sig = new Signaling(
+        { role: 'receiver', code },
+        {
+          onMessage(message) {
+            switch (message.type) {
+              case 'gone':
+                return set('gone')
+              case 'full':
+                return set('full')
+              case 'joined':
+                transferRef.current = new IncomingTransfer({
+                  linkKey,
+                  iceServers,
+                  signal: (data) => sig.send({ type: 'signal', data }),
+                  onMeta: (m) => {
+                    clearTimeout(timer)
+                    setMeta(m)
+                    set('ready')
+                  },
+                  onProgress: setReceived,
+                  onDone: () => {
+                    set('done')
+                    sig.close()
+                  },
+                  onError: (kind) => {
+                    clearTimeout(timer)
+                    set(kind)
+                  },
+                })
+                timer = window.setTimeout(() => {
+                  if (phaseRef.current === 'connecting') {
+                    transferRef.current?.close()
+                    set('failed')
+                  }
+                }, CONNECT_TIMEOUT_MS)
+                return
+              case 'signal':
+                return transferRef.current?.handleSignal(message.data)
+              case 'sender-left': {
+                const now = phaseRef.current
+                if (now === 'saving') set('interrupted')
+                else if (now === 'connecting' || now === 'ready') set('gone')
+                if (now !== 'done') transferRef.current?.close()
+                return
+              }
+            }
+          },
+          onClose(unexpected) {
+            if (unexpected && phaseRef.current === 'connecting') set('failed')
+          },
+        },
+      )
+      signaling = sig
+    })
+
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+      signaling?.close()
+      transferRef.current?.close()
+    }
+  }, [code, linkKey])
+
+  // Rolling transfer speed, sampled once a second.
+  const receivedRef = useRef(received)
+  receivedRef.current = received
+  useEffect(() => {
+    if (phase !== 'saving') return
+    let last = { at: performance.now(), bytes: receivedRef.current }
+    const id = setInterval(() => {
+      const now = { at: performance.now(), bytes: receivedRef.current }
+      setSpeed(((now.bytes - last.bytes) * 1000) / (now.at - last.at))
+      last = now
+    }, 1000)
+    return () => clearInterval(id)
+  }, [phase])
+
+  useEffect(() => {
+    document.title = TITLES[phase]
+  }, [phase])
+
+  const save = async () => {
+    if (!meta || !transferRef.current) return
+    const sink = await openSink(meta)
+    if (!sink) return
+    setPhase('saving')
+    try {
+      await transferRef.current.accept(sink)
+    } catch {
+      setPhase('failed')
+    }
+  }
+
+  const copy = COPY[phase]
+  const showFile = meta !== null && (phase === 'ready' || phase === 'saving' || phase === 'done')
+  const percent = meta && meta.size > 0 ? Math.floor((received / meta.size) * 100) : 0
+
+  return (
+    <Shell>
+      <section className="stage">
+        <Slot state={showFile ? 'filled' : phase === 'connecting' ? 'empty' : 'void'}>
+          {showFile ? (
+            <FileCard meta={meta!} />
+          ) : phase === 'connecting' ? (
+            <Placeholder text="your file here" hint="Connecting to the sender…" />
+          ) : (
+            <Placeholder text="nowhere" />
+          )}
+        </Slot>
+      </section>
+
+      <section className="intro intro--receive" aria-live="polite">
+        <h1>{copy.title}</h1>
+        {copy.body && <p className="lede">{copy.body}</p>}
+
+        {phase === 'ready' && (
+          <div className="actions">
+            <button className="button button--primary" onClick={save}>
+              Save file
+            </button>
+            {meta && !canStreamToDisk() && meta.size > MEMORY_WARNING_BYTES && (
+              <p className="notice">
+                This browser keeps the whole file in memory until it’s saved. For files this large, Chrome or Edge
+                save straight to disk.
+              </p>
+            )}
+          </div>
+        )}
+
+        {phase === 'saving' && meta && (
+          <div className="actions">
+            <progress className="meter" max={meta.size || 1} value={received} aria-label="Download progress" />
+            <p className="notice">
+              {percent}%, {formatBytes(received)} of {formatBytes(meta.size)}
+              {speed > 0 && `, ${formatBytes(speed)}/s`}
+            </p>
+          </div>
+        )}
+      </section>
+    </Shell>
+  )
+}
+
+const TITLES: Record<Phase, string> = {
+  connecting: 'yourfile.here: finding your file',
+  'no-key': 'yourfile.here: incomplete link',
+  gone: 'yourfile.here: link gone',
+  full: 'yourfile.here: busy',
+  ready: 'yourfile.here: your file is here',
+  saving: 'yourfile.here: saving',
+  done: 'yourfile.here: saved',
+  'bad-key': 'yourfile.here: wrong key',
+  interrupted: 'yourfile.here: interrupted',
+  failed: 'yourfile.here: could not connect',
+}
+
+const COPY: Record<Phase, { title: string; body?: string }> = {
+  connecting: { title: 'Looking for your file…' },
+  'no-key': {
+    title: 'This link is missing its key.',
+    body: 'The part after the # unlocks the file. Ask the sender to copy the whole link again.',
+  },
+  gone: {
+    title: 'This link is gone.',
+    body: 'The sender closed their tab, so the file isn’t here anymore. Ask them to share it again.',
+  },
+  full: {
+    title: 'Too many people are downloading this right now.',
+    body: 'Try again in a minute.',
+  },
+  ready: {
+    title: 'Yes, your file is here.',
+    body: 'It comes straight from the sender’s browser, encrypted the whole way.',
+  },
+  saving: { title: 'Saving your file…', body: 'Keep this tab open until it’s done.' },
+  done: {
+    title: 'Saved.',
+    body: 'The file came straight from the sender. No copy was kept anywhere else.',
+  },
+  'bad-key': {
+    title: 'This link’s key doesn’t match.',
+    body: 'The part after the # is wrong or cut off. Ask the sender to copy the whole link again.',
+  },
+  interrupted: {
+    title: 'The sender closed their tab before the file finished.',
+    body: 'Ask them to open a new link and send it again.',
+  },
+  failed: {
+    title: 'Couldn’t connect to the sender.',
+    body: 'One of your networks may block direct connections. Try again, or switch to another network.',
+  },
+}
