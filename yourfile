@@ -7,6 +7,7 @@
 #   sudo ./yourfile status       is everything running?
 #   sudo ./yourfile logs         follow the app's logs (Ctrl+C to stop)
 #   sudo ./yourfile doctor       find and explain problems
+#   sudo ./yourfile https        encrypt Cloudflare → this server too (Full (strict))
 #   sudo ./yourfile uninstall    remove this app (other apps are not touched)
 #   ./yourfile version
 #
@@ -15,14 +16,16 @@
 # restarts nginx (it tests, then reloads) and never touches other containers.
 #
 # Options: --yes (accept the suggested answers), --purge (uninstall: also
-# delete settings). Answers can be preset with environment variables:
-# DOMAIN, TURN_DOMAIN, PUBLIC_IP.
+# delete settings and the certificate). Answers can be preset with
+# environment variables: DOMAIN, TURN_DOMAIN, PUBLIC_IP, CF_API_TOKEN.
 
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="$ROOT/.env"
 TEMPLATE="$ROOT/deploy/nginx/site.conf.template"
+TLS_DIR="/etc/ssl/yourfile-here"
+CF_API_BASE="${CF_API_BASE:-https://api.cloudflare.com/client/v4}"
 PROJECT="yourfile-here"
 IMAGE="yourfile-here:latest"
 ASSUME_YES=0
@@ -44,16 +47,19 @@ die()  { printf '\n%s✘ %s%s\n' "$RED" "$*" "$N" >&2; exit 1; }
 
 trap 'die "Something went wrong on line $LINENO. Nothing else was changed after this point. Run: sudo ./yourfile doctor"' ERR
 
+have_tty() { (: </dev/tty) 2>/dev/null; }
+
 ask_yes() { # ask_yes "Question?" -> 0 for yes
   local reply
   if (( ASSUME_YES )); then printf '  %s [y/N] y (--yes)\n' "$1"; return 0; fi
+  if ! have_tty; then printf '  %s [y/N] n (no terminal to ask; run again with --yes to go ahead)\n' "$1"; return 1; fi
   read -r -p "  $1 [y/N] " reply </dev/tty || reply=''
   [[ "$reply" =~ ^[Yy] ]]
 }
 
 ask_value() { # ask_value "Question" default -> prints answer
   local reply
-  if (( ASSUME_YES )); then printf '%s' "$2"; return; fi
+  if (( ASSUME_YES )) || ! have_tty; then printf '%s' "$2"; return; fi
   read -r -p "  $1 [$2]: " reply </dev/tty || reply=''
   printf '%s' "${reply:-$2}"
 }
@@ -111,7 +117,7 @@ nginx_reload() {
   if systemctl is-active --quiet nginx 2>/dev/null; then
     systemctl reload nginx
   else
-    nginx -s reload 2>/dev/null
+    nginx -s reload 2>/dev/null || die "nginx didn't reload. Is it running? Start it with: sudo systemctl start nginx"
   fi
   sleep 1 # workers pick up the new configuration
 }
@@ -141,15 +147,17 @@ other_sites() { # other_sites OUR_DOMAIN -> server names, one per line
     grep -vE '^(_|localhost|\*.*|~.*|)$' | grep -vxF "$1" | sort -u | head -n 25 || true
 }
 
-snapshot_sites() { # snapshot_sites OUR_DOMAIN -> "name code" lines
-  local name
+snapshot_sites() { # snapshot_sites OUR_DOMAIN -> "name http:code,https:code" lines
+  local name plain secure
   while read -r name; do
     [[ -n "$name" ]] || continue
-    printf '%s %s\n' "$name" "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H "Host: $name" http://127.0.0.1/ || true)"
+    plain=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H "Host: $name" http://127.0.0.1/ || true)
+    secure=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 --resolve "$name:443:127.0.0.1" "https://$name/" || true)
+    printf '%s http:%s,https:%s\n' "$name" "$plain" "$secure"
   done < <(other_sites "$1")
 }
 
-render_site() { # render_site DOMAIN PORT > file
+render_site() { # render_site DOMAIN PORT [CERT KEY] > file
   local cf=""
   local v4 v6
   v4=$(curl -fsS --max-time 6 https://www.cloudflare.com/ips-v4 2>/dev/null || true)
@@ -157,9 +165,20 @@ render_site() { # render_site DOMAIN PORT > file
   if [[ "$v4" == *"/"* && "$v6" == *"/"* ]]; then
     cf=$(printf '%s\n%s\n' "$v4" "$v6" | grep '/' | sed 's/^/    set_real_ip_from /; s/$/;/')
   fi
-  awk -v domain="$1" -v port="$2" -v cf="$cf" -v ipv6="$(has_ipv6 && echo 1 || echo 0)" '
+  awk -v domain="$1" -v port="$2" -v crt="${3:-}" -v key="${4:-}" -v cf="$cf" -v ipv6="$(has_ipv6 && echo 1 || echo 0)" '
     /# BEGIN cloudflare/ { print; if (cf != "") { print cf; skip = 1 }; next }
     /# END cloudflare/   { skip = 0 }
+    /# BEGIN tls/ {
+      print
+      if (crt != "") {
+        print "    listen 443 ssl;"
+        if (ipv6 == "1") print "    listen [::]:443 ssl;"
+        print "    ssl_certificate     " crt ";"
+        print "    ssl_certificate_key " key ";"
+      }
+      skip = 1; next
+    }
+    /# END tls/ { skip = 0 }
     skip { next }
     /listen \[::\]:80;/ && ipv6 == "0" { next }
     { gsub(/__DOMAIN__/, domain); gsub(/__APP_PORT__/, port); print }
@@ -173,6 +192,216 @@ wait_healthy() { # wait_healthy PORT SECONDS
     sleep 1
   done
   return 1
+}
+
+# Writes the nginx site, tests it and reloads nginx. Never leaves a config that
+# fails `nginx -t` in place. Returns 0 when applied as asked, 1 when applied
+# without HTTPS (nginx refused the 443 lines), 2 when nothing changed.
+apply_site() { # apply_site DOMAIN PORT [CERT KEY]; needs SITE_FILE, SITE_LINK
+  local domain=$1 port=$2 crt=${3:-} key=${4:-} bak="" result=0
+  SITE_ERROR=""
+  if [[ -f "$SITE_FILE" ]]; then bak=$(mktemp); cp "$SITE_FILE" "$bak"; fi
+  render_site "$domain" "$port" "$crt" "$key" >"$SITE_FILE"
+  [[ -n "$SITE_LINK" ]] && ln -sf "$SITE_FILE" "$SITE_LINK"
+  if ! nginx -t >/dev/null 2>&1; then
+    SITE_ERROR=$(nginx -t 2>&1 | grep -E 'emerg|error|fail' | head -n 3 || true)
+    result=2
+    if [[ -n "$crt" ]]; then
+      render_site "$domain" "$port" >"$SITE_FILE"
+      nginx -t >/dev/null 2>&1 && result=1
+    fi
+  fi
+  if ((result == 2)); then
+    if [[ -n "$bak" ]]; then cat "$bak" >"$SITE_FILE"; else rm -f "$SITE_FILE" ${SITE_LINK:+"$SITE_LINK"}; fi
+    rm -f "$bak"
+    return 2
+  fi
+  rm -f "$bak"
+  nginx_reload
+  return "$result"
+}
+
+# --------------------------------------------------------------- firewall ----
+
+firewall_kind() { # prints ufw, firewalld, or nothing
+  if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q 'Status: active'; then
+    echo ufw
+  elif command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
+    echo firewalld
+  fi
+}
+
+# Opens ports and records only the rules this added, so uninstalling never
+# removes a rule that was there before.
+fw_open() { # fw_open RULE... (ufw style: 3478/udp, 49160:49200/udp)
+  local kind r fr out added=()
+  kind=$(firewall_kind)
+  [[ -n "$kind" ]] || return 0
+  for r in "$@"; do
+    case $kind in
+      ufw)
+        out=$(ufw allow "$r" comment 'yourfile.here' 2>&1 || true)
+        [[ "$out" == *"Rule added"* ]] && added+=("$r")
+        ;;
+      firewalld)
+        fr=${r/:/-}
+        firewall-cmd --quiet --permanent --query-port="$fr" 2>/dev/null && continue
+        [[ "$fr" == 443/tcp ]] && firewall-cmd --quiet --permanent --query-service=https 2>/dev/null && continue
+        firewall-cmd --quiet --permanent --add-port="$fr" && added+=("$fr")
+        ;;
+    esac
+  done
+  [[ $kind == firewalld ]] && firewall-cmd --quiet --reload
+  if ((${#added[@]})); then
+    local prev; prev=$(env_get FIREWALL)
+    env_set FIREWALL "${prev:-$kind} ${added[*]}"
+  fi
+  ok "Firewall: $* allowed"
+}
+
+# ------------------------------------------------------------- cloudflare ----
+# The API token comes from CF_API_TOKEN. It's passed to curl on stdin, so it
+# never shows up in the process list, and it's never written to disk.
+
+cf_api() { # cf_api METHOD PATH [JSON] -> response body
+  local args=(-sS --max-time 30 -K- -X "$1" -H 'Content-Type: application/json')
+  [[ -n "${3:-}" ]] && args+=(--data "$3")
+  curl "${args[@]}" "$CF_API_BASE$2" <<<"header = \"Authorization: Bearer $CF_API_TOKEN\"" 2>/dev/null || true
+}
+
+json_get() { # json_get a.0.b <<<json -> that value, or nothing
+  python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    for k in sys.argv[1].split("."):
+        d = d[int(k)] if isinstance(d, list) else d[k]
+except Exception:
+    d = None
+print("" if d is None else d if isinstance(d, str) else json.dumps(d))
+' "$1" 2>/dev/null || true
+}
+
+cf_error() { # cf_error <<<json -> Cloudflare's first error message
+  local m; m=$(json_get errors.0.message)
+  printf '%s' "${m:-no answer from Cloudflare}"
+}
+
+cf_zone_id() { # cf_zone_id DOMAIN -> id of the zone that holds it
+  local name=$1 id
+  while [[ "$name" == *.* ]]; do
+    id=$(cf_api GET "/zones?name=$name" | json_get result.0.id)
+    if [[ -n "$id" ]]; then printf '%s' "$id"; return 0; fi
+    name=${name#*.}
+  done
+}
+
+cf_setting() { # cf_setting ZONE NAME [VALUE] -> the value afterwards (empty on failure)
+  local r
+  if [[ -n "${3:-}" ]]; then
+    r=$(cf_api PATCH "/zones/$1/settings/$2" "{\"value\":\"$3\"}")
+  else
+    r=$(cf_api GET "/zones/$1/settings/$2")
+  fi
+  json_get result.value <<<"$r"
+}
+
+ask_token() {
+  [[ -n "${CF_API_TOKEN:-}" ]] && return 0
+  (( ASSUME_YES )) && return 0
+  have_tty || return 0
+  read -r -s -p "  Cloudflare API token (press Enter to skip): " CF_API_TOKEN </dev/tty || CF_API_TOKEN=''
+  printf '\n'
+}
+
+port443_usable() { # nothing listens on 443, or only nginx does
+  local who; who=$(ss -Hltnp 'sport = :443' 2>/dev/null || true)
+  [[ -z "$who" || "$who" == *'"nginx"'* ]]
+}
+
+# Checks everything Full (strict) needs from Cloudflare, without changing
+# anything. Sets CF_ZONE, or stops with what to fix.
+tls_prepare() { # tls_prepare DOMAIN
+  local domain=$1 r mode
+  command -v python3 >/dev/null || die "python3 is needed to talk to Cloudflare. Install it (sudo apt install -y python3), or skip the token."
+  r=$(cf_api GET /user/tokens/verify)
+  [[ "$(json_get success <<<"$r")" == true ]] || die "Cloudflare didn't accept the API token ($(cf_error <<<"$r")). Check that you copied all of it."
+  CF_ZONE=$(cf_zone_id "$domain")
+  [[ -n "$CF_ZONE" ]] || die "The API token can't see $domain in Cloudflare. When making the token, choose this domain under Zone Resources."
+  r=$(cf_api GET "/certificates?zone_id=$CF_ZONE")
+  [[ "$(json_get success <<<"$r")" == true ]] || die "The API token can't make certificates ($(cf_error <<<"$r")). It needs: Zone → SSL and Certificates → Edit."
+  mode=$(cf_setting "$CF_ZONE" ssl)
+  [[ -n "$mode" && "$(cf_setting "$CF_ZONE" ssl "$mode")" == "$mode" ]] ||
+    die "The API token can't change SSL settings. It needs: Zone → Zone Settings → Edit."
+  port443_usable || die "Port 443 is used by something other than nginx ($(ss -Hltnp 'sport = :443' | grep -o 'users:(("[^"]*"' | head -n1 | cut -d'"' -f2)). Full (strict) needs nginx on 443. Run this again and skip the token to use Flexible."
+  ok "Cloudflare API token works for $domain (SSL mode now: $mode)"
+}
+
+tls_cert_ok() { # tls_cert_ok CERT KEY -> exists, valid 30+ more days, matches the key
+  [[ -s "$1" && -s "$2" ]] || return 1
+  openssl x509 -in "$1" -noout -checkend 2592000 >/dev/null 2>&1 || return 1
+  [[ "$(openssl x509 -in "$1" -noout -pubkey 2>/dev/null)" == "$(openssl pkey -in "$2" -pubout 2>/dev/null)" ]]
+}
+
+# Gets a Cloudflare origin certificate. The private key is made here and
+# never leaves this server; Cloudflare only sees the certificate request.
+tls_issue() { # tls_issue DOMAIN CERT KEY
+  local domain=$1 crt=$2 key=$3 tmp csr body r cert
+  install -d -m 700 "$TLS_DIR"
+  if tls_cert_ok "$crt" "$key"; then
+    ok "Using the Cloudflare origin certificate already on this server"
+    return 0
+  fi
+  tmp=$(mktemp -d)
+  openssl ecparam -name prime256v1 -genkey -noout -out "$tmp/key" 2>/dev/null
+  openssl req -new -key "$tmp/key" -subj "/CN=$domain" -out "$tmp/csr" 2>/dev/null
+  csr=$(awk '{printf "%s\\n", $0}' "$tmp/csr")
+  body=$(printf '{"hostnames":["%s"],"requested_validity":5475,"request_type":"origin-ecc","csr":"%s"}' "$domain" "$csr")
+  r=$(cf_api POST /certificates "$body")
+  cert=$(json_get result.certificate <<<"$r")
+  if [[ "$cert" != *"BEGIN CERTIFICATE"* ]]; then
+    rm -rf "$tmp"
+    die "Cloudflare didn't issue a certificate ($(cf_error <<<"$r"))."
+  fi
+  printf '%s\n' "$cert" >"$tmp/crt"
+  install -m 600 "$tmp/key" "$key"
+  install -m 644 "$tmp/crt" "$crt"
+  rm -rf "$tmp"
+  ok "Got a Cloudflare origin certificate for $domain (valid 15 years; its key stays on this server)"
+}
+
+# Switches Cloudflare to Full (strict) once this server answers on 443, checks
+# the site from the internet, and switches back if it doesn't work.
+tls_switch() { # tls_switch DOMAIN
+  local domain=$1 before i
+  if ! curl -fsS -k --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain/healthz" >/dev/null 2>&1; then
+    warn "This server doesn't answer HTTPS for $domain yet, so Cloudflare's SSL mode wasn't changed."
+    return 0
+  fi
+  ok "This server answers HTTPS for $domain"
+  if ! curl -fsS --max-time 8 "https://$domain/healthz" >/dev/null 2>&1; then
+    warn "https://$domain doesn't work from here even before switching (DNS not set up yet?), so the SSL mode wasn't changed."
+    info "    When it works, run: sudo ./yourfile https"
+    return 0
+  fi
+  before=$(cf_setting "$CF_ZONE" ssl)
+  if [[ "$(cf_setting "$CF_ZONE" ssl strict)" != strict ]]; then
+    warn "Couldn't switch Cloudflare to Full (strict). Do it in Cloudflare: SSL/TLS → Overview."
+    return 0
+  fi
+  cf_setting "$CF_ZONE" always_use_https on >/dev/null
+  for ((i = 0; i < 20; i++)); do
+    sleep 3
+    if curl -fsS --max-time 8 "https://$domain/healthz" >/dev/null 2>&1; then
+      ok "Cloudflare now uses Full (strict) and Always Use HTTPS, and https://$domain works"
+      env_set CF_SSL strict
+      return 0
+    fi
+  done
+  cf_setting "$CF_ZONE" ssl "$before" >/dev/null
+  env_set CF_SSL "$before"
+  warn "Cloudflare couldn't reach this server on port 443, so it was switched back to '$before'. The app keeps working."
+  info "    Open port 443 (TCP) in your hosting company's firewall, then run: sudo ./yourfile https"
 }
 
 check_docker() {
@@ -199,6 +428,7 @@ check_nginx() {
     fi
   fi
   nginx -t >/dev/null 2>&1 || die "nginx's current configuration already has an error (see: sudo nginx -t). Fix that first; this installer won't reload a broken nginx."
+  pgrep -x nginx >/dev/null || die "nginx is installed but not running. Start it with: sudo systemctl start nginx"
   ok "nginx $(nginx -v 2>&1 | sed 's|.*/||') with a valid configuration"
 }
 
@@ -255,6 +485,19 @@ cmd_install() {
     ok "$domain goes through Cloudflare"
   fi
 
+  local tls=0
+  if [[ -z "${CF_API_TOKEN:-}" ]] && ! (( ASSUME_YES )); then
+    info "Optional: with a Cloudflare API token, the connection from Cloudflare to this"
+    info "server is encrypted too (SSL mode Full (strict)). Without one: Flexible."
+  fi
+  ask_token
+  if [[ -n "${CF_API_TOKEN:-}" ]]; then
+    tls_prepare "$domain"
+    tls=1
+  else
+    ok "Cloudflare SSL mode: Flexible (no API token given)"
+  fi
+
   step "3/6  Finding free ports"
   local app_port="" p
   for p in 8080 8081 8082 8083 8084 8085 18080 18081 18082 18083 28080; do
@@ -297,11 +540,16 @@ cmd_install() {
   info "  • save settings in $ENV_FILE (readable by root only)"
   info "  • build and start 2 containers in their own Docker project '$PROJECT'"
   info "  • add the nginx site $SITE_FILE, test it, and reload nginx (no restart)"
-  local fw=none
-  if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q 'Status: active'; then
-    fw=ufw; info "  • allow 3478/tcp, 3478/udp and $relay_min:$relay_max/udp in ufw"
-  elif command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
-    fw=firewalld; info "  • allow 3478/tcp, 3478/udp and $relay_min-$relay_max/udp in firewalld"
+  local fw rules=(3478/tcp 3478/udp "$relay_min:$relay_max/udp")
+  if ((tls)); then
+    rules+=(443/tcp)
+    info "  • get a Cloudflare origin certificate for $domain into $TLS_DIR (its key stays here)"
+    info "  • serve $domain on port 443 too, then switch Cloudflare to Full (strict) and"
+    info "    Always Use HTTPS (switched back automatically if the site doesn't work)"
+  fi
+  fw=$(firewall_kind)
+  if [[ -n "$fw" ]]; then
+    info "  • allow ${rules[*]} in $fw (rules that already exist are left alone)"
   else
     info "  • no firewall changes (no active ufw or firewalld found)"
   fi
@@ -325,34 +573,34 @@ cmd_install() {
   wait_healthy "$app_port" 90 || die "The app didn't come up. See what happened with: sudo ./yourfile logs"
   ok "App is running"
 
-  render_site "$domain" "$app_port" >"$SITE_FILE"
-  [[ -n "$SITE_LINK" ]] && ln -sf "$SITE_FILE" "$SITE_LINK"
+  local crt="" key=""
+  if ((tls)); then
+    crt="$TLS_DIR/$domain.crt" key="$TLS_DIR/$domain.key"
+    tls_issue "$domain" "$crt" "$key"
+  fi
+  local rc=0
+  apply_site "$domain" "$app_port" "$crt" "$key" || rc=$?
+  case $rc in
+    0) ok "nginx site added and reloaded${crt:+ (ports 80 and 443)}" ;;
+    1)
+      warn "nginx didn't accept HTTPS on port 443, so the site uses Flexible for now:"
+      info "    $SITE_ERROR"
+      tls=0
+      ;;
+    *) die "nginx rejected the new site, so it was removed again and nginx was not reloaded:
+$SITE_ERROR" ;;
+  esac
   env_set NGINX_SITE "$SITE_FILE"
   env_set NGINX_LINK "$SITE_LINK"
-  if ! nginx -t >/dev/null 2>&1; then
-    local why; why=$(nginx -t 2>&1 || true)
-    rm -f "$SITE_FILE" ${SITE_LINK:+"$SITE_LINK"}
-    die "nginx rejected the new site, so it was removed again and nginx was not reloaded:
-$why"
+  if ((tls)); then
+    env_set TLS_CERT "$crt"
+    env_set TLS_KEY "$key"
+  else
+    rules=(3478/tcp 3478/udp "$relay_min:$relay_max/udp")
   fi
-  nginx_reload
-  ok "nginx site added and reloaded"
 
-  case $fw in
-    ufw)
-      ufw allow 3478/tcp comment 'yourfile.here' >/dev/null
-      ufw allow 3478/udp comment 'yourfile.here' >/dev/null
-      ufw allow "$relay_min:$relay_max/udp" comment 'yourfile.here' >/dev/null
-      env_set FIREWALL "ufw 3478/tcp 3478/udp $relay_min:$relay_max/udp"
-      ok "Firewall ports opened"
-      ;;
-    firewalld)
-      firewall-cmd --quiet --permanent --add-port=3478/tcp --add-port=3478/udp --add-port="$relay_min-$relay_max/udp"
-      firewall-cmd --quiet --reload
-      env_set FIREWALL "firewalld 3478/tcp 3478/udp $relay_min-$relay_max/udp"
-      ok "Firewall ports opened"
-      ;;
-  esac
+  [[ -n "$fw" ]] && fw_open "${rules[@]}"
+  ((tls)) && tls_switch "$domain"
 
   verify "$domain" "$app_port" "$baseline"
 
@@ -381,6 +629,13 @@ verify() { # verify DOMAIN PORT BASELINE
     -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
     -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "http://127.0.0.1/ws?role=sender" || true)
   if [[ "$code" == 101 ]]; then ok "Live connections (WebSockets) work through nginx"; else warn "WebSocket check returned $code instead of 101"; fi
+  if [[ -n "$(env_get TLS_CERT)" ]]; then
+    if curl -fsS -k --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain/healthz" >/dev/null 2>&1; then
+      ok "HTTPS on port 443 works"
+    else
+      warn "HTTPS on port 443 doesn't answer (run: sudo ./yourfile doctor)"
+    fi
+  fi
 
   if [[ -n "$baseline" ]]; then
     local after changed=0 name before now
@@ -434,21 +689,22 @@ cmd_update() {
   wait_healthy "$port" 90 || die "The new version didn't come up. See: sudo ./yourfile logs"
   ok "App is running"
 
-  local site; site=$(env_get NGINX_SITE)
-  if [[ -n "$site" && -f "$site" ]]; then
-    local fresh; fresh=$(mktemp)
-    render_site "$domain" "$port" >"$fresh"
-    if ! cmp -s "$fresh" "$site"; then
-      cp "$site" "$site.bak"
-      cp "$fresh" "$site"
-      if nginx -t >/dev/null 2>&1; then
-        nginx_reload
-        rm -f "$site.bak"
-        ok "nginx site updated and reloaded"
-      else
-        mv "$site.bak" "$site"
-        warn "The new nginx site didn't pass 'nginx -t'; kept the old one."
-      fi
+  SITE_FILE=$(env_get NGINX_SITE) SITE_LINK=$(env_get NGINX_LINK)
+  if [[ -n "$SITE_FILE" && -f "$SITE_FILE" ]]; then
+    local crt key fresh rc=0
+    crt=$(env_get TLS_CERT) key=$(env_get TLS_KEY)
+    if [[ -n "$crt" ]] && ! tls_cert_ok "$crt" "$key"; then
+      warn "The origin certificate in $TLS_DIR is missing or expires within 30 days. Get a new one with: sudo ./yourfile https"
+    fi
+    fresh=$(mktemp)
+    render_site "$domain" "$port" "$crt" "$key" >"$fresh"
+    if ! cmp -s "$fresh" "$SITE_FILE"; then
+      apply_site "$domain" "$port" "$crt" "$key" || rc=$?
+      case $rc in
+        0) ok "nginx site updated and reloaded" ;;
+        1) warn "nginx refused the HTTPS lines, so the site now only serves port 80: $SITE_ERROR" ;;
+        *) warn "The new nginx site didn't pass 'nginx -t'; kept the old one." ;;
+      esac
     fi
     rm -f "$fresh"
   fi
@@ -476,7 +732,7 @@ cmd_uninstall() {
 
   if [[ -n "$site" && -f "$site" ]]; then
     rm -f "$site" ${link:+"$link"}
-    if nginx -t >/dev/null 2>&1; then nginx_reload; fi
+    if nginx -t >/dev/null 2>&1 && pgrep -x nginx >/dev/null; then nginx_reload; fi
     ok "nginx site removed"
   fi
 
@@ -492,8 +748,63 @@ cmd_uninstall() {
     ok "Firewall ports closed"
   fi
 
-  if ((PURGE)); then rm -f "$ENV_FILE"; ok "Settings deleted"; fi
+  local crt key cf_ssl
+  crt=$(env_get TLS_CERT) key=$(env_get TLS_KEY) cf_ssl=$(env_get CF_SSL)
+  if ((PURGE)); then
+    rm -f "$ENV_FILE"
+    ok "Settings deleted"
+    if [[ -n "$crt" ]]; then rm -f "$crt" "$key"; rmdir "$TLS_DIR" 2>/dev/null || true; ok "Origin certificate deleted"; fi
+  fi
   printf '\n%s✔ yourfile.here is uninstalled.%s\n' "$GREEN" "$N"
+  [[ "$cf_ssl" != strict ]] || info "Cloudflare is still set to Full (strict) for this domain; change it there if you use the domain for something else."
+}
+
+# ----------------------------------------------------------------- https ----
+
+cmd_https() {
+  need_root "$@"
+  [[ -f "$ENV_FILE" ]] || die "Not installed yet. Run: sudo ./yourfile install"
+  local domain port
+  domain=$(env_get DOMAIN) port=$(env_get APP_PORT)
+  SITE_FILE=$(env_get NGINX_SITE) SITE_LINK=$(env_get NGINX_LINK)
+  printf '%syourfile.here: encrypt the connection from Cloudflare to this server%s\n' "$B" "$N"
+  info "This gets a Cloudflare origin certificate and switches $domain to Full (strict)."
+
+  step "1/3  Checking"
+  ask_token
+  [[ -n "${CF_API_TOKEN:-}" ]] || die "This needs a Cloudflare API token. How to make one: see \"Full (strict)\" in the README."
+  [[ -n "$SITE_FILE" && -f "$SITE_FILE" ]] || die "The nginx site is missing. Run: sudo ./yourfile update"
+  tls_prepare "$domain"
+  local baseline; baseline=$(snapshot_sites "$domain")
+
+  step "2/3  Plan"
+  info "This will:"
+  info "  • get a Cloudflare origin certificate for $domain into $TLS_DIR (its key stays here)"
+  info "  • serve $domain on port 443 too (port 80 keeps working), test nginx, and reload it"
+  [[ -n "$(firewall_kind)" ]] && info "  • allow 443/tcp in $(firewall_kind) if it isn't already"
+  info "  • switch Cloudflare to Full (strict) and Always Use HTTPS, check the site from the"
+  info "    internet, and switch back automatically if it doesn't work"
+  ask_yes "Go ahead?" || die "Stopped. Nothing was changed."
+
+  step "3/3  Setting up HTTPS"
+  local crt="$TLS_DIR/$domain.crt" key="$TLS_DIR/$domain.key" rc=0
+  tls_issue "$domain" "$crt" "$key"
+  apply_site "$domain" "$port" "$crt" "$key" || rc=$?
+  case $rc in
+    0) ok "nginx serves $domain on ports 80 and 443" ;;
+    *) die "nginx didn't accept HTTPS on port 443, so the site was left as it was (Flexible):
+$SITE_ERROR" ;;
+  esac
+  env_set TLS_CERT "$crt"
+  env_set TLS_KEY "$key"
+  [[ -n "$(firewall_kind)" ]] && fw_open 443/tcp
+  tls_switch "$domain"
+  verify "$domain" "$port" "$baseline"
+  if [[ "$(env_get CF_SSL)" == strict ]]; then
+    printf '\n%s✔ Done. Cloudflare reaches this server over HTTPS (Full (strict)).%s\n' "$GREEN" "$N"
+  else
+    printf '\n%sFinished, but Cloudflare still uses %s (see above).%s\n' "$YELLOW" "$(env_get CF_SSL)" "$N"
+  fi
 }
 
 # ------------------------------------------------------- status & doctor ----
@@ -559,8 +870,24 @@ cmd_doctor() {
   else
     problem "$turn_domain points to '${turn_ip:-nothing}' instead of $ip." "In Cloudflare: DNS → A record $turn_domain → $ip, DNS only (grey cloud)."
   fi
+  local crt key
+  crt=$(env_get TLS_CERT) key=$(env_get TLS_KEY)
+  if [[ -n "$crt" ]]; then
+    if tls_cert_ok "$crt" "$key"; then
+      ok "Origin certificate is valid until $(openssl x509 -in "$crt" -noout -enddate | cut -d= -f2)"
+    else
+      problem "The origin certificate is missing, doesn't match its key, or expires within 30 days." "sudo CF_API_TOKEN=<token> ./yourfile https"
+    fi
+    if curl -fsS -k --max-time 5 --resolve "$domain:443:127.0.0.1" "https://$domain/healthz" >/dev/null 2>&1; then
+      ok "nginx serves $domain on port 443"
+    else
+      problem "nginx doesn't serve $domain on port 443." "sudo nginx -t, then: sudo ./yourfile update"
+    fi
+  fi
   if curl -fsS --max-time 8 "https://$domain/healthz" >/dev/null 2>&1; then
     ok "https://$domain works from the internet"
+  elif [[ -n "$crt" ]]; then
+    problem "https://$domain doesn't answer from the internet." "In Cloudflare: SSL/TLS → Overview → Full (strict). Port 443 (TCP) must be open in your firewall and your hosting company's."
   else
     problem "https://$domain doesn't answer from the internet." "In Cloudflare: SSL/TLS → Overview → set the mode to Flexible. Make sure port 80 is open in your firewall."
   fi
@@ -591,8 +918,9 @@ main() {
     status) cmd_status "$cmd" "$@" ;;
     logs) cmd_logs "$cmd" "$@" ;;
     doctor) cmd_doctor "$cmd" "$@" ;;
+    https) cmd_https "$cmd" "$@" ;;
     version | --version) echo "yourfile.here $(cat "$ROOT/VERSION")" ;;
-    help | --help | -h) sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+    help | --help | -h) sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "Unknown command '$cmd'. Run: ./yourfile help" ;;
   esac
 }
