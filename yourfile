@@ -414,13 +414,18 @@ cmd_update() {
   step "Getting the latest version"
   if [[ -d "$ROOT/.git" ]]; then
     if [[ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]]; then
-      die "Files in $ROOT were edited by hand. Undo those edits (git -C $ROOT stash) and run this again."
+      die "Files in $ROOT were edited by hand. Undo those edits (sudo git -C $ROOT stash) and run this again."
     fi
     git -C "$ROOT" pull --ff-only
   else
     warn "Not a git checkout; updating with the files that are here."
   fi
-  ok "Version $before → $(cat "$ROOT/VERSION")"
+  local after; after=$(cat "$ROOT/VERSION")
+  if [[ "$before" == "$after" ]]; then
+    ok "Already on the newest version ($after); rebuilding it anyway"
+  else
+    ok "Version $before → $after"
+  fi
 
   local baseline; baseline=$(snapshot_sites "$domain")
 
