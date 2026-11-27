@@ -106,8 +106,13 @@ export class NearbySession {
   private attach(dc: RTCDataChannel): void {
     this.dc = dc
     dc.binaryType = 'arraybuffer'
-    dc.onopen = () => this.inbox.push(() => this.sendCommit())
-    if (dc.readyState === 'open') this.inbox.push(() => this.sendCommit())
+    // Only the sender speaks first. Chrome can drop a message the receiver sends
+    // the moment its channel appears, before the sender's end is open, so the
+    // receiver sends its commitment in reply to the sender's (see receive()).
+    if (this.opts.role === 'sender') {
+      dc.onopen = () => this.inbox.push(() => this.sendCommit())
+      if (dc.readyState === 'open') this.inbox.push(() => this.sendCommit())
+    }
     dc.onmessage = (e) => this.inbox.push(() => this.receive(e.data))
     dc.onclose = () => {
       const finished =
