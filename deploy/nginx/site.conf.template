@@ -1,13 +1,13 @@
 # nginx site for yourfile.here behind Cloudflare.
 #
+# `./yourfile install` fills in __DOMAIN__ and __APP_PORT__ and installs this
+# file for you. To do it by hand, replace both placeholders, save the result
+# as /etc/nginx/sites-available/<domain>, symlink it into sites-enabled, then
+# run: sudo nginx -t && sudo systemctl reload nginx
+#
 # Cloudflare SSL/TLS mode "Flexible": visitors reach Cloudflare over HTTPS and
 # Cloudflare reaches this server over plain HTTP on port 80. Do not redirect
 # to HTTPS here; Cloudflare already does that, and a redirect would loop.
-#
-# Install:
-#   sudo cp deploy/nginx/yourfile.here.conf /etc/nginx/sites-available/yourfile.here
-#   sudo ln -s /etc/nginx/sites-available/yourfile.here /etc/nginx/sites-enabled/
-#   sudo nginx -t && sudo systemctl reload nginx
 
 map $http_upgrade $yourfile_connection {
     default upgrade;
@@ -15,18 +15,20 @@ map $http_upgrade $yourfile_connection {
 }
 
 upstream yourfile_app {
-    server 127.0.0.1:8080;
+    server 127.0.0.1:__APP_PORT__;
     keepalive 16;
 }
 
 server {
     listen 80;
     listen [::]:80;
-    server_name yourfile.here;
+    server_name __DOMAIN__;
 
     # Trust CF-Connecting-IP only when the request really comes from Cloudflare,
     # so per-IP limits see visitors, and nobody can spoof the header by hitting
-    # this server directly. Refresh from https://www.cloudflare.com/ips/
+    # this server directly. The installer refreshes this list from
+    # https://www.cloudflare.com/ips/ when it can.
+    # BEGIN cloudflare
     set_real_ip_from 173.245.48.0/20;
     set_real_ip_from 103.21.244.0/22;
     set_real_ip_from 103.22.200.0/22;
@@ -49,6 +51,7 @@ server {
     set_real_ip_from 2405:8100::/32;
     set_real_ip_from 2a06:98c0::/29;
     set_real_ip_from 2c0f:f248::/32;
+    # END cloudflare
     real_ip_header CF-Connecting-IP;
 
     # Files never pass through here; requests are tiny.
@@ -86,5 +89,5 @@ server {
 #
 #   listen 443 ssl http2;
 #   listen [::]:443 ssl http2;
-#   ssl_certificate     /etc/ssl/cloudflare/yourfile.here.pem;
-#   ssl_certificate_key /etc/ssl/cloudflare/yourfile.here.key;
+#   ssl_certificate     /etc/ssl/cloudflare/__DOMAIN__.pem;
+#   ssl_certificate_key /etc/ssl/cloudflare/__DOMAIN__.key;

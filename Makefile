@@ -1,4 +1,5 @@
 BIN := bin/yourfile-here
+VERSION := $(shell cat VERSION)
 E2E_ADDR := 127.0.0.1:18080
 
 .PHONY: all web build run test e2e clean
@@ -10,7 +11,7 @@ web:
 	cd web && npm ci && npm run build
 
 build: web
-	cd server && go build -trimpath -o ../$(BIN) .
+	cd server && go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o ../$(BIN) .
 
 run: build
 	./$(BIN)

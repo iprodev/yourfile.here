@@ -27,7 +27,7 @@ export function NearbyStrip({ peers, outgoing, onFiles, onMessage }: StripProps)
   return (
     <section className="nearby" aria-labelledby="nearby-title">
       <h2 id="nearby-title" className="nearby__title">
-        Nearby
+        Devices you can send to
       </h2>
       <ul className="devices">
         {peers.map((peer) => (

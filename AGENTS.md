@@ -2,7 +2,11 @@
 
 ## Deploying to the shared VPS
 
-This app is deployed on a VPS that **already runs other applications**. Keeping them running matters more than finishing the install. Work in the three phases below, in order, and get the owner's explicit approval before each change.
+This app is deployed on a VPS that **already runs other applications**. Keeping them running matters more than finishing the install.
+
+**Use the installer.** `sudo ./yourfile install` carries out the three phases below: it checks the server without changing anything, picks free ports, records how every other nginx site responds, shows its plan and asks before changing anything, then verifies the result and compares the other sites against the baseline. `sudo ./yourfile doctor` diagnoses an existing install, `update` upgrades it, and `uninstall` removes exactly what it added. Show the owner the installer's plan and get their approval before answering its final question.
+
+Follow the manual phases only if the installer can't be used, and get the owner's explicit approval before each change.
 
 ### Ground rules
 
@@ -75,7 +79,7 @@ Then present the plan: the exact files, ports and rules you will add. Wait for a
    sudo docker compose ps          # app becomes "healthy"
    curl -s http://127.0.0.1:${APP_PORT:-8080}/healthz
    ```
-4. **nginx**: copy `deploy/nginx/yourfile.here.conf` to `/etc/nginx/sites-available/yourfile.here` and symlink it into `sites-enabled` (or copy it to `conf.d/yourfile.here.conf` on servers that use that layout). If `APP_PORT` isn't 8080, change the port in the copied file's `upstream`, not in the repository. Then:
+4. **nginx**: copy `deploy/nginx/site.conf.template` to `/etc/nginx/sites-available/yourfile.here` and symlink it into `sites-enabled` (or copy it to `conf.d/yourfile.here.conf` on servers that use that layout). In the copy, replace `__DOMAIN__` with the domain and `__APP_PORT__` with `APP_PORT`, and delete the `listen [::]:80;` line if the server has no IPv6. Then:
    ```sh
    sudo nginx -t && sudo systemctl reload nginx
    ```
@@ -105,6 +109,8 @@ From a machine with Chrome, `FORCE_RELAY=1 BASE_URL=https://yourfile.here npm --
 
 ### Rollback
 
+`sudo ./yourfile uninstall` removes the containers, the nginx site (then tests and reloads nginx) and the firewall rules recorded in `.env`. By hand:
+
 ```sh
 sudo docker compose down
 sudo rm /etc/nginx/sites-enabled/yourfile.here /etc/nginx/sites-available/yourfile.here
@@ -114,11 +120,7 @@ sudo ufw delete allow 3478/tcp; sudo ufw delete allow 3478/udp; sudo ufw delete 
 
 ### Updating
 
-```sh
-git pull && sudo docker compose up -d --build
-```
-
-If `deploy/nginx/yourfile.here.conf` changed, copy it again, keep any local port change, then `nginx -t` and reload.
+`sudo ./yourfile update` pulls, rebuilds and restarts only this project, and re-renders the nginx site from the template (keeping the old one if `nginx -t` fails).
 
 ## Changing the code
 

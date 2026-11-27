@@ -60,7 +60,7 @@ export function SharePanel({ share, onStop }: Props) {
           </button>
         )}
       </div>
-      <p className="notice">Anyone with this link can download the file while this tab stays open.</p>
+      <p className="notice">Anyone with this link can download the files while yourfile.here stays open on this device.</p>
 
       <h2 className="panel__heading">Recipients</h2>
       {peers.length === 0 ? (

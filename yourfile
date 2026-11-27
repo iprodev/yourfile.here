@@ -1,0 +1,595 @@
+#!/usr/bin/env bash
+#
+# yourfile: install and manage yourfile.here on a Linux server.
+#
+#   sudo ./yourfile install      check the server, then install (asks first)
+#   sudo ./yourfile update       get the latest version and restart this app
+#   sudo ./yourfile status       is everything running?
+#   sudo ./yourfile logs         follow the app's logs (Ctrl+C to stop)
+#   sudo ./yourfile doctor       find and explain problems
+#   sudo ./yourfile uninstall    remove this app (other apps are not touched)
+#   ./yourfile version
+#
+# Safe on servers that already run other apps: it only adds its own Docker
+# project, one nginx site and firewall rules for its own ports. It never
+# restarts nginx (it tests, then reloads) and never touches other containers.
+#
+# Options: --yes (accept the suggested answers), --purge (uninstall: also
+# delete settings). Answers can be preset with environment variables:
+# DOMAIN, TURN_DOMAIN, PUBLIC_IP.
+
+set -Eeuo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ENV_FILE="$ROOT/.env"
+TEMPLATE="$ROOT/deploy/nginx/site.conf.template"
+PROJECT="yourfile-here"
+IMAGE="yourfile-here:latest"
+ASSUME_YES=0
+PURGE=0
+
+# ---------------------------------------------------------------- output ----
+
+if [[ -t 1 ]]; then
+  B=$'\e[1m' DIM=$'\e[2m' RED=$'\e[31m' GREEN=$'\e[32m' YELLOW=$'\e[33m' BLUE=$'\e[34m' N=$'\e[0m'
+else
+  B='' DIM='' RED='' GREEN='' YELLOW='' BLUE='' N=''
+fi
+
+step() { printf '\n%s==>%s %s%s%s\n' "$BLUE" "$N" "$B" "$*" "$N"; }
+ok()   { printf '  %s✔%s %s\n' "$GREEN" "$N" "$*"; }
+info() { printf '  %s\n' "$*"; }
+warn() { printf '  %s!%s %s\n' "$YELLOW" "$N" "$*"; }
+die()  { printf '\n%s✘ %s%s\n' "$RED" "$*" "$N" >&2; exit 1; }
+
+trap 'die "Something went wrong on line $LINENO. Nothing else was changed after this point. Run: sudo ./yourfile doctor"' ERR
+
+ask_yes() { # ask_yes "Question?" -> 0 for yes
+  local reply
+  if (( ASSUME_YES )); then printf '  %s [y/N] y (--yes)\n' "$1"; return 0; fi
+  read -r -p "  $1 [y/N] " reply </dev/tty || reply=''
+  [[ "$reply" =~ ^[Yy] ]]
+}
+
+ask_value() { # ask_value "Question" default -> prints answer
+  local reply
+  if (( ASSUME_YES )); then printf '%s' "$2"; return; fi
+  read -r -p "  $1 [$2]: " reply </dev/tty || reply=''
+  printf '%s' "${reply:-$2}"
+}
+
+# --------------------------------------------------------------- helpers ----
+
+need_root() {
+  if [[ $EUID -ne 0 ]]; then
+    command -v sudo >/dev/null || die "Run this as root."
+    exec sudo -E "$0" "$@"
+  fi
+}
+
+env_get() { # env_get KEY -> value from .env (empty if missing)
+  [[ -f "$ENV_FILE" ]] || return 0
+  grep -E "^$1=" "$ENV_FILE" | tail -n1 | cut -d= -f2- || true
+}
+
+env_set() { # env_set KEY VALUE
+  local key=$1 value=$2
+  touch "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
+  if grep -qE "^$key=" "$ENV_FILE"; then
+    local tmp; tmp=$(mktemp)
+    awk -v k="$key" -v v="$value" -F= 'BEGIN{OFS="="} $1==k {print k, v; next} {print}' "$ENV_FILE" >"$tmp"
+    cat "$tmp" >"$ENV_FILE" && rm -f "$tmp"
+  else
+    printf '%s=%s\n' "$key" "$value" >>"$ENV_FILE"
+  fi
+}
+
+compose() { (cd "$ROOT" && docker compose "$@"); }
+
+tcp_busy() { ss -Hltn "sport = :$1" 2>/dev/null | grep -q .; }
+udp_busy() { ss -Hlun "sport = :$1" 2>/dev/null | grep -q .; }
+
+udp_range_free() { # udp_range_free first last
+  local p
+  for ((p = $1; p <= $2; p++)); do udp_busy "$p" && return 1; done
+  return 0
+}
+
+app_running() { [[ -n "$(compose ps -q app 2>/dev/null || true)" ]]; }
+
+public_ip() {
+  curl -4 -fsS --max-time 6 https://ifconfig.me 2>/dev/null ||
+    curl -4 -fsS --max-time 6 https://api.ipify.org 2>/dev/null || true
+}
+
+resolve4() { getent ahostsv4 "$1" 2>/dev/null | awk '{print $1; exit}' || true; }
+
+has_ipv6() { [[ -s /proc/net/if_inet6 ]]; }
+
+nginx_reload() {
+  if systemctl is-active --quiet nginx 2>/dev/null; then
+    systemctl reload nginx
+  else
+    nginx -s reload 2>/dev/null
+  fi
+  sleep 1 # workers pick up the new configuration
+}
+
+nginx_layout() { # prints "sites" or "confd"
+  if [[ -d /etc/nginx/sites-enabled ]] && grep -rqs 'sites-enabled' /etc/nginx/nginx.conf; then
+    echo sites
+  else
+    echo confd
+  fi
+}
+
+site_paths() { # site_paths DOMAIN -> sets SITE_FILE and SITE_LINK
+  if [[ "$(nginx_layout)" == sites ]]; then
+    SITE_FILE="/etc/nginx/sites-available/$1"
+    SITE_LINK="/etc/nginx/sites-enabled/$1"
+  else
+    SITE_FILE="/etc/nginx/conf.d/$1.conf"
+    SITE_LINK=""
+  fi
+}
+
+# Other sites' current status codes, to prove we didn't break them.
+other_sites() { # other_sites OUR_DOMAIN -> server names, one per line
+  nginx -T 2>/dev/null | grep -v '^[[:space:]]*#' | grep -oE 'server_name[[:space:]][^;]*;' |
+    awk '{ for (i = 2; i <= NF; i++) { gsub(/;/, "", $i); print $i } }' |
+    grep -vE '^(_|localhost|\*.*|~.*|)$' | grep -vxF "$1" | sort -u | head -n 25 || true
+}
+
+snapshot_sites() { # snapshot_sites OUR_DOMAIN -> "name code" lines
+  local name
+  while read -r name; do
+    [[ -n "$name" ]] || continue
+    printf '%s %s\n' "$name" "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H "Host: $name" http://127.0.0.1/ || true)"
+  done < <(other_sites "$1")
+}
+
+render_site() { # render_site DOMAIN PORT > file
+  local cf=""
+  local v4 v6
+  v4=$(curl -fsS --max-time 6 https://www.cloudflare.com/ips-v4 2>/dev/null || true)
+  v6=$(curl -fsS --max-time 6 https://www.cloudflare.com/ips-v6 2>/dev/null || true)
+  if [[ "$v4" == *"/"* && "$v6" == *"/"* ]]; then
+    cf=$(printf '%s\n%s\n' "$v4" "$v6" | grep '/' | sed 's/^/    set_real_ip_from /; s/$/;/')
+  fi
+  awk -v domain="$1" -v port="$2" -v cf="$cf" -v ipv6="$(has_ipv6 && echo 1 || echo 0)" '
+    /# BEGIN cloudflare/ { print; if (cf != "") { print cf; skip = 1 }; next }
+    /# END cloudflare/   { skip = 0 }
+    skip { next }
+    /listen \[::\]:80;/ && ipv6 == "0" { next }
+    { gsub(/__DOMAIN__/, domain); gsub(/__APP_PORT__/, port); print }
+  ' "$TEMPLATE"
+}
+
+wait_healthy() { # wait_healthy PORT SECONDS
+  local i
+  for ((i = 0; i < $2; i++)); do
+    curl -fsS --max-time 2 "http://127.0.0.1:$1/healthz" >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  return 1
+}
+
+check_docker() {
+  if ! command -v docker >/dev/null; then
+    warn "Docker is not installed."
+    if ask_yes "Install Docker now with Docker's official script?"; then
+      curl -fsSL https://get.docker.com | sh
+    else
+      die "Docker is needed. Install it (https://docs.docker.com/engine/install/), then run this again."
+    fi
+  fi
+  docker info >/dev/null 2>&1 || die "Docker is installed but not running. Start it with: sudo systemctl start docker"
+  docker compose version >/dev/null 2>&1 || die "The Docker Compose plugin is missing. Install the package docker-compose-plugin, then run this again."
+  ok "Docker $(docker version --format '{{.Server.Version}}' 2>/dev/null || echo ready) with Compose"
+}
+
+check_nginx() {
+  if ! command -v nginx >/dev/null; then
+    warn "nginx is not installed."
+    if command -v apt-get >/dev/null && ask_yes "Install nginx now with apt?"; then
+      apt-get update -qq && apt-get install -y -qq nginx
+    else
+      die "nginx is needed in front of the app. Install it, then run this again."
+    fi
+  fi
+  nginx -t >/dev/null 2>&1 || die "nginx's current configuration already has an error (see: sudo nginx -t). Fix that first; this installer won't reload a broken nginx."
+  ok "nginx $(nginx -v 2>&1 | sed 's|.*/||') with a valid configuration"
+}
+
+# --------------------------------------------------------------- install ----
+
+cmd_install() {
+  need_root "$@"
+  printf '%syourfile.here installer%s %s(version %s)%s\n' "$B" "$N" "$DIM" "$(cat "$ROOT/VERSION")" "$N"
+  info "It checks your server first and asks before changing anything."
+
+  if app_running; then
+    die "yourfile.here is already installed and running. To get a newer version, run: sudo ./yourfile update"
+  fi
+
+  step "1/6  Checking this server"
+  [[ "$(uname -s)" == Linux ]] || die "This installer runs on Linux."
+  for tool in curl ss awk openssl getent; do
+    command -v "$tool" >/dev/null || die "The command '$tool' is missing. Install it, then run this again."
+  done
+  check_docker
+  check_nginx
+  local mem
+  mem=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+  if (( mem < 1200 )); then
+    warn "Only ${mem} MB of memory is free. Building the app needs about 1.5 GB; it may be slow or fail. Adding swap helps."
+  else
+    ok "${mem} MB of memory free"
+  fi
+
+  step "2/6  Your addresses"
+  local domain turn_domain ip
+  domain=${DOMAIN:-$(env_get DOMAIN)}
+  domain=$(ask_value "Domain for the app" "${domain:-yourfile.here}")
+  turn_domain=${TURN_DOMAIN:-$(env_get TURN_DOMAIN)}
+  turn_domain=$(ask_value "Domain for the TURN server (DNS only in Cloudflare)" "${turn_domain:-turn.$domain}")
+  ip=${PUBLIC_IP:-$(public_ip)}
+  ip=$(ask_value "This server's public IPv4 address" "${ip:-unknown}")
+  [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "'$ip' isn't an IPv4 address."
+  ok "App at https://$domain, TURN at $turn_domain, server $ip"
+
+  local turn_ip app_ip
+  turn_ip=$(resolve4 "$turn_domain")
+  app_ip=$(resolve4 "$domain")
+  if [[ "$turn_ip" != "$ip" ]]; then
+    warn "$turn_domain points to '${turn_ip:-nothing}', not $ip. In Cloudflare, make it an A record to $ip with the grey cloud (DNS only)."
+  else
+    ok "$turn_domain points to this server"
+  fi
+  if [[ -z "$app_ip" ]]; then
+    warn "$domain doesn't resolve yet. In Cloudflare, add an A record to $ip with the orange cloud (Proxied)."
+  elif [[ "$app_ip" == "$ip" ]]; then
+    warn "$domain points straight at this server (DNS only). The app needs HTTPS: turn on the orange cloud (Proxied) in Cloudflare."
+  else
+    ok "$domain goes through Cloudflare"
+  fi
+
+  step "3/6  Finding free ports"
+  local app_port="" p
+  for p in 8080 8081 8082 8083 8084 8085 18080 18081 18082 18083 28080; do
+    if ! tcp_busy "$p"; then app_port=$p; break; fi
+  done
+  [[ -n "$app_port" ]] || die "No free local port for the app (tried 8080-8085, 18080-18083, 28080)."
+  ok "App on 127.0.0.1:$app_port (only nginx can reach it)"
+
+  if tcp_busy 3478 || udp_busy 3478; then
+    die "Port 3478 is already in use, probably by another TURN server. Stop here so nothing breaks; ask for help with: sudo ss -tulpn | grep 3478"
+  fi
+  ok "TURN on port 3478 (UDP and TCP)"
+
+  local relay_min="" first
+  for ((first = 49160; first <= 64000; first += 50)); do
+    if udp_range_free "$first" $((first + 40)); then relay_min=$first; break; fi
+  done
+  [[ -n "$relay_min" ]] || die "Couldn't find 41 free UDP ports for TURN relaying."
+  local relay_max=$((relay_min + 40))
+  ok "TURN relay ports $relay_min-$relay_max (UDP)"
+
+  step "4/6  nginx"
+  site_paths "$domain"
+  if nginx -T 2>/dev/null | grep -E "server_name[^;]*[[:space:]]${domain}[[:space:];]" >/dev/null &&
+    ! grep -qs "server_name $domain;" "$SITE_FILE"; then
+    die "Another nginx site already uses $domain. Remove or rename it first; this installer won't edit other sites."
+  fi
+  if nginx -T 2>/dev/null | grep -q 'upstream yourfile_app' && [[ ! -f "$SITE_FILE" ]]; then
+    die "Another nginx file already defines 'upstream yourfile_app'. Is yourfile.here installed from another folder?"
+  fi
+  ok "Will add $SITE_FILE${SITE_LINK:+ (and link it into sites-enabled)}"
+  local baseline
+  baseline=$(snapshot_sites "$domain")
+  if [[ -n "$baseline" ]]; then
+    ok "Recorded how $(wc -l <<<"$baseline" | tr -d ' ') other site(s) respond now, to check them again afterwards"
+  fi
+
+  step "5/6  Plan"
+  info "This will:"
+  info "  • save settings in $ENV_FILE (readable by root only)"
+  info "  • build and start 2 containers in their own Docker project '$PROJECT'"
+  info "  • add the nginx site $SITE_FILE, test it, and reload nginx (no restart)"
+  local fw=none
+  if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q 'Status: active'; then
+    fw=ufw; info "  • allow 3478/tcp, 3478/udp and $relay_min:$relay_max/udp in ufw"
+  elif command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
+    fw=firewalld; info "  • allow 3478/tcp, 3478/udp and $relay_min-$relay_max/udp in firewalld"
+  else
+    info "  • no firewall changes (no active ufw or firewalld found)"
+  fi
+  info "Other containers, sites and firewall rules are not touched."
+  ask_yes "Go ahead?" || die "Stopped. Nothing was changed."
+
+  step "6/6  Installing"
+  [[ -f "$ENV_FILE" ]] || cp "$ROOT/.env.example" "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
+  env_set DOMAIN "$domain"
+  env_set TURN_DOMAIN "$turn_domain"
+  env_set PUBLIC_IP "$ip"
+  env_set APP_PORT "$app_port"
+  env_set TURN_MIN_PORT "$relay_min"
+  env_set TURN_MAX_PORT "$relay_max"
+  [[ -n "$(env_get TURN_SECRET)" ]] || env_set TURN_SECRET "$(openssl rand -hex 32)"
+  ok "Settings saved"
+
+  info "Building and starting the containers. The first build takes a few minutes…"
+  compose up -d --build
+  wait_healthy "$app_port" 90 || die "The app didn't come up. See what happened with: sudo ./yourfile logs"
+  ok "App is running"
+
+  render_site "$domain" "$app_port" >"$SITE_FILE"
+  [[ -n "$SITE_LINK" ]] && ln -sf "$SITE_FILE" "$SITE_LINK"
+  env_set NGINX_SITE "$SITE_FILE"
+  env_set NGINX_LINK "$SITE_LINK"
+  if ! nginx -t >/dev/null 2>&1; then
+    local why; why=$(nginx -t 2>&1 || true)
+    rm -f "$SITE_FILE" ${SITE_LINK:+"$SITE_LINK"}
+    die "nginx rejected the new site, so it was removed again and nginx was not reloaded:
+$why"
+  fi
+  nginx_reload
+  ok "nginx site added and reloaded"
+
+  case $fw in
+    ufw)
+      ufw allow 3478/tcp comment 'yourfile.here' >/dev/null
+      ufw allow 3478/udp comment 'yourfile.here' >/dev/null
+      ufw allow "$relay_min:$relay_max/udp" comment 'yourfile.here' >/dev/null
+      env_set FIREWALL "ufw 3478/tcp 3478/udp $relay_min:$relay_max/udp"
+      ok "Firewall ports opened"
+      ;;
+    firewalld)
+      firewall-cmd --quiet --permanent --add-port=3478/tcp --add-port=3478/udp --add-port="$relay_min-$relay_max/udp"
+      firewall-cmd --quiet --reload
+      env_set FIREWALL "firewalld 3478/tcp 3478/udp $relay_min-$relay_max/udp"
+      ok "Firewall ports opened"
+      ;;
+  esac
+
+  verify "$domain" "$app_port" "$baseline"
+
+  printf '\n%s%s✔ yourfile.here %s is installed.%s\n' "$GREEN" "$B" "$(cat "$ROOT/VERSION")" "$N"
+  info "Open https://$domain in your browser."
+  info "If it doesn't load, run: sudo ./yourfile doctor"
+  info "If your hosting company has its own firewall in its control panel, open"
+  info "3478 (TCP and UDP) and $relay_min-$relay_max (UDP) there too."
+}
+
+verify() { # verify DOMAIN PORT BASELINE
+  local domain=$1 port=$2 baseline=${3:-}
+  step "Checking the result"
+  local tries reached=0
+  for ((tries = 0; tries < 10; tries++)); do
+    if curl -fsS --max-time 5 -H "Host: $domain" http://127.0.0.1/healthz >/dev/null 2>&1; then reached=1; break; fi
+    sleep 0.5
+  done
+  if ((reached)); then
+    ok "nginx passes requests to the app"
+  else
+    warn "nginx doesn't reach the app (run: sudo ./yourfile doctor)"
+  fi
+  local code
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 -H "Host: $domain" \
+    -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+    -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "http://127.0.0.1/ws?role=sender" || true)
+  if [[ "$code" == 101 ]]; then ok "Live connections (WebSockets) work through nginx"; else warn "WebSocket check returned $code instead of 101"; fi
+
+  if [[ -n "$baseline" ]]; then
+    local after changed=0 name before now
+    after=$(snapshot_sites "$domain")
+    while read -r name before; do
+      [[ -n "$name" ]] || continue
+      now=$(awk -v n="$name" '$1 == n {print $2}' <<<"$after")
+      if [[ "$now" != "$before" ]]; then
+        warn "$name answered $before before and ${now:-nothing} now"
+        changed=1
+      fi
+    done <<<"$baseline"
+    if (( changed )); then
+      warn "Something changed for another site. To undo this install: sudo ./yourfile uninstall"
+    else
+      ok "Your other sites answer exactly as before"
+    fi
+  fi
+}
+
+# ---------------------------------------------------------------- update ----
+
+cmd_update() {
+  need_root "$@"
+  [[ -f "$ENV_FILE" ]] || die "Not installed yet. Run: sudo ./yourfile install"
+  local domain port
+  domain=$(env_get DOMAIN)
+  port=$(env_get APP_PORT)
+  local before; before=$(cat "$ROOT/VERSION")
+
+  step "Getting the latest version"
+  if [[ -d "$ROOT/.git" ]]; then
+    if [[ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]]; then
+      die "Files in $ROOT were edited by hand. Undo those edits (git -C $ROOT stash) and run this again."
+    fi
+    git -C "$ROOT" pull --ff-only
+  else
+    warn "Not a git checkout; updating with the files that are here."
+  fi
+  ok "Version $before → $(cat "$ROOT/VERSION")"
+
+  local baseline; baseline=$(snapshot_sites "$domain")
+
+  step "Rebuilding and restarting the app"
+  compose up -d --build
+  wait_healthy "$port" 90 || die "The new version didn't come up. See: sudo ./yourfile logs"
+  ok "App is running"
+
+  local site; site=$(env_get NGINX_SITE)
+  if [[ -n "$site" && -f "$site" ]]; then
+    local fresh; fresh=$(mktemp)
+    render_site "$domain" "$port" >"$fresh"
+    if ! cmp -s "$fresh" "$site"; then
+      cp "$site" "$site.bak"
+      cp "$fresh" "$site"
+      if nginx -t >/dev/null 2>&1; then
+        nginx_reload
+        rm -f "$site.bak"
+        ok "nginx site updated and reloaded"
+      else
+        mv "$site.bak" "$site"
+        warn "The new nginx site didn't pass 'nginx -t'; kept the old one."
+      fi
+    fi
+    rm -f "$fresh"
+  fi
+  verify "$domain" "$port" "$baseline"
+  printf '\n%s✔ Updated to %s.%s\n' "$GREEN" "$(cat "$ROOT/VERSION")" "$N"
+}
+
+# ------------------------------------------------------------- uninstall ----
+
+cmd_uninstall() {
+  need_root "$@"
+  [[ -f "$ENV_FILE" ]] || die "Nothing to uninstall (no settings found in $ROOT)."
+  local site link fw
+  site=$(env_get NGINX_SITE)
+  link=$(env_get NGINX_LINK)
+  fw=$(env_get FIREWALL)
+  info "This removes yourfile.here's containers, its nginx site${fw:+ and its firewall ports}."
+  info "Other apps are not touched.$( ((PURGE)) && echo ' Settings (.env) are deleted too.')"
+  ask_yes "Uninstall?" || die "Stopped. Nothing was changed."
+
+  step "Removing"
+  compose down --remove-orphans || true
+  docker image rm "$IMAGE" >/dev/null 2>&1 || true
+  ok "Containers removed"
+
+  if [[ -n "$site" && -f "$site" ]]; then
+    rm -f "$site" ${link:+"$link"}
+    if nginx -t >/dev/null 2>&1; then nginx_reload; fi
+    ok "nginx site removed"
+  fi
+
+  if [[ -n "$fw" ]]; then
+    read -r kind rules <<<"$fw"
+    for r in $rules; do
+      case $kind in
+        ufw) ufw delete allow "$r" >/dev/null 2>&1 || true ;;
+        firewalld) firewall-cmd --quiet --permanent --remove-port="$r" || true ;;
+      esac
+    done
+    [[ $kind == firewalld ]] && firewall-cmd --quiet --reload
+    ok "Firewall ports closed"
+  fi
+
+  if ((PURGE)); then rm -f "$ENV_FILE"; ok "Settings deleted"; fi
+  printf '\n%s✔ yourfile.here is uninstalled.%s\n' "$GREEN" "$N"
+}
+
+# ------------------------------------------------------- status & doctor ----
+
+cmd_status() {
+  need_root "$@"
+  [[ -f "$ENV_FILE" ]] || die "Not installed. Run: sudo ./yourfile install"
+  local port domain
+  port=$(env_get APP_PORT)
+  domain=$(env_get DOMAIN)
+  step "yourfile.here at https://$domain"
+  compose ps
+  if curl -fsS --max-time 3 "http://127.0.0.1:$port/healthz" 2>/dev/null; then
+    echo
+    ok "App answers on 127.0.0.1:$port"
+  else
+    warn "App doesn't answer on 127.0.0.1:$port"
+  fi
+}
+
+cmd_logs() {
+  need_root "$@"
+  compose logs -f --tail 100
+}
+
+cmd_doctor() {
+  need_root "$@"
+  local problems=0
+  problem() { warn "$1"; info "    ${DIM}fix:${N} $2"; problems=$((problems + 1)); }
+
+  step "Checking yourfile.here"
+  [[ -f "$ENV_FILE" ]] || { problem "Not installed in $ROOT." "sudo ./yourfile install"; return; }
+  local domain turn_domain port ip site
+  domain=$(env_get DOMAIN); turn_domain=$(env_get TURN_DOMAIN); port=$(env_get APP_PORT)
+  ip=$(env_get PUBLIC_IP); site=$(env_get NGINX_SITE)
+
+  if docker info >/dev/null 2>&1; then ok "Docker is running"; else problem "Docker isn't running." "sudo systemctl start docker"; fi
+  if curl -fsS --max-time 3 "http://127.0.0.1:$port/healthz" >/dev/null 2>&1; then
+    ok "App is up on 127.0.0.1:$port"
+  else
+    problem "The app isn't answering." "sudo ./yourfile logs   (then: cd $ROOT && sudo docker compose up -d)"
+  fi
+  if [[ -n "$(compose ps -q turn 2>/dev/null)" ]]; then ok "TURN server is running"; else problem "The TURN server isn't running." "cd $ROOT && sudo docker compose up -d"; fi
+  if [[ -f "$site" ]]; then ok "nginx site is in place ($site)"; else problem "The nginx site is missing." "sudo ./yourfile update"; fi
+  if nginx -t >/dev/null 2>&1; then ok "nginx configuration is valid"; else problem "nginx's configuration has an error." "sudo nginx -t   (it names the file and line)"; fi
+  if curl -fsS --max-time 5 -H "Host: $domain" http://127.0.0.1/healthz >/dev/null 2>&1; then
+    ok "nginx reaches the app"
+  else
+    problem "nginx doesn't pass $domain to the app." "sudo nginx -t && sudo systemctl reload nginx"
+  fi
+
+  local app_ip turn_ip
+  app_ip=$(resolve4 "$domain"); turn_ip=$(resolve4 "$turn_domain")
+  if [[ -z "$app_ip" ]]; then
+    problem "$domain doesn't resolve." "In Cloudflare: DNS → add an A record for $domain → $ip, Proxied (orange cloud)."
+  elif [[ "$app_ip" == "$ip" ]]; then
+    problem "$domain isn't going through Cloudflare, so there's no HTTPS (the app needs it)." "In Cloudflare: DNS → $domain → turn the cloud orange (Proxied)."
+  else
+    ok "$domain goes through Cloudflare"
+  fi
+  if [[ "$turn_ip" == "$ip" ]]; then
+    ok "$turn_domain points to this server"
+  else
+    problem "$turn_domain points to '${turn_ip:-nothing}' instead of $ip." "In Cloudflare: DNS → A record $turn_domain → $ip, DNS only (grey cloud)."
+  fi
+  if curl -fsS --max-time 8 "https://$domain/healthz" >/dev/null 2>&1; then
+    ok "https://$domain works from the internet"
+  else
+    problem "https://$domain doesn't answer from the internet." "In Cloudflare: SSL/TLS → Overview → set the mode to Flexible. Make sure port 80 is open in your firewall."
+  fi
+
+  if ((problems == 0)); then
+    printf '\n%s✔ Everything looks right.%s\n' "$GREEN" "$N"
+  else
+    printf '\n%s%d problem(s) found. Fix them in the order shown, then run this again.%s\n' "$YELLOW" "$problems" "$N"
+  fi
+}
+
+# ------------------------------------------------------------------ main ----
+
+main() {
+  local cmd=${1:-help}
+  shift || true
+  for arg in "$@"; do
+    case $arg in
+      --yes | -y) ASSUME_YES=1 ;;
+      --purge) PURGE=1 ;;
+      *) die "Unknown option: $arg" ;;
+    esac
+  done
+  case $cmd in
+    install) cmd_install "$cmd" "$@" ;;
+    update) cmd_update "$cmd" "$@" ;;
+    uninstall) cmd_uninstall "$cmd" "$@" ;;
+    status) cmd_status "$cmd" "$@" ;;
+    logs) cmd_logs "$cmd" "$@" ;;
+    doctor) cmd_doctor "$cmd" "$@" ;;
+    version | --version) echo "yourfile.here $(cat "$ROOT/VERSION")" ;;
+    help | --help | -h) sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) die "Unknown command '$cmd'. Run: ./yourfile help" ;;
+  esac
+}
+
+main "$@"

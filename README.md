@@ -1,201 +1,272 @@
-# yourfile.here
+<p align="center">
+  <img src="web/public/icons/icon.svg" width="88" height="88" alt="">
+</p>
 
-**Your file. Here. Then nowhere.**
+<h1 align="center">yourfile.here</h1>
 
-Send files of any size straight from your browser to someone else's. Nothing is uploaded or stored: files stream over WebRTC from one tab to another, encrypted end to end. There are two ways to send:
+<p align="center"><strong>Your file. Here. Then nowhere.</strong></p>
 
-- **By link**: drop files and get a short link. It works while your tab is open and stops working for good when you close it.
-- **Nearby**: devices on the same network see each other automatically, like AirDrop. Paired devices and devices in the same temporary room see each other from anywhere. Send files or a text message; the recipient accepts or declines.
+<p align="center">
+  Send files straight from one device to another, encrypted, with nothing stored on a server.<br>
+  A link for people far away. Tap-to-send for devices nearby.
+</p>
 
-```
-https://yourfile.here/k9x4#m3Le6eUlBMX1l1a5ZLznQg
-                      └┬─┘ └──────────┬─────────┘
-                 share code      encryption key (never sent to the server)
-```
-
-## How it works
-
-The server is a single Go binary. It serves the web app (Vite + React + TypeScript, embedded at build time) and two WebSocket endpoints that only introduce browsers to each other and relay WebRTC signaling. It never sees file contents, file names, messages or link keys.
-
-### Link mode
-
-```
- sender tab                     server                      recipient tab
- ──────────                     ──────                      ─────────────
- open /ws?role=sender  ───────▶  room "k9x4"
-                                    ◀──────────  open /ws?role=receiver&code=k9x4
- offer / ICE  ◀──── relayed signaling (SDP + ICE only) ────▶  answer / ICE
-
- ════════════════ WebRTC data channel, browser to browser ════════════════
- Hello(salt) ─▶ Offer ─▶           (sealed with AES-GCM)
-                        ◀─ Accept  (proves the recipient holds the key)
- Chunk ─▶ Chunk ─▶ … ─▶ End        ◀─ Ack … ◀─ Done
-```
-
-When the sender's socket closes, the room is deleted and its code is tombstoned for 24 hours, so an old link keeps saying "gone" instead of pointing at someone else's files.
-
-- The sender's browser generates a random 128-bit key and puts it in the URL fragment. Browsers never send the fragment to servers.
-- Each recipient connection derives its own AES-GCM key from the link key with HKDF and a fresh random salt, so nonces are never reused across recipients.
-- Every frame is sealed with a nonce made of a direction tag and a counter, so a dropped, replayed, or reordered frame fails to decrypt.
-- The sender streams nothing until the recipient sends a sealed `Accept` frame, which proves it holds the key. Someone who guesses a share code gets encrypted file names and nothing else.
-
-### Nearby mode
-
-Every open home page connects to `/ws/nearby` with a display name (random, like "Quiet Otter", and editable). The server groups devices and shows each one the others it shares a group with:
-
-- **Same network**: the same public IPv4 address, the same IPv6 /64, or any private address (when self-hosted on a LAN). At most 50 devices per network group.
-- **Paired**: one device shows a six-digit code (valid five minutes, single use), the other types it in. Both get a random pair key, kept only in their browsers; reconnecting with it puts them back together on any network. Unpairing on either side ends it.
-- **Temporary room**: a five-letter code. Everyone who enters it sees each other until they leave or close the tab.
-
-Signaling is relayed only between devices that can see each other. Wrong pairing and room codes are rate-limited per IP.
-
-There is no key in a link here, so nearby transfers rely on WebRTC's DTLS encryption, and both screens show a six-digit code to compare. The code is computed from both DTLS certificate fingerprints and a random nonce from each side, so a signaling server that swapped connection details would make the codes differ. Each side commits to its nonce (sends its SHA-256) before seeing the other's, so a man in the middle can't grind certificates or nonces until the codes collide: it gets one one-in-a-million guess per connection. Comparing is optional; it is there for when it matters.
-
-One caveat: on mobile networks, many unrelated people can share one public IPv4 address (carrier-grade NAT), so strangers may see each other's device names. Nothing is sent without the recipient accepting, and pairing or rooms avoid the problem.
-
-### Both modes
-
-- Several files can go at once. Chrome and Edge write them into a folder the recipient picks; other browsers download them as one ZIP (stored, no compression; past 4 GB each file downloads on its own).
-- The WebRTC channel is DTLS-encrypted, so a TURN relay only ever sees ciphertext.
-- As with any web app, you trust the server to deliver honest JavaScript. Self-host if that matters to you.
-
-### Flow control
-
-The sender reads files in 64 KB slices (smaller if the peer's SCTP limit requires it), respects the data channel's buffered amount, and keeps at most 256 chunks (about 16 MB) unacknowledged. The recipient acknowledges every 16 chunks after writing them, so a slow disk slows the sender instead of filling memory.
-
-### Saving on the recipient's side
-
-Chrome and Edge stream straight to disk (File System Access API), so size is limited only by disk space. Other browsers collect files in memory and download them at the end. The page warns before more than 2 GB.
-
-## Run it
-
-Requires Go 1.24+ and Node 22+.
-
-```sh
-make run          # builds the web app and the server, listens on :8080
-```
-
-### Develop
-
-```sh
-cd server && go run .        # terminal 1: server on :8080
-cd web && npm install && npm run dev   # terminal 2: Vite on :5173, proxies /ws and /api
-```
-
-### Test
-
-```sh
-make test         # go vet, Go tests with the race detector, TypeScript type-check
-make e2e          # two headless Chrome tabs and a real transfer (set CHROME_PATH if needed)
-```
-
-The end-to-end tests drive real browser tabs. Link mode: a 24 MB random file arrives with a matching SHA-256, a wrong key is refused, a missing key is explained, the link is gone once the sender's tab closes, and three files (one empty) arrive as a valid ZIP. Nearby mode, with two separate browser profiles: they find each other, both screens show the same code, files and a message arrive intact, declining reaches the sender, and pairing, rooms and renaming work. Set `FILE_BYTES` to try other sizes and `E2E_DEBUG=1` to see browser console output.
-
-## Configuration
-
-Flags or environment variables:
-
-| Variable | Flag | Default | Purpose |
-| --- | --- | --- | --- |
-| `ADDR` | `-addr` | `:8080` | Listen address |
-| `CODE_LENGTH` | `-code-length` | `4` | Characters in a share code (31-character alphabet, no 0/o/1/l/i) |
-| `ICE_SERVERS` | `-ice-servers` | Cloudflare and Google STUN | JSON array of static `RTCIceServer` objects sent to browsers |
-| `TURN_URLS` | `-turn-urls` | none | Comma-separated TURN URLs; each browser gets fresh credentials for them |
-| `TURN_SECRET` | `-turn-secret` | none | Secret shared with coturn (`static-auth-secret`) |
-| `TURN_TTL` | `-turn-ttl` | `12h` | How long an issued TURN credential stays valid |
-| `CLIENT_IP_HEADER` | `-ip-header` | none | Trusted header with the client IP, e.g. `CF-Connecting-IP` |
-| `ALLOWED_ORIGINS` | `-origins` | same host only | Extra WebSocket origin patterns, comma-separated |
-| `DEBUG` | `-debug` | off | Verbose logging |
-
-Built-in limits: 10,000 open links per server, 20 per IP address, 16 recipients per link, 64 KB per signaling message.
-
-## Deploy on a VPS (Docker, nginx, Cloudflare)
-
-On a server that already runs other apps, follow [AGENTS.md](AGENTS.md): it is a step-by-step, non-disruptive install (look first, add only this project's pieces, verify the other sites still answer), written so a coding agent on the server can follow it too.
-
-The stack is two containers: the app, published only on `127.0.0.1:8080` so the host's nginx is the single way in, and coturn for recipients whose networks block direct connections. Each container runs read-only, without Linux capabilities, with memory and process limits, on its own network.
-
-```
-visitor ──HTTPS──▶ Cloudflare ──HTTP:80──▶ nginx (host) ──▶ 127.0.0.1:8080  app container
-visitor ──UDP/TCP 3478 + relay ports──────────────────────▶ coturn container  (turn.yourfile.here)
-```
-
-**1. Cloudflare**
-
-- `yourfile.here`: A record to the VPS, Proxied. SSL/TLS mode Flexible. WebSockets on (the default).
-- `turn.yourfile.here`: A record to the VPS, DNS only. Cloudflare can't proxy TURN.
-
-**2. Containers**
-
-```sh
-git clone https://github.com/iprodev/yourfile.here && cd yourfile.here
-cp .env.example .env        # set PUBLIC_IP and TURN_SECRET (openssl rand -hex 32)
-docker compose up -d --build
-docker compose ps           # app should turn "healthy"
-```
-
-**3. nginx**
-
-```sh
-sudo cp deploy/nginx/yourfile.here.conf /etc/nginx/sites-available/yourfile.here
-sudo ln -s /etc/nginx/sites-available/yourfile.here /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
-```
-
-The site config restores visitors' real IPs from `CF-Connecting-IP`, trusting it only from Cloudflare's address ranges, and passes them to the app as `X-Real-IP`. It proxies the WebSockets under `/ws` (links and nearby mode) and must not redirect to HTTPS: with Flexible, Cloudflare already does that and a redirect would loop.
-
-**4. Firewall**
-
-Open `80/tcp` (ideally only to Cloudflare's ranges), `3478/tcp`, `3478/udp` and the relay range (`49160-49200/udp` by default). Keep `8080` closed; it is bound to localhost anyway.
-
-**5. Check it**
-
-```sh
-curl -s http://127.0.0.1:8080/healthz
-FORCE_RELAY=1 BASE_URL=https://yourfile.here npm --prefix web run e2e   # from any machine with Chrome
-```
-
-The second command sends a file with both browsers forced through TURN, which proves coturn and the issued credentials work.
-
-**Updating:** `git pull && docker compose up -d --build`
-
-### TURN credentials
-
-The app signs a credential for each visitor with the TURN REST API scheme coturn checks with `use-auth-secret`: the username carries an expiry time, the password is an HMAC of it. Credentials can't be reused after they expire, and the TURN server is useless to anyone who doesn't ask the app first. Senders fetch fresh credentials for each new recipient, so a tab left open for days keeps working. coturn refuses to relay to loopback, private and Docker ranges, so it can't be used to reach the host.
-
-### About Flexible mode
-
-With Flexible, the hop from Cloudflare to the VPS is plain HTTP. Files and keys never cross it, but the app's JavaScript does, and the encryption is only as trustworthy as that JavaScript. For production, switch to Full (strict): create a free Origin Certificate in Cloudflare, add the `listen 443 ssl` lines at the bottom of the nginx config, and change the mode in Cloudflare.
-
-### TURN over TLS
-
-Some networks only let HTTPS-looking traffic out. To add `turns:` on 5349, get a certificate for `turn.yourfile.here` (it is DNS only, so Let's Encrypt works), mount it into the coturn container, replace `no-tls` with `cert=` and `pkey=` lines in `deploy/turnserver.conf`, publish `5349`, and add `turns:turn.yourfile.here:5349?transport=tcp` to `TURN_URLS`.
-
-## Project layout
-
-```
-server/          Go server: signaling, static file serving, security headers
-  hub.go         link mode: rooms, codes, tombstones, relay
-  lobby.go       nearby mode: network groups, pairing, rooms, relay
-  ice.go         ICE config and short-lived TURN credentials
-  public/        build output of web/ (embedded, not committed)
-web/
-  src/lib/transfer/  protocol, flow control, save targets, ZIP writer
-  src/lib/link/      link mode sender and receiver
-  src/lib/nearby/    lobby client, sessions with verification codes, names
-  src/pages/         home (link + nearby) and receive screens
-  e2e/           headless Chrome transfer test
-deploy/          coturn config and the nginx site for Cloudflare
-docker-compose.yml   app + coturn, hardened and isolated
-```
-
-## Roadmap
-
-- QR codes for share links, pairing codes and rooms
-- Install as an app with a share target on Android and iOS
-- Streaming downloads in Firefox and Safari through a service worker
-- Localization, including right-to-left languages
+<p align="center">
+  <img src="docs/screenshots/send-phone.png" width="240" alt="The Send tab on a phone: a large drop area that says your file here">
+  &nbsp;
+  <img src="docs/screenshots/incoming-phone.png" width="240" alt="A phone asking whether to save 2 files from Amber Heron, showing the verification code 438 402">
+</p>
 
 ---
 
-© 2026 Hemin Chawroka Yekshava. All rights reserved.
+**Contents:** [What it does](#what-it-does) · [Install on your server](#install-on-your-server) · [Everyday commands](#everyday-commands) · [If something goes wrong](#if-something-goes-wrong) · [Using the app](#using-the-app) · [Privacy](#privacy) · [For developers](#for-developers)
+
+## What it does
+
+yourfile.here is an app that opens in any modern browser and can be installed like a normal app on phones and computers. It has three tabs:
+
+- **Send**: pick files and get a link. Whoever opens the link gets the files straight from your device. The link stops working when you close the app.
+- **Nearby**: every device with the app open on the same Wi-Fi shows up on its own. Tap one to send files or a text message. Devices elsewhere can join with a six-digit pairing code or a temporary room.
+- **This device**: your device's name, pairing, rooms, and the button to install the app.
+
+Files never touch the server. The server only introduces the two devices to each other; the files travel directly between them, encrypted. When a direct connection is impossible, they travel encrypted through a relay (the "TURN server") that can't read them.
+
+<p align="center">
+  <img src="docs/screenshots/nearby-desktop.png" width="720" alt="The Nearby tab on a computer, showing three devices on the same network">
+</p>
+
+## Install on your server
+
+This takes about 15 minutes. You copy and paste a few commands; the installer does the rest and **asks before it changes anything**.
+
+It is safe on a server that already runs other websites or apps. It only adds its own containers, one nginx site and firewall rules for its own ports. It never restarts nginx, never touches other containers, and checks afterwards that your other sites still answer exactly as before.
+
+### What you need
+
+| | |
+| --- | --- |
+| A Linux server (VPS) | Ubuntu or Debian is easiest. At least 1 GB of memory; 2 GB is comfortable. |
+| `root` access | You can log in as root, or your user can use `sudo`. |
+| A domain on Cloudflare | This guide uses `yourfile.here`. Use your own domain wherever you see it. |
+| About 10 minutes of attention | The first build takes a few minutes while you wait. |
+
+You **don't** need to install Docker or nginx first. If they are missing, the installer offers to install them.
+
+### Step 1. Set up Cloudflare
+
+Log in to [dash.cloudflare.com](https://dash.cloudflare.com) and open your domain. You need your server's public IP address (your hosting company shows it in its control panel; it looks like `203.0.113.10`).
+
+**1a. Go to DNS → Records and add two records.**
+
+| Type | Name | IPv4 address | Proxy status |
+| --- | --- | --- | --- |
+| `A` | `@` (your domain itself) | your server's IP | **Proxied** (orange cloud) |
+| `A` | `turn` | your server's IP | **DNS only** (grey cloud) |
+
+The cloud colour matters. Click the cloud to switch it.
+
+- The orange cloud gives the app HTTPS. Without it, browsers refuse to run the app.
+- The grey cloud lets devices reach the relay server directly. Cloudflare can't carry that traffic, so with an orange cloud the relay silently stops working.
+
+**1b. Go to SSL/TLS → Overview and choose Flexible.**
+
+**1c. Go to SSL/TLS → Edge Certificates and turn on Always Use HTTPS.** The app only works over HTTPS, so this sends anyone who types `http://` to the right place.
+
+> Already using Full or Full (strict) for this domain? That works too, but the server then needs a certificate. See [Full (strict)](docs/ARCHITECTURE.md#flexible-mode) after installing.
+
+DNS changes can take a few minutes to take effect. You can carry on meanwhile.
+
+### Step 2. Get the app onto your server
+
+Connect to your server. On Windows, open **PowerShell**; on a Mac, open **Terminal**. Then type (with your server's IP):
+
+```sh
+ssh root@203.0.113.10
+```
+
+Now copy and paste these two lines:
+
+```sh
+cd /opt
+sudo git clone https://github.com/iprodev/yourfile.here.git
+```
+
+> Logged in as `root` and it says `sudo: command not found`? Leave out the word `sudo` in every command in this guide.
+
+<details>
+<summary><strong>It asks for a username and password</strong> (the repository is private)</summary>
+
+GitHub doesn't accept your normal password here. Make a token instead:
+
+1. On GitHub, open **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
+2. Name it `yourfile server`, set **Repository access** to *Only select repositories* → `iprodev/yourfile.here`.
+3. Under **Permissions → Repository permissions**, set **Contents** to *Read-only*. Nothing else.
+4. Click **Generate token** and copy it.
+
+Back on the server, enter your GitHub username, and paste the token when it asks for the password (nothing appears while you paste; that's normal). Updates later ask for it again.
+
+</details>
+
+<details>
+<summary><strong>It says <code>git: command not found</code></strong></summary>
+
+Install git, then run the clone command again:
+
+```sh
+sudo apt update && sudo apt install -y git
+```
+
+</details>
+
+### Step 3. Run the installer
+
+```sh
+cd /opt/yourfile.here
+sudo ./yourfile install
+```
+
+It works through six steps and shows a ✔ for every check that passes. It asks you three things; the suggested answer is in brackets, and pressing **Enter** accepts it:
+
+1. **Domain for the app** — your domain, for example `yourfile.here`.
+2. **Domain for the TURN server** — press Enter to accept `turn.yourfile.here`.
+3. **This server's public IPv4 address** — it finds this itself; press Enter.
+
+Then it shows exactly what it will change and asks **Go ahead?** Type `y` and press Enter. If you type `n`, nothing is changed.
+
+A successful install ends like this:
+
+```
+Checking the result
+  ✔ nginx passes requests to the app
+  ✔ Live connections (WebSockets) work through nginx
+  ✔ Your other sites answer exactly as before
+
+✔ yourfile.here 0.1.0 is installed.
+Open https://yourfile.here in your browser.
+```
+
+**What the symbols mean**
+
+| You see | Meaning | What to do |
+| --- | --- | --- |
+| ✔ (green) | That check passed. | Nothing. |
+| ! (yellow) | A warning. The install carries on. | Read it; it says what to fix, usually in Cloudflare. |
+| ✘ (red) | The installer stopped. | Read the message: it says what's wrong and how to fix it. Nothing after that point was changed. Fix it, then run the same command again. |
+
+### Step 4. Open the app
+
+Open `https://yourfile.here` (your domain) in your browser. You should see **your file here**.
+
+To double-check everything, including Cloudflare and DNS:
+
+```sh
+sudo ./yourfile doctor
+```
+
+It ends with **✔ Everything looks right.** or lists each problem with the exact fix.
+
+### Step 5. Only if your hosting company has a firewall in its control panel
+
+Some hosting companies (Hetzner, AWS, Google Cloud, Oracle, Azure, DigitalOcean and others) have a firewall **outside** the server, in their website. If yours does, allow these incoming ports there:
+
+| Port | Protocol | Why |
+| --- | --- | --- |
+| `80` | TCP | Cloudflare reaches your server here (probably already open for your other sites) |
+| `3478` | TCP and UDP | The relay server |
+| the relay range the installer printed (for example `49160-49200`) | UDP | Relayed transfers |
+
+If you're not sure, it's safe to skip this: the app works for most people without the relay. If transfers between some networks fail, come back to this step.
+
+## Everyday commands
+
+Run these from the app's folder: `cd /opt/yourfile.here`
+
+| Command | What it does |
+| --- | --- |
+| `sudo ./yourfile status` | Is it running? |
+| `sudo ./yourfile doctor` | Finds problems and tells you how to fix each one |
+| `sudo ./yourfile update` | Gets the newest version and restarts only this app. Links that are open at that moment stop working, so update when nobody is sending. |
+| `sudo ./yourfile logs` | Shows what the app is doing. Press **Ctrl+C** to stop watching. |
+| `sudo ./yourfile uninstall` | Removes the app, its nginx site and its firewall rules. Your settings are kept in case you reinstall. |
+| `sudo ./yourfile uninstall --purge` | The same, and also deletes the settings |
+| `./yourfile version` | Shows the installed version |
+
+New versions are listed on the [Releases](https://github.com/iprodev/yourfile.here/releases) page.
+
+## If something goes wrong
+
+Start with `sudo ./yourfile doctor`. If that doesn't solve it, find what you see below.
+
+| What you see | What to do |
+| --- | --- |
+| **Error 521** or **522** from Cloudflare | Cloudflare can't reach your server. Run `sudo ./yourfile status`. If the app is running, port 80 is probably closed in your hosting company's firewall (Step 5). |
+| **Too many redirects** | In Cloudflare, SSL/TLS must be **Flexible** (Step 1b). If another site on this server forces HTTPS for every domain, that's the cause: ask for help rather than changing it. |
+| The page doesn't load at all | Check the `@` record in Cloudflare points to your server's IP with the **orange** cloud. New records can take a few minutes. |
+| **Open this page over HTTPS** | You opened `http://` or the server's IP. Open `https://yourfile.here`, and turn on **Always Use HTTPS** (Step 1c). The `@` record must have the **orange** cloud. |
+| Transfers get stuck on **Connecting…** between different networks (e.g. phone data to home Wi-Fi) | The relay isn't reachable. Check the `turn` record has the **grey** cloud, then open the ports in Step 5. |
+| Two devices on the same Wi-Fi don't see each other | Some networks give one device an IPv4 address and the other IPv6, so they look like different networks. Pair them once in **This device → Pair a device**; they find each other from then on. |
+| Strangers' devices appear in Nearby | On some mobile networks many people share one address. Nothing arrives without being accepted. To avoid it, use pairing or a room. |
+| ✘ **Port 3478 is already in use** | Another TURN server runs on this server. The installer stops so it doesn't break it. Ask whoever runs it, or ask for help. |
+| ✘ **Another nginx site already uses yourfile.here** | Your server already has an nginx site for this domain. Remove that site yourself (or pick another domain), then run the installer again. |
+| ✘ **nginx's current configuration already has an error** | Something else in nginx is broken. Run `sudo nginx -t`: it shows the file and line. Fix it, then run the installer again. |
+| **Only … MB of memory is free** or the build stops halfway | Add 2 GB of swap and run the installer again: `sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile` |
+| ✘ **Files in /opt/yourfile.here were edited by hand** during `update` | Run `sudo git -C /opt/yourfile.here stash`, then `sudo ./yourfile update` again. |
+| Anything else | Run `sudo ./yourfile logs`, copy the last lines, and [open an issue](https://github.com/iprodev/yourfile.here/issues). |
+
+## Using the app
+
+### Send a link
+
+1. Open the **Send** tab and pick files (or drop them on the page).
+2. Copy the link and send it any way you like.
+3. Keep the app open until the other person has the files. Each person who opens the link gets their own copy, and you can see their progress.
+
+Several files arrive together: Chrome and Edge save them into a folder the recipient picks; other browsers download one ZIP file.
+
+### Nearby devices
+
+Open the app on two devices on the same Wi-Fi and they appear in each other's **Nearby** tab, with random names like *Quiet Otter* (change yours in **This device**).
+
+- **Tap a device** to send files, or drop files on it. Use **Send a message** for text, like a link or a password.
+- The other device is asked first. Both screens show the **same six-digit code**; if the codes differ, decline.
+
+For devices that aren't on the same network:
+
+- **Pair a device** (in **This device**): one shows a six-digit code, the other types it in. Paired devices find each other from then on, on any network.
+- **Temporary room** (in **This device**): one device creates a room and gets a five-letter code; everyone who enters it sees each other until they leave.
+
+### Install it as an app
+
+- **Android (Chrome)**: menu ⋮ → **Install app**. It then also appears in the **Share** menu of other apps, so you can share photos straight into it.
+- **iPhone and iPad (Safari)**: Share button → **Add to Home Screen**.
+- **Computer (Chrome or Edge)**: the install icon at the right of the address bar, or **This device → Install yourfile.here**.
+
+The installed app opens in its own window, like any other app.
+
+## Privacy
+
+- Files, file names and messages go directly between devices, encrypted. The server never sees them and stores nothing.
+- A share link contains its own key after the `#`. Browsers never send that part to the server.
+- Nearby transfers need the recipient's OK, and both screens show a code that would differ if anyone interfered.
+- No accounts, no tracking, no cookies, no analytics.
+
+How this works in detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## For developers
+
+You need Go 1.24 and Node.js 22.
+
+```sh
+make web        # build the web app into server/public
+make run        # run on http://localhost:8080
+make test       # Go vet and tests, TypeScript check
+make e2e        # end-to-end tests in Chrome
+```
+
+For hot reload, run `npm --prefix web run dev` next to `make run`.
+
+To release: change `VERSION`, commit, then `git tag v0.2.0 && git push origin v0.2.0`. GitHub builds the release with Linux binaries and checksums; servers install it with `sudo ./yourfile update`. Details, configuration options and a manual install guide are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+---
+
+© 2026 Hemin Chawroka Yekshava

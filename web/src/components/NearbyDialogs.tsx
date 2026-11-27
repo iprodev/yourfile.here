@@ -142,15 +142,18 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
 
 export function MessageComposer({
   peer,
+  initialText = '',
   onSend,
   onClose,
 }: {
   peer: NearbyPeer | null
+  initialText?: string
   onSend(text: string): void
   onClose(): void
 }) {
-  const [text, setText] = useState('')
-  useEffect(() => setText(''), [peer?.id])
+  const [text, setText] = useState(initialText)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setText(initialText), [peer?.id])
   return (
     <Modal open={peer !== null} title={`Message to ${peer?.name ?? ''}`} onClose={onClose}>
       <form
@@ -179,171 +182,6 @@ export function MessageComposer({
           </button>
         </div>
       </form>
-    </Modal>
-  )
-}
-
-function useCountdown(until: number | null): string {
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => {
-    if (!until) return
-    setNow(Date.now())
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [until])
-  if (!until) return ''
-  const left = Math.max(0, Math.round((until - now) / 1000))
-  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
-}
-
-export function DeviceDialog({ open, onClose, nearby }: { open: boolean; onClose(): void; nearby: Nearby }) {
-  const [name, setName] = useState(nearby.myName)
-  const [pairInput, setPairInput] = useState('')
-  const [roomInput, setRoomInput] = useState('')
-  const countdown = useCountdown(nearby.pairCode?.expiresAt ?? null)
-
-  useEffect(() => {
-    if (open) {
-      setName(nearby.myName)
-      setPairInput('')
-      setRoomInput('')
-    }
-  }, [open, nearby.myName])
-
-  const close = () => {
-    if (nearby.pairCode) nearby.cancelPairing()
-    onClose()
-  }
-
-  return (
-    <Modal open={open} title="This device" onClose={close} className="device-dialog">
-      <section className="panel-section">
-        <form
-          className="inline-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            nearby.rename(name)
-          }}
-        >
-          <label className="stack stack--tight">
-            <span className="label">Name others see</span>
-            <input className="field" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <button className="button button--quiet" type="submit" disabled={name.trim() === nearby.myName}>
-            Save
-          </button>
-        </form>
-      </section>
-
-      <section className="panel-section">
-        <h3 className="panel-section__title">Pair a device</h3>
-        <p className="muted">Paired devices see each other on any network, not just this one.</p>
-        {nearby.pairCode ? (
-          <div className="stack">
-            <p className="big-code" aria-label={`Pairing code ${nearby.pairCode.code}`}>
-              {nearby.pairCode.code.slice(0, 3)} {nearby.pairCode.code.slice(3)}
-            </p>
-            <p className="notice">Enter this code on your other device. It expires in {countdown}.</p>
-            <button className="button button--quiet" onClick={nearby.cancelPairing}>
-              Cancel
-            </button>
-          </div>
-        ) : (
-          <div className="stack">
-            <button className="button button--quiet" onClick={nearby.startPairing}>
-              Show a pairing code
-            </button>
-            <form
-              className="inline-form"
-              onSubmit={(e) => {
-                e.preventDefault()
-                nearby.joinPairing(pairInput)
-                setPairInput('')
-              }}
-            >
-              <label className="stack stack--tight">
-                <span className="label">Or enter the code from your other device</span>
-                <input
-                  className="field field--code"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={7}
-                  value={pairInput}
-                  onChange={(e) => setPairInput(e.target.value.replace(/[^\d ]/g, ''))}
-                />
-              </label>
-              <button className="button" type="submit" disabled={pairInput.replace(/\D/g, '').length !== 6}>
-                Pair
-              </button>
-            </form>
-          </div>
-        )}
-        {nearby.pairedWith && <p className="notice notice--live">Paired with {nearby.pairedWith}.</p>}
-        {nearby.pairError && <p className="notice notice--alert">{nearby.pairError}</p>}
-        {nearby.pairings.length > 0 && (
-          <ul className="pairings">
-            {nearby.pairings.map((p) => (
-              <li key={p.key}>
-                <span>{p.name}</span>
-                <button className="link-button" onClick={() => nearby.unpair(p.key)}>
-                  Unpair
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="panel-section">
-        <h3 className="panel-section__title">Temporary room</h3>
-        {nearby.room ? (
-          <div className="stack">
-            <p className="big-code">{nearby.room}</p>
-            <p className="notice">
-              Anyone who enters this code sees this device until you leave the room or close the tab.
-            </p>
-            <button className="button button--quiet" onClick={nearby.leaveRoom}>
-              Leave room
-            </button>
-          </div>
-        ) : (
-          <div className="stack">
-            <p className="muted">Everyone in a room sees each other, wherever they are.</p>
-            <button className="button button--quiet" onClick={nearby.createRoom}>
-              Create a room
-            </button>
-            <form
-              className="inline-form"
-              onSubmit={(e) => {
-                e.preventDefault()
-                nearby.joinRoom(roomInput)
-                setRoomInput('')
-              }}
-            >
-              <label className="stack stack--tight">
-                <span className="label">Or join one with its code</span>
-                <input
-                  className="field field--code"
-                  maxLength={5}
-                  autoCapitalize="characters"
-                  value={roomInput}
-                  onChange={(e) => setRoomInput(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))}
-                />
-              </label>
-              <button className="button" type="submit" disabled={roomInput.length !== 5}>
-                Join
-              </button>
-            </form>
-          </div>
-        )}
-        {nearby.roomError && <p className="notice notice--alert">{nearby.roomError}</p>}
-      </section>
-
-      <div className="modal__actions">
-        <button className="button" onClick={close}>
-          Done
-        </button>
-      </div>
     </Modal>
   )
 }

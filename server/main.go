@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -25,6 +26,9 @@ import (
 //go:embed all:public
 var publicFS embed.FS
 
+// version is set at build time: -ldflags "-X main.version=1.2.3".
+var version = "dev"
+
 // defaultICEServers are public STUN servers. Add a TURN server through
 // ICE_SERVERS for people behind strict NATs.
 const defaultICEServers = `[{"urls":["stun:stun.cloudflare.com:3478","stun:stun.l.google.com:19302"]}]`
@@ -40,7 +44,13 @@ func main() {
 	turnTTL := flag.Duration("turn-ttl", envDuration("TURN_TTL", 12*time.Hour), "lifetime of issued TURN credentials")
 	debug := flag.Bool("debug", os.Getenv("DEBUG") != "", "verbose logging")
 	healthcheck := flag.Bool("healthcheck", false, "probe /healthz on the local server and exit (for container health checks)")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println("yourfile.here", version)
+		return
+	}
 
 	if *healthcheck {
 		os.Exit(probe(*addr))
@@ -87,7 +97,7 @@ func main() {
 	go lobby.Run(ctx)
 
 	go func() {
-		log.Info("listening", "addr", *addr)
+		log.Info("listening", "addr", *addr, "version", version)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("server stopped", "err", err)
 			os.Exit(1)
@@ -108,7 +118,18 @@ func newMux(hub *Hub, lobby *Lobby, static fs.FS, ice *iceConfig) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		rooms, peers := hub.Stats()
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]int{"links": rooms, "recipients": peers, "nearby_devices": lobby.Stats()})
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"version":        version,
+			"links":          rooms,
+			"recipients":     peers,
+			"nearby_devices": lobby.Stats(),
+		})
+	})
+	// The installed app's share target is handled by the service worker. If
+	// it isn't running yet, don't show an error: just open the app.
+	mux.HandleFunc("POST /share-target", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
 	})
 	mux.Handle("/", appHandler(static))
 	return securityHeaders(mux)
@@ -122,8 +143,14 @@ func appHandler(static fs.FS) http.Handler {
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if name != "" && name != "index.html" {
 			if info, err := fs.Stat(static, name); err == nil && !info.IsDir() {
-				if strings.HasPrefix(name, "assets/") {
+				switch {
+				case strings.HasPrefix(name, "assets/"):
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				case name == "sw.js":
+					w.Header().Set("Cache-Control", "no-cache")
+				case strings.HasSuffix(name, ".webmanifest"):
+					w.Header().Set("Content-Type", "application/manifest+json")
+					w.Header().Set("Cache-Control", "no-cache")
 				}
 				files.ServeHTTP(w, r)
 				return

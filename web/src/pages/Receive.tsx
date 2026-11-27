@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Shell } from '../components/Shell'
+import { AppShell } from '../components/AppShell'
 import { FilesCard, Placeholder, Slot } from '../components/Slot'
 import { formatBytes } from '../lib/bytes'
 import { decodeLinkKey } from '../lib/crypto'
@@ -143,7 +143,7 @@ export function Receive({ code }: { code: string }) {
   const percent = total > 0 ? Math.floor((received / total) * 100) : 0
 
   return (
-    <Shell>
+    <AppShell>
       <section className="stage">
         <Slot state={showFile ? 'filled' : phase === 'connecting' ? 'empty' : 'void'}>
           {showFile ? (
@@ -184,7 +184,7 @@ export function Receive({ code }: { code: string }) {
           </div>
         )}
       </section>
-    </Shell>
+    </AppShell>
   )
 }
 
