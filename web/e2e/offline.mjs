@@ -1,6 +1,7 @@
 // Losing the server: a transfer under way finishes and its device stays on
 // screen, and two devices connect offline by scanning each other's QR code
-// (through a fake camera that shows whatever code we draw into it).
+// (one through a fake camera that shows whatever code we draw into it, the
+// other from a photo).
 //
 // Runs its own server (bin/yourfile-here, built by `make build`) so it can
 // stop it halfway through.
@@ -9,6 +10,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
+import { crc32, deflateSync } from 'node:zlib'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
@@ -63,6 +65,40 @@ function showToCamera(file, text) {
   const chroma = Buffer.alloc((W / 2) * (H / 2) * 2, 128)
   const frame = Buffer.concat([Buffer.from('FRAME\n'), y, chroma])
   writeFileSync(file, Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420jpeg\n`), frame, frame]))
+}
+
+/** A QR code (or, for null, nothing) as a greyscale PNG, like a photo of the other screen. */
+function qrPhoto(file, text) {
+  const qr =
+    text === null
+      ? { size: 30, data: Array.from({ length: 30 }, () => Array(30).fill(false)) }
+      : encode(text, { ecc: 'M', border: 4 })
+  const px = 10
+  const size = qr.size * px
+  const rows = Buffer.alloc((size + 1) * size)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) rows[y * (size + 1) + 1 + x] = qr.data[(y / px) | 0][(x / px) | 0] ? 0 : 255
+  }
+  const chunk = (type, data) => {
+    const head = Buffer.alloc(8)
+    head.writeUInt32BE(data.length)
+    head.write(type, 4)
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])))
+    return Buffer.concat([head, data, crc])
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(size, 0)
+  ihdr.writeUInt32BE(size, 4)
+  ihdr[8] = 8 // bit depth; colour type 0 (grey), the rest 0
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+  writeFileSync(file, png)
+  return file
 }
 
 function startServer() {
@@ -147,11 +183,16 @@ try {
   assert.match(answer, /^YF1\|a\|/)
   ok(`the second device scanned the code with its camera (${invite.length} characters)`)
 
-  showToCamera(camera, answer)
+  showToCamera(camera, 'nothing yet')
   await clickText(alpha, 'Scan their code', 'dialog.offline[open]')
+  const photo = await alpha.waitForSelector('dialog.offline[open] .offline__photo input')
+  // A picture with no code in it says so.
+  await photo.uploadFile(qrPhoto(join(dir, 'blank.png'), null))
+  await alpha.waitForSelector('dialog.offline[open] ::-p-text(No QR code found)', { timeout: 10_000 })
+  await photo.uploadFile(qrPhoto(join(dir, 'reply.png'), answer))
   await alpha.waitForSelector('dialog.offline[open] ::-p-text(Connected to Beta Owl)', { timeout: 20_000 })
   await beta.waitForSelector('dialog.offline[open] ::-p-text(Connected to Alpha Fox)', { timeout: 20_000 })
-  ok('and the first scanned the reply: connected, with no server')
+  ok('and the first read the reply from a photo: connected, with no server')
   await clickText(alpha, 'Done', 'dialog.offline[open]')
   await clickText(beta, 'Done', 'dialog.offline[open]')
 

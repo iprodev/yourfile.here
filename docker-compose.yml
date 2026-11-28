@@ -29,10 +29,11 @@ services:
       ADDR: ":8080"
       # nginx sets X-Real-IP from Cloudflare's CF-Connecting-IP.
       CLIENT_IP_HEADER: X-Real-IP
-      ICE_SERVERS: '[{"urls":["stun:${TURN_DOMAIN:-turn.yourfile.here}:3478","stun:stun.cloudflare.com:3478"]}]'
+      # coturn answers TURN only (no-stun in deploy/turnserver.conf).
+      ICE_SERVERS: '[{"urls":["stun:stun.cloudflare.com:3478"]}]'
       TURN_URLS: "turn:${TURN_DOMAIN:-turn.yourfile.here}:3478?transport=udp,turn:${TURN_DOMAIN:-turn.yourfile.here}:3478?transport=tcp"
       TURN_SECRET: ${TURN_SECRET:?set TURN_SECRET in .env}
-      TURN_TTL: ${TURN_TTL:-12h}
+      TURN_TTL: ${TURN_TTL:-1h}
     mem_limit: 256m
     pids_limit: 256
     networks: [app]
@@ -61,6 +62,10 @@ services:
       - --static-auth-secret=${TURN_SECRET:?set TURN_SECRET in .env}
       - --min-port=${TURN_MIN_PORT:-49160}
       - --max-port=${TURN_MAX_PORT:-49200}
+      # Bytes per second for one relay session, and for all of them together
+      # (each direction counted on its own); see .env.example.
+      - --max-bps=${TURN_MAX_BPS:-5000000}
+      - --bps-capacity=${TURN_BPS_CAPACITY:-60000000}
     volumes:
       - ./deploy/turnserver.conf:/etc/coturn/turnserver.conf:ro
       - ./deploy/turn-entrypoint.sh:/etc/coturn/entrypoint.sh:ro

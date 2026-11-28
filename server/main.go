@@ -41,7 +41,7 @@ func main() {
 	iceServers := flag.String("ice-servers", env("ICE_SERVERS", defaultICEServers), "JSON array of static RTCIceServer objects handed to browsers")
 	turnURLs := flag.String("turn-urls", env("TURN_URLS", ""), "comma-separated TURN URLs that get short-lived credentials")
 	turnSecret := flag.String("turn-secret", env("TURN_SECRET", ""), "shared secret with coturn (static-auth-secret); prefer the env var")
-	turnTTL := flag.Duration("turn-ttl", envDuration("TURN_TTL", 12*time.Hour), "lifetime of issued TURN credentials")
+	turnTTL := flag.Duration("turn-ttl", envDuration("TURN_TTL", time.Hour), "lifetime of issued TURN credentials")
 	debug := flag.Bool("debug", os.Getenv("DEBUG") != "", "verbose logging")
 	healthcheck := flag.Bool("healthcheck", false, "probe /healthz on the local server and exit (for container health checks)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
@@ -78,6 +78,7 @@ func main() {
 	}, log)
 
 	lobby := NewLobby(LobbyConfig{OriginPatterns: splitList(*origins)}, hub.clientIP, log)
+	ice.ipFor = hub.clientIP
 
 	static, err := fs.Sub(publicFS, "public")
 	if err != nil {

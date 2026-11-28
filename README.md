@@ -255,7 +255,7 @@ For devices that aren't on the same network:
 
 With no internet (Wi-Fi without a connection, or a phone's hotspot), devices can't find each other by themselves, but they can still connect:
 
-- **Connect offline** (in **Nearby**): on one device choose **Show my code**; on the other choose **Scan a code** and point the camera at it. That device then shows a code of its own, which the first one scans with **Scan their code**. The two are connected, and each appears in the other's list as *Connected offline*, for as long as the app stays open on both. Transfers work exactly as usual, without the server. The app has to have been opened once before (online), so it's saved on the device.
+- **Connect offline** (in **Nearby**): on one device choose **Show my code**; on the other choose **Scan a code** and point the camera at it (or **Choose a photo** of it). That device then shows a code of its own, which the first one scans with **Scan their code**. The two are connected, and each appears in the other's list as *Connected offline*, for as long as the app stays open on both. Transfers work exactly as usual, without the server. The app has to have been opened once before (online), so it's saved on the device.
 - A transfer that's under way when the internet drops keeps going if the two devices are on the same network, and the device stays in the list until it finishes.
 
 ### Install it as an app
@@ -279,7 +279,7 @@ The app follows your device: light when your device is light, dark when it's dar
 - Files, file names and messages go directly between devices, encrypted. The server never sees them and stores nothing.
 - A share link contains its own key after the `#`. Browsers never send that part to the server.
 - Nearby transfers need the recipient's OK, and both screens show a code that would differ if anyone interfered.
-- Connect offline uses the camera only to read the other device's QR code, on the device. Nothing goes through the server.
+- Connect offline uses the camera (or a photo you choose) only to read the other device's QR code, on the device. Nothing goes through the server.
 - No accounts, no tracking, no cookies, no analytics. The web server keeps no access log.
 
 The full text is in the app under **About → Privacy** and **About → Terms of use**.

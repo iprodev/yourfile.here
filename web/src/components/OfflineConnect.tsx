@@ -254,6 +254,15 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
               {hint}
             </p>
           )}
+          <div className="offline__alts">
+            <PhotoCode
+              onCode={takeCode}
+              disabled={working}
+              onMissing={() =>
+                setHint('No QR code found in that picture. Try again with the whole code in view and in focus.')
+              }
+            />
+          </div>
           <PasteCode onCode={takeCode} disabled={working} />
           <div className="modal__actions">
             <button
@@ -358,6 +367,48 @@ function CopyCode({ code }: { code: string }) {
         {copied ? 'Code copied' : 'Copy the code as text'}
       </button>
     </p>
+  )
+}
+
+/**
+ * A photo instead of the live camera: on phones this offers the system camera
+ * or the photo library, which works even when the site isn't allowed the
+ * camera. The picture is read on this device.
+ */
+function PhotoCode({
+  onCode,
+  disabled,
+  onMissing,
+}: {
+  onCode(text: string): Promise<boolean>
+  disabled: boolean
+  onMissing(): void
+}) {
+  const [reading, setReading] = useState(false)
+  return (
+    <label className={`button button--quiet offline__photo${disabled || reading ? ' is-disabled' : ''}`}>
+      <input
+        className="visually-hidden"
+        type="file"
+        accept="image/*"
+        disabled={disabled || reading}
+        onChange={async (e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (!file) return
+          setReading(true)
+          try {
+            const text = await readPhoto(file)
+            if (text) await onCode(text)
+            else onMissing()
+          } finally {
+            setReading(false)
+          }
+        }}
+      />
+      <Icon name="image" />
+      <span>{reading ? 'Reading the photo…' : 'Choose a photo'}</span>
+    </label>
   )
 }
 
@@ -470,10 +521,10 @@ function Scanner({ onCode, paused }: { onCode(text: string): Promise<boolean>; p
         <Icon name="scan" />
         <p>
           {problem === 'blocked'
-            ? 'The camera is blocked for this site. Allow it in your browser’s settings, or paste the code below.'
+            ? 'The camera is blocked for this site. Allow it in your browser’s settings, or use a photo of the code instead.'
             : problem === 'missing'
-              ? 'No camera is available. Paste the code below instead.'
-              : 'This browser can’t use the camera here. Paste the code below instead.'}
+              ? 'No camera is available here. Use a photo of the code, or paste it, instead.'
+              : 'This browser can’t use the camera here. Use a photo of the code, or paste it, instead.'}
         </p>
       </div>
     )
@@ -494,31 +545,86 @@ interface DetectorClass {
   getSupportedFormats?(): Promise<string[]>
 }
 
-async function makeReader(): Promise<(v: HTMLVideoElement) => Promise<string | null>> {
+/** The browser's own QR detector, if it has one that reads QR codes. */
+async function nativeDetector(): Promise<Detector | null> {
   const Native = (window as unknown as { BarcodeDetector?: DetectorClass }).BarcodeDetector
-  if (Native) {
+  if (!Native) return null
+  try {
+    const formats = (await Native.getSupportedFormats?.()) ?? ['qr_code']
+    return formats.includes('qr_code') ? new Native({ formats: ['qr_code'] }) : null
+  } catch {
+    return null
+  }
+}
+
+/** Draws a picture at most `side` pixels across and looks for a QR code in it. */
+async function decodeDrawn(
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+  side: number,
+  canvas: HTMLCanvasElement,
+  invert: 'dontInvert' | 'attemptBoth',
+): Promise<string | null> {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx || !width || !height) return null
+  const scale = Math.min(1, side / Math.max(width, height))
+  const w = Math.round(width * scale)
+  const h = Math.round(height * scale)
+  if (canvas.width !== w) canvas.width = w
+  if (canvas.height !== h) canvas.height = h
+  ctx.drawImage(source, 0, 0, w, h)
+  const { default: jsQR } = await import('jsqr')
+  return jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: invert })?.data ?? null
+}
+
+async function makeReader(): Promise<(v: HTMLVideoElement) => Promise<string | null>> {
+  const detector = await nativeDetector()
+  if (detector) return async (v) => (await detector.detect(v))[0]?.rawValue ?? null
+  const canvas = document.createElement('canvas')
+  return (v) => decodeDrawn(v, v.videoWidth, v.videoHeight, 800, canvas, 'dontInvert')
+}
+
+/** Finds a QR code in a photo: a camera photo is big, so it tries a few sizes. */
+async function readPhoto(file: File): Promise<string | null> {
+  const picture = await loadPicture(file)
+  if (!picture) return null
+  try {
+    const detector = await nativeDetector()
+    if (detector) {
+      const found = await detector.detect(picture.source).catch(() => [])
+      if (found[0]?.rawValue) return found[0].rawValue
+    }
+    const canvas = document.createElement('canvas')
+    for (const side of [1600, 1000, 600]) {
+      const text = await decodeDrawn(picture.source, picture.width, picture.height, side, canvas, 'attemptBoth')
+      if (text) return text
+    }
+    return null
+  } finally {
+    picture.release()
+  }
+}
+
+async function loadPicture(
+  file: File,
+): Promise<{ source: CanvasImageSource; width: number; height: number; release(): void } | null> {
+  if (typeof createImageBitmap === 'function') {
     try {
-      const formats = (await Native.getSupportedFormats?.()) ?? ['qr_code']
-      if (formats.includes('qr_code')) {
-        const detector = new Native({ formats: ['qr_code'] })
-        return async (v) => (await detector.detect(v))[0]?.rawValue ?? null
-      }
+      const bitmap = await createImageBitmap(file)
+      return { source: bitmap, width: bitmap.width, height: bitmap.height, release: () => bitmap.close() }
     } catch {
-      // Fall through to the decoder.
+      // Older Safari: fall back to an <img>.
     }
   }
-  const { default: jsQR } = await import('jsqr')
-  const canvas = document.createElement('canvas')
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  return async (v) => {
-    if (!ctx) return null
-    const scale = Math.min(1, 800 / Math.max(v.videoWidth, v.videoHeight))
-    const w = Math.round(v.videoWidth * scale)
-    const h = Math.round(v.videoHeight * scale)
-    if (canvas.width !== w) canvas.width = w
-    if (canvas.height !== h) canvas.height = h
-    ctx.drawImage(v, 0, 0, w, h)
-    const image = ctx.getImageData(0, 0, w, h)
-    return jsQR(image.data, w, h, { inversionAttempts: 'dontInvert' })?.data ?? null
+  const url = URL.createObjectURL(file)
+  const img = new Image()
+  try {
+    img.src = url
+    await img.decode()
+    return { source: img, width: img.naturalWidth, height: img.naturalHeight, release: () => URL.revokeObjectURL(url) }
+  } catch {
+    URL.revokeObjectURL(url)
+    return null
   }
 }

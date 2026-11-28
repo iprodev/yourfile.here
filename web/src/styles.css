@@ -2722,6 +2722,34 @@ a {
   color: var(--ink);
 }
 
+.offline__alts {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.875rem;
+}
+
+.offline__photo {
+  min-height: 2.75rem;
+  padding: 0 1.125rem;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.offline__photo .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.offline__photo:has(input:focus-visible) {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+.offline__photo.is-disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .offline__paste {
   margin-top: 0.875rem;
   font-size: 0.875rem;

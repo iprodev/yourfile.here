@@ -65,7 +65,7 @@ A code carries only what a connection needs: `YF1|o or a|ice-ufrag|ice-pwd|DTLS 
 
 The connection is then a small control channel that does the server's job for this pair: the two devices swap names (`hello`) and relay the setup messages of each transfer (`signal`), and `bye` ends it. Each transfer is an ordinary nearby session on its own peer connection, so it gets the same verification code. Scanning is the trust step here: the scanned codes pin both DTLS certificates of the control channel, and everything after it travels inside that channel.
 
-QR codes are drawn as SVG (`uqr`). Scanning uses the browser's `BarcodeDetector` where it supports QR codes, otherwise `jsQR`, loaded only when needed. The camera runs only while the scanner is open, frames are read in memory and dropped, and the server's `Permissions-Policy` allows the camera for the site itself and nothing else.
+QR codes are drawn as SVG (`uqr`). Scanning uses the browser's `BarcodeDetector` where it supports QR codes, otherwise `jsQR`, loaded only when needed. The camera runs only while the scanner is open, frames are read in memory and dropped, and the server's `Permissions-Policy` allows the camera for the site itself and nothing else. **Choose a photo** reads the code from a picture instead (on phones: the system camera or the photo library, which works even where the site isn't allowed the camera), trying a few sizes since camera photos are large.
 
 A device connected offline that's also listed by the server is shown once, as the direct connection. If the connection to the server drops, a device that a transfer is still going to stays in the list until that transfer ends, and the lobby socket gives up connecting after 8 seconds (Wi-Fi without internet can leave it hanging) and retries as soon as the browser reports it's online again.
 
@@ -90,7 +90,18 @@ The web app is a Progressive Web App: a manifest, icons, and a service worker (b
 
 ## TURN credentials
 
-The app signs a credential for each visitor with the TURN REST API scheme coturn checks with `use-auth-secret`: the username carries an expiry time, the password is an HMAC of it. Credentials can't be reused after they expire, and the TURN server is useless to anyone who doesn't ask the app first. Senders fetch fresh credentials for each new recipient, so an app left open for days keeps working. coturn refuses to relay to loopback, private and Docker ranges, so it can't be used to reach the host.
+The app signs a credential for each visitor with the TURN REST API scheme coturn checks with `use-auth-secret`: the username carries an expiry time (an hour by default), the password is an HMAC of it. An expired credential can't start a relay session; a session already running keeps going, since coturn checks the credential when the session starts. A page reuses a credential for up to five minutes and then fetches a fresh one, so an app left open for days keeps working. coturn refuses to relay to loopback, private and Docker ranges, so it can't be used to reach the host.
+
+A public relay is an attractive tool for attacks, and a hosting company sees attack traffic as coming from the server. So the relay is locked down:
+
+- **No STUN.** coturn answers TURN requests only (`no-stun`). Unauthenticated STUN requests with a forged sender address are how a server gets used for reflection attacks. Browsers learn their public address from Cloudflare's STUN server and from the relay's own answers. (Chrome also sends STUN requests to TURN servers; coturn ignores them.)
+- **UDP relays only** (`no-tcp-relay`): browsers never ask for anything else, and TCP relays would let a credential connect to any host.
+- **Bandwidth.** Each relay session is held to `TURN_MAX_BPS` (5 MB/s by default) and all of them together to `TURN_BPS_CAPACITY` (60 MB/s, about 480 Mbit/s), so the relay can never flood anyone or take the server's whole connection from its other apps. Each session reserves its share when it starts, which allows 12 at once by default; past that new sessions are refused and those connections stay direct-only.
+- **Quotas.** At most 12 sessions per credential and 200 in all; the relay port range (41 ports by default) is a further limit.
+- **Credentials per network.** `/api/config` hands out TURN credentials to one IPv4 address or IPv6 /64 in a burst of 60, then one a second. Past that it still answers, without TURN, so a crowded shared address falls back to direct connections instead of failing.
+- coturn doesn't name its software or version in answers (`no-software-attribute`).
+
+Real traffic doesn't produce IP fragments: WebRTC keeps its packets around 1,200 bytes and the relay adds 4 to 36 bytes, well under the usual 1,500-byte MTU. Hosting companies whose DDoS protection drops UDP fragments (OVHcloud's does) don't affect it.
 
 ## Server configuration
 
@@ -100,24 +111,24 @@ The installer writes these into `.env`. Flags or environment variables:
 | --- | --- | --- | --- |
 | `ADDR` | `-addr` | `:8080` | Listen address |
 | `CODE_LENGTH` | `-code-length` | `4` | Characters in a share code (31-character alphabet, no 0/o/1/l/i) |
-| `ICE_SERVERS` | `-ice-servers` | Cloudflare and Google STUN | JSON array of static `RTCIceServer` objects sent to browsers |
+| `ICE_SERVERS` | `-ice-servers` | Cloudflare and Google STUN (Compose: Cloudflare's only) | JSON array of static `RTCIceServer` objects sent to browsers |
 | `TURN_URLS` | `-turn-urls` | none | Comma-separated TURN URLs; each browser gets fresh credentials for them |
 | `TURN_SECRET` | `-turn-secret` | none | Secret shared with coturn (`static-auth-secret`) |
-| `TURN_TTL` | `-turn-ttl` | `12h` | How long an issued TURN credential stays valid |
+| `TURN_TTL` | `-turn-ttl` | `1h` | How long an issued TURN credential can start relay sessions |
 | `CLIENT_IP_HEADER` | `-ip-header` | none | Trusted header with the client IP, e.g. `X-Real-IP` |
 | `ALLOWED_ORIGINS` | `-origins` | same host only | Extra WebSocket origin patterns, comma-separated |
 | `DEBUG` | `-debug` | off | Verbose logging |
 
 `-version` prints the version; `-healthcheck` probes the local server (used by the container's health check). `GET /healthz` reports the version, open links, connected link recipients and nearby devices.
 
-Built-in limits: 10,000 open links per server, 20 per IP address, 16 recipients per link, 64 KB per signaling message, 50 nearby devices per network.
+Built-in limits: 10,000 open links per server, 20 per IP address, 16 recipients per link, 64 KB per signaling message, 50 nearby devices per network, TURN credentials per network in a burst of 60 and then one a second.
 
 ## Containers
 
 `docker-compose.yml` runs two services, each read-only, without Linux capabilities, with memory and process limits, on its own network:
 
 - `app`: published only on `127.0.0.1:${APP_PORT}`.
-- `turn`: coturn with `deploy/turnserver.conf`; the secret, public IP, realm and relay ports come from `.env`.
+- `turn`: coturn with `deploy/turnserver.conf`; the secret, public IP, realm, relay ports and bandwidth limits (`TURN_MAX_BPS`, `TURN_BPS_CAPACITY`, bytes per second) come from `.env`.
 
 ## Installing without the installer
 

@@ -441,20 +441,23 @@ restart_count() { # restart_count NAME -> how often Docker has restarted it
   [[ -n "$id" ]] && docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null || echo 0
 }
 
-turn_answers() { # a STUN request to 127.0.0.1:3478 gets an answer (2: can't check)
+turn_answers() { # a TURN request to 127.0.0.1:3478 gets an answer (2: can't check)
   command -v python3 >/dev/null || return 2
+  # coturn answers TURN only (no-stun), so ask for a relay without
+  # credentials: a working server says "401 Unauthorized".
   python3 - 2>/dev/null <<'PY'
 import os, socket, struct, sys
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.settimeout(2)
 tid = os.urandom(12)
+udp = struct.pack("!HHB3x", 0x0019, 4, 17)  # REQUESTED-TRANSPORT: UDP
 for _ in range(3):
-    s.sendto(struct.pack("!HHI", 1, 0, 0x2112A442) + tid, ("127.0.0.1", 3478))
+    s.sendto(struct.pack("!HHI", 0x0003, len(udp), 0x2112A442) + tid + udp, ("127.0.0.1", 3478))
     try:
         data, _ = s.recvfrom(2048)
     except OSError:
         continue
-    sys.exit(0 if data[:2] == b"\x01\x01" and data[8:20] == tid else 1)
+    sys.exit(0 if data[:2] in (b"\x01\x13", b"\x01\x03") and data[8:20] == tid else 1)
 sys.exit(1)
 PY
 }
@@ -780,6 +783,13 @@ cmd_update() {
   fi
 
   local baseline; baseline=$(snapshot_sites "$domain")
+
+  # Since 0.4.1 a TURN credential lasts an hour (sessions already running
+  # aren't cut off); move installs still on the old default.
+  if [[ "$(env_get TURN_TTL)" == 12h ]]; then
+    env_set TURN_TTL 1h
+    ok "TURN credentials now last 1 hour instead of 12"
+  fi
 
   step "Rebuilding and restarting the app"
   compose up -d --build

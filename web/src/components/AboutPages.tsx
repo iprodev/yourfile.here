@@ -182,7 +182,8 @@ function PrivacyPage({ onOpen }: PageProps) {
       <h3>Connect offline</h3>
       <p>
         Connecting offline uses your camera only to read the other device’s QR code, and only while the scanner is
-        open. The picture is read on your device and never recorded or sent anywhere. The codes contain what a direct
+        open; or it reads a photo of the code that you choose. Either way the picture is read on your device and never
+        recorded or sent anywhere. The codes contain what a direct
         connection needs (local network addresses and one-time connection keys) and pass only between the two devices.
       </p>
 

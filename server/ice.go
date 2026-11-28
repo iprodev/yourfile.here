@@ -10,7 +10,20 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
+)
+
+// Credentials per network (an IPv4 address or an IPv6 /64): a burst of
+// credentialBurst, then one every credentialEvery. An app asks once per page
+// and then at most every five minutes, so only scripts ever hit this. Past it
+// the answer still works, just without TURN, so a busy shared address (a
+// mobile network, an office) degrades to direct connections instead of
+// failing.
+const (
+	credentialBurst = 60
+	credentialEvery = time.Second
+	limiterMaxKeys  = 100_000
 )
 
 // iceConfig is what browsers get from GET /api/config: static STUN/TURN
@@ -22,6 +35,8 @@ type iceConfig struct {
 	turnURLs   []string
 	turnSecret string
 	turnTTL    time.Duration
+	ipFor      func(*http.Request) string
+	limiter    *limiter
 }
 
 func newICEConfig(staticJSON string, turnURLs []string, turnSecret string, turnTTL time.Duration) (*iceConfig, error) {
@@ -33,9 +48,15 @@ func newICEConfig(staticJSON string, turnURLs []string, turnSecret string, turnT
 		return nil, errors.New("TURN_URLS is set but TURN_SECRET is empty")
 	}
 	if turnTTL <= 0 {
-		turnTTL = 12 * time.Hour
+		turnTTL = time.Hour
 	}
-	return &iceConfig{static: static, turnURLs: turnURLs, turnSecret: turnSecret, turnTTL: turnTTL}, nil
+	return &iceConfig{
+		static:     static,
+		turnURLs:   turnURLs,
+		turnSecret: turnSecret,
+		turnTTL:    turnTTL,
+		limiter:    newLimiter(credentialBurst, credentialEvery),
+	}, nil
 }
 
 type turnServer struct {
@@ -44,12 +65,12 @@ type turnServer struct {
 	Credential string   `json:"credential"`
 }
 
-func (c *iceConfig) servers(now time.Time) []any {
+func (c *iceConfig) servers(now time.Time, withTURN bool) []any {
 	out := make([]any, 0, len(c.static)+1)
 	for _, s := range c.static {
 		out = append(out, s)
 	}
-	if len(c.turnURLs) > 0 {
+	if len(c.turnURLs) > 0 && withTURN {
 		user := turnUsername(now.Add(c.turnTTL))
 		out = append(out, turnServer{URLs: c.turnURLs, Username: user, Credential: signTURNUser(c.turnSecret, user)})
 	}
@@ -59,7 +80,59 @@ func (c *iceConfig) servers(now time.Time) []any {
 func (c *iceConfig) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string]any{"iceServers": c.servers(time.Now())})
+	now := time.Now()
+	withTURN := true
+	if len(c.turnURLs) > 0 && c.ipFor != nil {
+		withTURN = c.limiter.allow(networkKey(c.ipFor(r)), now)
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"iceServers": c.servers(now, withTURN)})
+}
+
+// limiter is a token bucket per key.
+type limiter struct {
+	mu     sync.Mutex
+	burst  float64
+	every  time.Duration
+	tokens map[string]*bucket
+}
+
+type bucket struct {
+	tokens float64
+	at     time.Time
+}
+
+func newLimiter(burst int, every time.Duration) *limiter {
+	return &limiter{burst: float64(burst), every: every, tokens: map[string]*bucket{}}
+}
+
+func (l *limiter) allow(key string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b, ok := l.tokens[key]
+	if !ok {
+		if len(l.tokens) >= limiterMaxKeys {
+			l.sweepLocked(now)
+		}
+		b = &bucket{tokens: l.burst, at: now}
+		l.tokens[key] = b
+	}
+	b.tokens = min(l.burst, b.tokens+float64(now.Sub(b.at))/float64(l.every))
+	b.at = now
+	if b.tokens < 1 {
+		return false
+	}
+	b.tokens--
+	return true
+}
+
+// sweepLocked forgets keys whose bucket has refilled: they'd start full anyway.
+func (l *limiter) sweepLocked(now time.Time) {
+	full := time.Duration(l.burst) * l.every
+	for k, b := range l.tokens {
+		if now.Sub(b.at) >= full {
+			delete(l.tokens, k)
+		}
+	}
 }
 
 // turnUsername follows the TURN REST API convention coturn checks with
