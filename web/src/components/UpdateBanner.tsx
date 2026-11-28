@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n'
 import { applyUpdate, useUpdate } from '../lib/update'
 
 /**
@@ -10,10 +11,11 @@ export function UpdateBanner() {
   return (
     <div className="update-banner" role="status">
       <p className="update-banner__text">
-        <strong>Version {latest} is ready.</strong> It loads by itself once nothing is being sent.
+        <strong>{t('Version {version} is ready.', { version: latest ?? '' })}</strong>{' '}
+        {t('It loads by itself once nothing is being sent.')}
       </p>
       <button className="update-banner__button" onClick={applyUpdate}>
-        Restart now
+        {t('Restart now')}
       </button>
     </div>
   )

@@ -7,6 +7,7 @@ import { Modal } from './Modal'
 import { Pip } from './Pip'
 import { QrCode } from './QrCode'
 import { PhotoCode, Scanner, openCamera } from './Scanner'
+import { t } from '../lib/i18n'
 
 type Step =
   | { name: 'start' }
@@ -97,8 +98,8 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
       if (kind !== 'invite') {
         setHint(
           kind === 'answer'
-            ? 'That code is a reply meant for another device. Scan the code from the device that chose Show my code.'
-            : 'That isn’t a yourfile.here code.',
+            ? t('That code is a reply meant for another device. Scan the code from the device that chose Show my code.')
+            : t('That isn’t a yourfile.here code.'),
         )
         return false
       }
@@ -110,7 +111,7 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
         setStep({ name: 'answer', code })
         return true
       } catch (err) {
-        if (err instanceof OfflineCodeError) setHint('That code can’t be used. Ask for a new one.')
+        if (err instanceof OfflineCodeError) setHint(t('That code can’t be used. Ask for a new one.'))
         else setStep({ name: 'failed' })
         return false
       } finally {
@@ -121,8 +122,8 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
       if (kind !== 'answer') {
         setHint(
           kind === 'invite'
-            ? 'Both devices are showing their own code. On the other one, go back and choose Scan a code.'
-            : 'That isn’t a yourfile.here code.',
+            ? t('Both devices are showing their own code. On the other one, go back and choose Scan a code.')
+            : t('That isn’t a yourfile.here code.'),
         )
         return false
       }
@@ -136,8 +137,8 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
       } catch (err) {
         setHint(
           err instanceof OfflineCodeError
-            ? 'That code can’t be used. Start again on both devices.'
-            : 'That reply is for a different code. Start again on both devices.',
+            ? t('That code can’t be used. Start again on both devices.')
+            : t('That reply is for a different code. Start again on both devices.'),
         )
         return false
       }
@@ -152,18 +153,18 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
 
   const title =
     step.name === 'start'
-      ? 'Connect offline'
+      ? t('Connect offline')
       : step.name === 'invite'
-        ? 'Show this to the other device'
+        ? t('Show this to the other device')
         : step.name === 'answer'
-          ? 'Now let them scan this'
+          ? t('Now let them scan this')
           : step.name === 'scan-invite' || step.name === 'scan-answer'
-            ? 'Scan their code'
+            ? t('Scan their code')
             : step.name === 'connecting'
-              ? 'Connecting…'
+              ? t('Connecting…')
               : step.name === 'connected'
-                ? `Connected to ${isolate(step.peer)}`
-                : 'Couldn’t connect'
+                ? t('Connected to {name}', { name: isolate(step.peer) })
+                : t('Couldn’t connect')
 
   return (
     <Modal
@@ -180,8 +181,9 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
       {step.name === 'start' && (
         <>
           <p className="muted">
-            For two devices on the same Wi-Fi or hotspot, even with no internet. One shows a code and the other scans
-            it, then the other way round.
+            {t(
+              'For two devices on the same Wi-Fi or hotspot, even with no internet. One shows a code and the other scans it, then the other way round.',
+            )}
           </p>
           <div className="choices">
             <button className="choice" onClick={() => void showCode()} disabled={working}>
@@ -189,8 +191,8 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
                 <Icon name="qr" />
               </span>
               <span className="row__text">
-                <span className="row__title">{working ? 'Making a code…' : 'Show my code'}</span>
-                <span className="row__sub">Start here on one device</span>
+                <span className="row__title">{working ? t('Making a code…') : t('Show my code')}</span>
+                <span className="row__sub">{t('Start here on one device')}</span>
               </span>
             </button>
             <button
@@ -205,29 +207,29 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
                 <Icon name="scan" />
               </span>
               <span className="row__text">
-                <span className="row__title">Scan a code</span>
-                <span className="row__sub">On the other device</span>
+                <span className="row__title">{t('Scan a code')}</span>
+                <span className="row__sub">{t('On the other device')}</span>
               </span>
             </button>
           </div>
-          <p className="muted offline__small">Each device scans the other once, so both need a camera.</p>
+          <p className="muted offline__small">{t('Each device scans the other once, so both need a camera.')}</p>
         </>
       )}
 
       {(step.name === 'invite' || step.name === 'answer') && (
         <>
-          <QrCode text={step.code} label={step.name === 'invite' ? 'Your code' : 'Your reply code'} />
+          <QrCode text={step.code} label={step.name === 'invite' ? t('Your code') : t('Your reply code')} />
           <p className="muted offline__center">
             {step.name === 'invite'
-              ? 'On the other device, open Around you, choose Connect offline, then Scan a code.'
-              : 'Waiting for the other device to scan this…'}
+              ? t('On the other device, open Around you, choose Connect offline, then Scan a code.')
+              : t('Waiting for the other device to scan this…')}
           </p>
           <CopyCode code={step.code} />
           <div className="modal__actions">
             {step.name === 'invite' ? (
               <>
                 <button className="button button--quiet" onClick={close}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button
                   className="button"
@@ -236,12 +238,12 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
                     setStep({ name: 'scan-answer', code: step.code })
                   }}
                 >
-                  Scan their code
+                  {t('Scan their code')}
                 </button>
               </>
             ) : (
               <button className="button button--quiet" onClick={close}>
-                Cancel
+                {t('Cancel')}
               </button>
             )}
           </div>
@@ -253,8 +255,8 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
           {open && <Scanner onCode={takeCode} paused={working} />}
           <p className="muted offline__center">
             {step.name === 'scan-invite'
-              ? 'Point the camera at the code on the other device.'
-              : 'Point the camera at the code the other device shows now.'}
+              ? t('Point the camera at the code on the other device.')
+              : t('Point the camera at the code the other device shows now.')}
           </p>
           {hint && (
             <p className="notice notice--alert offline__center" role="alert">
@@ -266,7 +268,7 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
               onCode={takeCode}
               disabled={working}
               onMissing={() =>
-                setHint('No QR code found in that picture. Try again with the whole code in view and in focus.')
+                setHint(t('No QR code found in that picture. Try again with the whole code in view and in focus.'))
               }
             />
           </div>
@@ -280,14 +282,14 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
                 else setStep({ name: 'start' })
               }}
             >
-              Back
+              {t('Back')}
             </button>
           </div>
         </>
       )}
 
       {step.name === 'connecting' && (
-        <p className="muted offline__center offline__wait">Linking the two devices over your network…</p>
+        <p className="muted offline__center offline__wait">{t('Linking the two devices over your network…')}</p>
       )}
 
       {step.name === 'connected' && (
@@ -295,20 +297,27 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
           {linked?.route === 'internet' ? (
             <>
               <p className="notice notice--alert">
-                Connected, but not directly. The two devices couldn’t reach each other on the network they share, so
-                everything goes out over the internet and back: slower, and on a phone’s hotspot it uses mobile data.
+                {t(
+                  'Connected, but not directly. The two devices couldn’t reach each other on the network they share, so everything goes out over the internet and back: slower, and on a phone’s hotspot it uses mobile data.',
+                )}
               </p>
             </>
           ) : (
             <p className="muted">
-              {isolate(step.peer)} is in your list of devices now. Send files the usual way
-              {linked?.route === 'local' ? ': they go straight across your network' : ''}. The connection lasts while
-              the app is open on both devices.
+              {linked?.route === 'local'
+                ? t(
+                    '{name} is in your list of devices now. Send files the usual way: they go straight across your network. The connection lasts while the app is open on both devices.',
+                    { name: isolate(step.peer) },
+                  )
+                : t(
+                    '{name} is in your list of devices now. Send files the usual way. The connection lasts while the app is open on both devices.',
+                    { name: isolate(step.peer) },
+                  )}
             </p>
           )}
           <div className="modal__actions">
             <button className="button" onClick={onClose}>
-              Done
+              {t('Done')}
             </button>
           </div>
         </>
@@ -317,13 +326,14 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
       {step.name === 'failed' && (
         <>
           <p className="muted">
-            Check that both devices are on the same Wi-Fi or hotspot, then start again on both. Some networks keep
-            devices apart, as guest Wi-Fi often does; a phone’s hotspot works instead.
+            {t(
+              'Check that both devices are on the same Wi-Fi or hotspot, then start again on both. Some networks keep devices apart, as guest Wi-Fi often does; a phone’s hotspot works instead.',
+            )}
           </p>
           {step.report && <Apart report={step.report} />}
           <div className="modal__actions">
             <button className="button button--quiet" onClick={close}>
-              Close
+              {t('Close')}
             </button>
             <button
               className="button"
@@ -333,7 +343,7 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
                 setStep({ name: 'start' })
               }}
             >
-              Start again
+              {t('Start again')}
             </button>
           </div>
         </>
@@ -360,9 +370,10 @@ function Apart({ report }: { report: OfflineDiagnostics }) {
   if (!ours.length || !theirs.length || ours.some((n) => theirs.includes(n))) return null
   return (
     <p className="notice notice--alert">
-      The two devices are on different local networks ({ours[0]}.x here, {theirs[0]}.x on the other), so they can’t
-      reach each other directly. This often happens with a second router, a mesh point or a guest network. Connect
-      both to the same Wi-Fi name, or one to the other’s hotspot.
+      {t(
+        'The two devices are on different local networks ({ours}.x here, {theirs}.x on the other), so they can’t reach each other directly. This often happens with a second router, a mesh point or a guest network. Connect both to the same Wi-Fi name, or one to the other’s hotspot.',
+        { ours: ours[0], theirs: theirs[0] },
+      )}
     </p>
   )
 }
@@ -379,7 +390,7 @@ function CopyCode({ code }: { code: string }) {
           setCopied(true)
         }}
       >
-        {copied ? 'Code copied' : 'Copy the code as text'}
+        {copied ? t('Code copied') : t('Copy the code as text')}
       </button>
     </p>
   )
@@ -389,7 +400,7 @@ function PasteCode({ onCode, disabled }: { onCode(text: string): Promise<boolean
   const [text, setText] = useState('')
   return (
     <details className="offline__paste">
-      <summary>Can’t scan? Paste the code</summary>
+      <summary>{t('Can’t scan? Paste the code')}</summary>
       <form
         className="stack stack--tight"
         onSubmit={async (e) => {
@@ -398,7 +409,7 @@ function PasteCode({ onCode, disabled }: { onCode(text: string): Promise<boolean
         }}
       >
         <label className="visually-hidden" htmlFor="offline-code">
-          Code from the other device
+          {t('Code from the other device')}
         </label>
         <textarea
           id="offline-code"
@@ -411,7 +422,7 @@ function PasteCode({ onCode, disabled }: { onCode(text: string): Promise<boolean
           autoComplete="off"
         />
         <button className="button button--quiet" type="submit" disabled={disabled || !text.trim()}>
-          Use this code
+          {t('Use this code')}
         </button>
       </form>
     </details>

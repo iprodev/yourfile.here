@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { speedometer } from '../lib/bytes'
+import { t } from '../lib/i18n'
 import { encodeLinkKey, newLinkKey } from '../lib/crypto'
 import { LinkPeer, type PeerState } from '../lib/link/sender'
 import { type ServerMessage, Signaling, loadIceServers } from '../lib/signaling'
@@ -109,14 +110,14 @@ export function useShare(shared: Shared | null): ShareState {
           for (const peer of message.peers ?? []) startPeer(peer)
           break
         case 'gone':
-          fail('The connection to the server was down too long, so the link stopped working. Choose the files again for a new link.')
+          fail(t('The connection to the server was down too long, so the link stopped working. Choose the files again for a new link.'))
           break
         case 'error':
           if (code) {
             // Couldn't take the link back yet (the server is busy): try again.
             reconnect()
           } else {
-            fail(message.reason ? capitalize(message.reason) + '.' : 'The server could not create a link.')
+            fail(serverError(message.reason))
           }
           break
         case 'peer-joined':
@@ -151,12 +152,12 @@ export function useShare(shared: Shared | null): ShareState {
     function reconnect() {
       if (disposed || ended) return
       if (!code || !token) {
-        fail('Lost the connection to the server, so the link stopped working.')
+        fail(t('Lost the connection to the server, so the link stopped working.'))
         return
       }
       downSince ||= Date.now()
       if (Date.now() - downSince > GIVE_UP_MS) {
-        fail('The connection to the server was down too long, so the link stopped working. Choose the files again for a new link.')
+        fail(t('The connection to the server was down too long, so the link stopped working. Choose the files again for a new link.'))
         return
       }
       setReconnecting(true)
@@ -198,6 +199,9 @@ export function useShare(shared: Shared | null): ShareState {
   return { url, peers: Object.values(peers), error, reconnecting }
 }
 
-function capitalize(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1)
+/** What the server said when it couldn't make a link, in words. */
+function serverError(reason?: string): string {
+  if (reason?.startsWith('server is at capacity')) return t('The server is busy right now. Try again shortly.')
+  if (reason?.startsWith('too many open links')) return t('Too many links are open from your network. Stop sharing one, then try again.')
+  return t('The server could not create a link.')
 }

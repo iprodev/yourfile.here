@@ -3,6 +3,7 @@ import { formatBytes, isolate } from '../lib/bytes'
 import { type Received, download, zipName } from '../lib/transfer/sinks'
 import { Icon } from './Icon'
 import { Modal } from './Modal'
+import { comma, t } from '../lib/i18n'
 
 type Kind = 'image' | 'video' | 'audio' | 'text' | 'other'
 
@@ -107,15 +108,24 @@ export function ReceivedSheet({ open, title, from, result, onClose }: Props) {
             {file.name}
           </p>
           <p className="received__meta">
-            {several ? `${selected + 1} of ${files.length} (${formatBytes(total)} in all${result?.zip && !saved ? ', downloaded as one ZIP' : ''}), ` : ''}
+            {several
+              ? (result?.zip && !saved
+                  ? t('{index} of {count} ({total} in all, downloaded as one ZIP)', {
+                      index: selected + 1,
+                      count: files.length,
+                      total: formatBytes(total),
+                    })
+                  : t('{index} of {count} ({total} in all)', { index: selected + 1, count: files.length, total: formatBytes(total) })) +
+                comma()
+              : ''}
             {formatBytes(file.size)}
-            {from ? `, from ${isolate(from)}` : ''}
+            {from ? comma() + t('from {name}', { name: isolate(from) }) : ''}
           </p>
         </>
       )}
 
       {several && (
-        <ul className="received__strip" aria-label="Files">
+        <ul className="received__strip" aria-label={t('Files')}>
           {files.map((f, i) => (
             <li key={i}>
               <button
@@ -132,11 +142,12 @@ export function ReceivedSheet({ open, title, from, result, onClose }: Props) {
       )}
 
       {saved ? (
-        <p className="notice">Saved where you chose.</p>
+        <p className="notice">{t('Saved where you chose.')}</p>
       ) : confirming ? (
         <p className="notice notice--alert">
-          {several ? 'These files aren’t saved yet' : 'This file isn’t saved yet'}: download or share{' '}
-          {several ? 'them' : 'it'} first, or {several ? 'they’re' : 'it’s'} gone when this closes.
+          {several
+            ? t('These files aren’t saved yet: download or share them first, or they’re gone when this closes.')
+            : t('This file isn’t saved yet: download or share it first, or it’s gone when this closes.')}
         </p>
       ) : null}
 
@@ -145,20 +156,20 @@ export function ReceivedSheet({ open, title, from, result, onClose }: Props) {
           {shareable && (
             <button className={`button${saved ? '' : ' button--quiet'}`} onClick={() => void share()}>
               <Icon name="share" />
-              {several ? 'Share all' : 'Share'}
+              {several ? t('Share all') : t('Share')}
             </button>
           )}
           {!saved && (
             <button className="button received__download" onClick={save}>
               <Icon name="download" />
-              {several ? 'Download all' : 'Download'}
+              {several ? t('Download all') : t('Download')}
             </button>
           )}
         </div>
       )}
       <div className="modal__actions received__close">
         <button className={`button button--quiet${confirming ? ' button--alert' : ''}`} onClick={close}>
-          {confirming ? 'Close anyway' : 'Close'}
+          {confirming ? t('Close anyway') : t('Close')}
         </button>
       </div>
     </Modal>

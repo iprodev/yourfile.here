@@ -6,6 +6,17 @@
  * for the action. Pip stays the playful bit.
  */
 
+/* Only the Arabic-script part of Vazirmatn: the rest of the page is Manrope. */
+@font-face {
+  font-family: 'Vazirmatn Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('../node_modules/@fontsource-variable/vazirmatn/files/vazirmatn-arabic-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011,
+    U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
+
 /* Tokens ----------------------------------------------------------------------- */
 
 :root {
@@ -72,7 +83,8 @@
   --pip-limb: #101511;
   --pip-shadow: rgb(40 60 20 / 0.22);
 
-  --font: 'Manrope Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* Vazirmatn draws Persian, Arabic and Kurdish (Sorani): Manrope has no Arabic script. */
+  --font: 'Manrope Variable', 'Vazirmatn Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   color-scheme: light;
 }
 
@@ -452,7 +464,7 @@ a {
 .badge {
   position: absolute;
   top: 0;
-  left: calc(50% + 0.5rem);
+  inset-inline-start: calc(50% + 0.5rem);
   display: grid;
   place-items: center;
   min-width: 1.125rem;
@@ -1432,7 +1444,7 @@ a {
 .install__steps li {
   position: relative;
   min-height: 2rem;
-  padding-left: 2.75rem;
+  padding-inline-start: 2.75rem;
   line-height: 1.6;
   counter-increment: step;
 }
@@ -1441,7 +1453,7 @@ a {
   content: counter(step);
   position: absolute;
   top: 0;
-  left: 0;
+  inset-inline-start: 0;
   display: grid;
   place-items: center;
   width: 2rem;
@@ -1689,7 +1701,7 @@ a {
 
 .radar__badge {
   position: absolute;
-  right: -0.3rem;
+  inset-inline-end: -0.3rem;
   top: -0.3rem;
   display: grid;
   place-items: center;
@@ -1708,7 +1720,7 @@ a {
 
 .radar__more {
   position: absolute;
-  right: 1rem;
+  inset-inline-end: 1rem;
   bottom: 1rem;
   padding: 0.25rem 0.625rem;
   border-radius: 999px;
@@ -1915,7 +1927,7 @@ a {
   padding: 1.25rem;
   background: var(--gradient);
   color: var(--on-gradient);
-  text-align: left;
+  text-align: start;
 }
 
 .slot__content {
@@ -2320,7 +2332,7 @@ a {
 }
 
 .prose ul {
-  padding-left: 1.25rem;
+  padding-inline-start: 1.25rem;
 }
 
 .prose li + li {
@@ -2489,8 +2501,8 @@ a {
   content: '';
   position: absolute;
   top: 0;
-  left: 4rem;
-  right: 0.75rem;
+  inset-inline-start: 4rem;
+  inset-inline-end: 0.75rem;
   border-top: 1px solid var(--line);
 }
 
@@ -2605,8 +2617,8 @@ a {
 
 @media (min-width: 64rem) {
   .update-banner {
-    left: auto;
-    right: 1.5rem;
+    inset-inline-start: auto;
+    inset-inline-end: 1.5rem;
     bottom: 1.5rem;
     width: 26rem;
   }
@@ -2889,7 +2901,7 @@ a {
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 
@@ -3118,4 +3130,31 @@ a {
     width: 32.5rem;
     height: 32.5rem;
   }
+}
+
+/* Right to left ------------------------------------------------------------------ */
+
+/* Arrows point the way the page reads. */
+[dir='rtl'] .menu__chevron {
+  transform: scaleX(-1);
+}
+
+/* Arabic script joins its letters: spacing them apart breaks the words. */
+:is(:lang(fa), :lang(ckb), :lang(ar)) {
+  letter-spacing: normal;
+}
+:is(:lang(fa), :lang(ckb), :lang(ar)) * {
+  letter-spacing: normal !important;
+}
+
+/* Codes, links and digits read left to right in every language: in a
+   right-to-left page, "123 456" would otherwise show as "456 123". */
+.code,
+.big-code,
+.device__code,
+.field--code,
+.link-field,
+.offline__field {
+  direction: ltr;
+  unicode-bidi: isolate;
 }

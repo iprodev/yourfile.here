@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { msg, num, t } from '../lib/i18n'
 import { Icon, type IconName } from './Icon'
 import { PipMark } from './Pip'
 import { UpdateBanner } from './UpdateBanner'
@@ -29,7 +30,7 @@ export function AppShell({ live = false, actions, nav, children }: Props) {
           {live && (
             <p className="live" role="status">
               <span className="live__dot" aria-hidden="true" />
-              <span className="live__label">Link live</span>
+              <span className="live__label">{t('Link live')}</span>
             </p>
           )}
           {actions}
@@ -51,15 +52,15 @@ interface NavProps {
 }
 
 const ITEMS: { id: Tab; label: string; icon: IconName }[] = [
-  { id: 'home', label: 'Home', icon: 'home' },
-  { id: 'nearby', label: 'Nearby', icon: 'nearby' },
-  { id: 'device', label: 'This device', icon: 'device' },
-  { id: 'about', label: 'About', icon: 'about' },
+  { id: 'home', label: msg('Home'), icon: 'home' },
+  { id: 'nearby', label: msg('Nearby'), icon: 'nearby' },
+  { id: 'device', label: msg('This device'), icon: 'device' },
+  { id: 'about', label: msg('About'), icon: 'about' },
 ]
 
 export function TabBar({ tab, nearbyCount, onChange }: NavProps) {
   return (
-    <nav className="app-nav" aria-label="Sections">
+    <nav className="app-nav" aria-label={t('Sections')}>
       {ITEMS.map((item) => (
         <a
           key={item.id}
@@ -74,10 +75,10 @@ export function TabBar({ tab, nearbyCount, onChange }: NavProps) {
           <span className="app-nav__pill">
             <Icon name={item.icon} className="app-nav__icon" />
           </span>
-          <span className="app-nav__label">{item.label}</span>
+          <span className="app-nav__label">{t(item.label)}</span>
           {item.id === 'nearby' && nearbyCount > 0 && (
-            <span className="badge" aria-label={`${nearbyCount} nearby`}>
-              {nearbyCount}
+            <span className="badge" aria-label={t('{n} nearby', { n: nearbyCount })}>
+              {num(nearbyCount)}
             </span>
           )}
         </a>

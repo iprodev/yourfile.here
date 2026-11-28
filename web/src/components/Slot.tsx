@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { formatBytes } from '../lib/bytes'
+import { comma, num, t } from '../lib/i18n'
 import { type FileEntry, totalSize } from '../lib/transfer/protocol'
 import { Pip, type PipMood } from './Pip'
 
@@ -42,16 +43,16 @@ export function FilesCard({ files }: { files: FileEntry[] }) {
           <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
           <path d="M14 3v5h5" />
         </svg>
-        {!single && <span className="files-card__count">{files.length}</span>}
+        {!single && <span className="files-card__count">{num(files.length)}</span>}
       </span>
       <span className="files-card__text">
         <span className="slot__name" dir="auto">
-          {single ? files[0].name : `${files.length} files`}
+          {single ? files[0].name : t('{n} files', { n: files.length })}
         </span>
         <span className="slot__meta">
           {single
-            ? `${formatBytes(files[0].size)}${files[0].type ? `, ${files[0].type}` : ''}`
-            : `${formatBytes(totalSize(files))} in total`}
+            ? `${formatBytes(files[0].size)}${files[0].type ? comma() + files[0].type : ''}`
+            : t('{size} in total', { size: formatBytes(totalSize(files)) })}
         </span>
       </span>
       {!single && (
@@ -62,7 +63,7 @@ export function FilesCard({ files }: { files: FileEntry[] }) {
               <span>{formatBytes(f.size)}</span>
             </li>
           ))}
-          {files.length > LISTED && <li>and {files.length - LISTED} more</li>}
+          {files.length > LISTED && <li>{t('and {n} more', { n: files.length - LISTED })}</li>}
         </ul>
       )}
     </div>

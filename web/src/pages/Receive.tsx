@@ -6,6 +6,7 @@ import { ReceivedSheet } from '../components/Received'
 import { FilesCard, Placeholder, Slot } from '../components/Slot'
 import { formatBytes, speedAndRoute } from '../lib/bytes'
 import { decodeLinkKey } from '../lib/crypto'
+import { msg, t } from '../lib/i18n'
 import { LinkReceiver } from '../lib/link/receiver'
 import { Signaling, loadIceServers } from '../lib/signaling'
 import { type Offer, totalSize } from '../lib/transfer/protocol'
@@ -247,7 +248,7 @@ export function Receive({ code }: { code: string }) {
   }, [phase])
 
   useEffect(() => {
-    document.title = TITLES[phase]
+    document.title = `yourfile.here: ${t(TITLES[phase])}`
   }, [phase])
 
   const save = async () => {
@@ -282,27 +283,27 @@ export function Receive({ code }: { code: string }) {
               {isText ? <TextCard text={offer!.text!} /> : <FilesCard files={offer!.files} />}
             </>
           ) : phase === 'connecting' ? (
-            <Placeholder mood="look" text="Your file. Here." hint="Connecting to the sender…" />
+            <Placeholder mood="look" text={t('Your file. Here.')} hint={t('Connecting to the sender…')} />
           ) : (
-            <Placeholder mood="sad" text={STAGE[phase] ?? 'Then nowhere.'} />
+            <Placeholder mood="sad" text={t(STAGE[phase] ?? msg('Then nowhere.'))} />
           )}
         </Slot>
       </section>
 
       <section className="intro intro--receive" aria-live="polite">
-        <h1>{copy.title}</h1>
-        {copy.body && <p className="lede">{copy.body}</p>}
+        <h1>{t(copy.title)}</h1>
+        {copy.body && <p className="lede">{t(copy.body)}</p>}
         {phase === 'connecting' && waitingFor && (
           <p className="notice" role="status">
             {waitingFor === 'sender'
-              ? 'The sender’s connection dropped for a moment. Waiting for it to come back…'
-              : 'The connection dropped. Trying again…'}
+              ? t('The sender’s connection dropped for a moment. Waiting for it to come back…')
+              : t('The connection dropped. Trying again…')}
           </p>
         )}
 
         {reconnecting && (phase === 'ready' || phase === 'saving') && (
           <p className="notice" role="status">
-            The connection dropped. Reconnecting… It carries on where it stopped.
+            {t('The connection dropped. Reconnecting… It carries on where it stopped.')}
           </p>
         )}
 
@@ -313,16 +314,17 @@ export function Receive({ code }: { code: string }) {
             <button className="button button--primary" onClick={save}>
               {offer && !canStreamToDisk(offer.files)
                 ? offer.files.length > 1
-                  ? `Get ${offer.files.length} files`
-                  : 'Get file'
+                  ? t('Get {n} files', { n: offer.files.length })
+                  : t('Get file')
                 : offer && offer.files.length > 1
-                  ? `Save ${offer.files.length} files`
-                  : 'Save file'}
+                  ? t('Save {n} files', { n: offer.files.length })
+                  : t('Save file')}
             </button>
             {offer && !canStreamToDisk(offer.files) && total > MEMORY_WARNING_BYTES && (
               <p className="notice">
-                This browser keeps everything in memory until it’s saved. For this much data, Chrome or Edge save
-                straight to disk.
+                {t(
+                  'This browser keeps everything in memory until it’s saved. For this much data, Chrome or Edge save straight to disk.',
+                )}
               </p>
             )}
           </div>
@@ -330,9 +332,9 @@ export function Receive({ code }: { code: string }) {
 
         {phase === 'saving' && offer && (
           <div className="actions">
-            <progress className="meter" max={total || 1} value={received} aria-label="Download progress" />
+            <progress className="meter" max={total || 1} value={received} aria-label={t('Download progress')} />
             <p className="notice">
-              {percent}%, {formatBytes(received)} of {formatBytes(total)}
+              {t('{percent}%, {done} of {total}', { percent, done: formatBytes(received), total: formatBytes(total) })}
               {speed > 0 && speedAndRoute(speed, undefined, total - received)}
             </p>
           </div>
@@ -343,7 +345,7 @@ export function Receive({ code }: { code: string }) {
       <footer className="legal">
         {(Object.keys(ABOUT_PAGES) as AboutPage[]).map((p) => (
           <button key={p} className="legal__link" onClick={() => setPage(p)}>
-            {ABOUT_PAGES[p]}
+            {t(ABOUT_PAGES[p])}
           </button>
         ))}
       </footer>
@@ -351,7 +353,11 @@ export function Receive({ code }: { code: string }) {
       <ReceivedSheet
         open={phase === 'done' && result !== null}
         title={
-          result?.saved ? 'Saved.' : result && result.files.length > 1 ? `Your ${result.files.length} files are here.` : 'Your file is here.'
+          result?.saved
+            ? t('Saved.')
+            : result && result.files.length > 1
+              ? t('Your {n} files are here.', { n: result.files.length })
+              : t('Your file is here.')
         }
         result={result}
         onClose={() => {
@@ -364,30 +370,31 @@ export function Receive({ code }: { code: string }) {
 }
 
 const STAGE: Partial<Record<Phase, string>> = {
-  'no-key': 'Locked',
-  'bad-key': 'Locked',
-  full: 'Busy',
-  limited: 'Busy',
-  failed: 'No connection',
+  'no-key': msg('Locked'),
+  'bad-key': msg('Locked'),
+  full: msg('Busy'),
+  limited: msg('Busy'),
+  failed: msg('No connection'),
 }
 
+// The tab's title, after "yourfile.here: ".
 const TITLES: Record<Phase, string> = {
-  connecting: 'yourfile.here: finding your file',
-  'no-key': 'yourfile.here: incomplete link',
-  gone: 'yourfile.here: link gone',
-  full: 'yourfile.here: busy',
-  ready: 'yourfile.here: your file is here',
-  saving: 'yourfile.here: saving',
-  done: 'yourfile.here: arrived',
-  'bad-key': 'yourfile.here: wrong key',
-  interrupted: 'yourfile.here: interrupted',
-  limited: 'yourfile.here: too many tries',
-  failed: 'yourfile.here: could not connect',
+  connecting: msg('finding your file'),
+  'no-key': msg('incomplete link'),
+  gone: msg('link gone'),
+  full: msg('busy'),
+  ready: msg('your file is here'),
+  saving: msg('saving'),
+  done: msg('arrived'),
+  'bad-key': msg('wrong key'),
+  interrupted: msg('interrupted'),
+  limited: msg('too many tries'),
+  failed: msg('could not connect'),
 }
 
 const TEXT_COPY = {
-  title: 'Your text is here.',
-  body: 'Straight from the sender, with no copy kept anywhere else.',
+  title: msg('Your text is here.'),
+  body: msg('Straight from the sender, with no copy kept anywhere else.'),
 }
 
 /** A message that came by link. */
@@ -411,49 +418,49 @@ function CopyText({ text }: { text: string }) {
           setTimeout(() => setCopied(false), 2000)
         }}
       >
-        {copied ? 'Copied' : 'Copy text'}
+        {copied ? t('Copied') : t('Copy text')}
       </button>
     </div>
   )
 }
 
 const COPY: Record<Phase, { title: string; body?: string }> = {
-  connecting: { title: 'Looking for your file…' },
+  connecting: { title: msg('Looking for your file…') },
   'no-key': {
-    title: 'This link is missing its key.',
-    body: 'The part after the # unlocks the file. Ask the sender to copy the whole link again.',
+    title: msg('This link is missing its key.'),
+    body: msg('The part after the # unlocks the file. Ask the sender to copy the whole link again.'),
   },
   gone: {
-    title: 'This link is gone.',
-    body: 'The sender closed their tab, so the file isn’t here anymore. Ask them to share it again.',
+    title: msg('This link is gone.'),
+    body: msg('The sender closed their tab, so the file isn’t here anymore. Ask them to share it again.'),
   },
   full: {
-    title: 'Too many people are downloading this right now.',
-    body: 'Try again in a minute.',
+    title: msg('Too many people are downloading this right now.'),
+    body: msg('Try again in a minute.'),
   },
   ready: {
-    title: 'Yes, your file is here.',
-    body: 'It comes straight from the sender’s browser, encrypted the whole way.',
+    title: msg('Yes, your file is here.'),
+    body: msg('It comes straight from the sender’s browser, encrypted the whole way.'),
   },
-  saving: { title: 'Saving your file…', body: 'Keep this tab open until it’s done.' },
+  saving: { title: msg('Saving your file…'), body: msg('Keep this tab open until it’s done.') },
   done: {
-    title: 'It arrived.',
-    body: 'Straight from the sender, with no copy kept anywhere else.',
+    title: msg('It arrived.'),
+    body: msg('Straight from the sender, with no copy kept anywhere else.'),
   },
   'bad-key': {
-    title: 'This link’s key doesn’t match.',
-    body: 'The part after the # is wrong or cut off. Ask the sender to copy the whole link again.',
+    title: msg('This link’s key doesn’t match.'),
+    body: msg('The part after the # is wrong or cut off. Ask the sender to copy the whole link again.'),
   },
   interrupted: {
-    title: 'The sender closed their tab before the file finished.',
-    body: 'Ask them to open a new link and send it again.',
+    title: msg('The sender closed their tab before the file finished.'),
+    body: msg('Ask them to open a new link and send it again.'),
   },
   limited: {
-    title: 'Too many links that don’t exist were opened from your network.',
-    body: 'Wait a few minutes, then open the link again.',
+    title: msg('Too many links that don’t exist were opened from your network.'),
+    body: msg('Wait a few minutes, then open the link again.'),
   },
   failed: {
-    title: 'Couldn’t connect to the sender.',
-    body: 'One of your networks may block direct connections. Try again, or switch to another network.',
+    title: msg('Couldn’t connect to the sender.'),
+    body: msg('One of your networks may block direct connections. Try again, or switch to another network.'),
   },
 }

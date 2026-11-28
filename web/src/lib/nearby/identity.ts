@@ -1,3 +1,5 @@
+import { t } from '../i18n'
+
 export type DeviceKind = 'desktop' | 'mobile' | 'tablet'
 
 /** What a device runs, shown to others as its type. The server passes on only these. */
@@ -114,17 +116,17 @@ export function deviceType(kind: DeviceKind, platform?: Platform): string {
     case 'ipad':
       return 'iPad'
     case 'android':
-      return kind === 'tablet' ? 'Android tablet' : kind === 'mobile' ? 'Android phone' : 'Android'
+      return kind === 'tablet' ? t('Android tablet') : kind === 'mobile' ? t('Android phone') : 'Android'
     case 'mac':
       return 'Mac'
     case 'windows':
-      return 'Windows PC'
+      return t('Windows PC')
     case 'linux':
-      return 'Linux computer'
+      return t('Linux computer')
     case 'chromeos':
       return 'Chromebook'
   }
-  return kind === 'mobile' ? 'Phone' : kind === 'tablet' ? 'Tablet' : 'Computer'
+  return kind === 'mobile' ? t('Phone') : kind === 'tablet' ? t('Tablet') : t('Computer')
 }
 
 // Storage can be missing or throw (private modes, blocked cookies).

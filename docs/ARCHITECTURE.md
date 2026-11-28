@@ -111,6 +111,14 @@ The web app is a Progressive Web App: a manifest, icons, and a service worker (b
 - **Share target**: on Android and in desktop Chrome and Edge, the installed app appears in the system share menu. The service worker receives the shared files at `POST /share-target`, parks them in Cache Storage and opens `/?shared=1`, where the app picks them up and makes a link. Shared text opens the Nearby tab ready to send as a message. If the service worker isn't running, the server answers `POST /share-target` with a redirect to the app.
 - iOS can add the app to the home screen but doesn't support share targets for web apps.
 
+## Languages
+
+Every text on screen is written in English in the code and passes through `t()` (`web/src/lib/i18n.ts`): `t('Save {n} files', { n })`. `tx()` does the same for a sentence with an element in it (a link, a button), and `msg()` marks a text kept in a list, to be passed through `t()` where it's shown. The other languages are catalogs in `web/src/i18n/<code>.json`: en, fa, ckb (Kurdish Sorani), kmr (Kurdish Kurmanji), ar, tr, fr, es, pt, de, sv. A catalog maps a text's id, a hash of the English text (FNV-1a in base 36), to its translation. A text with a count can have one translation per plural form instead (`{"one": …, "few": …, "other": …}`, as `Intl.PluralRules` names them), which Arabic uses; `n` picks the form. Numbers in a text, sizes, speeds and times are written the language's way (Persian digits in Persian, `Mo` in French), but codes, links and versions stay as they are. A changed English text gets a new id, so its old translations stop applying until they're redone, and the text shows in English meanwhile.
+
+The language is the one the person picked in **This device** (kept in `localStorage` as `yourfile.lang`), or else the first of the browser's languages the app has: `ku` with `-IQ`, `-IR` or `-Arab` is Sorani, any other `ku` Kurmanji. Its catalog is loaded before the first render (each is a chunk of its own, kept by the service worker like the rest of the build), and `<html lang dir>` follows it. The stylesheet uses logical properties where left and right matter, keeps codes, links and digit groups left to right in every language, turns off letter spacing for Arabic script (it breaks the joined letters), and draws Arabic script with Vazirmatn (only its Arabic subset, loaded when such text is on screen). Picking a language re-renders the app without reloading it, so nothing in progress is interrupted. The Privacy and Terms of use pages stay in English, the version that applies, with a line saying so in the page's language.
+
+`npm run i18n` (part of `make test`) finds every `t('…')`, `tx('…')` and `msg('…')` in the code and checks each catalog: a missing or unused translation, or one whose `{placeholders}` don't match the English, fails it. `node scripts/i18n.mjs missing fa` lists what Persian still needs, as JSON to fill in. To add a language, add it to `LANGUAGES` in `i18n.ts` and add its catalog.
+
 ## TURN credentials
 
 The app signs a credential for each visitor with the TURN REST API scheme coturn checks with `use-auth-secret`: the username is an expiry time and a tag naming the visitor's network (an IPv4 address or IPv6 /64, as an HMAC with the secret, so the relay's log doesn't show it), and the password is an HMAC of the username. The expiry is rounded to the credential lifetime (an hour by default), so every credential one network gets within that hour has the same username, and lasts one to two hours. An expired credential can't start a relay session; a session already running keeps going, since coturn checks the credential when the session starts. A page reuses a credential for up to five minutes and then fetches a fresh one, so an app left open for days keeps working. coturn refuses to relay to loopback, private and Docker ranges, so it can't be used to reach the host.
@@ -218,6 +226,8 @@ web/
   src/lib/nearby/    lobby client, sessions with verification codes, names, offline links
   src/pages/         the app (Home, Nearby, This device, About) and the receive screen
   src/lib/update.ts  finds new versions and reloads into them when nothing would be cut off
+  src/lib/i18n.ts    t() and the language: detection, catalogs, numbers and plurals
+  src/i18n/          translations, one catalog per language (checked by scripts/i18n.mjs)
   e2e/               end-to-end tests in real browsers
 deploy/              coturn config and the nginx site template
 docker-compose.yml   app + coturn, hardened and isolated
@@ -233,6 +243,5 @@ The release workflow checks that the tag matches `VERSION`, builds the web app a
 
 ## Roadmap
 
-- QR codes for share links, pairing codes and rooms (Connect offline already has them)
+- QR codes for pairing codes and rooms (share links and Connect offline already have them)
 - Streaming downloads in Firefox and Safari through a service worker
-- Localization, including right-to-left languages

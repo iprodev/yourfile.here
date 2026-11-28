@@ -6,6 +6,7 @@ import { droppedFiles } from '../lib/transfer/paths'
 import { isNear, type OutgoingView } from '../pages/useNearby'
 import { Icon } from './Icon'
 import { Pip } from './Pip'
+import { comma, num, t } from '../lib/i18n'
 
 interface StripProps {
   peers: NearbyPeer[]
@@ -25,7 +26,7 @@ export function NearbyStrip({ peers, outgoing, onFiles, onMessage, onRetry }: St
   return (
     <section className="nearby" aria-labelledby="nearby-title">
       <h2 id="nearby-title" className="visually-hidden">
-        Devices you can send to
+        {t('Devices you can send to')}
       </h2>
       <ul className="devices">
         {peers.map((peer) => (
@@ -76,9 +77,16 @@ export function Detour({
   return (
     <div className="notice detour" role="status">
       <p>
-        <strong>Not going directly.</strong> {isolate(name)} is on your network, but the two browsers only found a way{' '}
-        {route === 'relay' ? 'through the relay' : 'over the internet'}: slower, and on a phone’s hotspot it uses
-        mobile data.
+        <strong>{t('Not going directly.')}</strong>{' '}
+        {route === 'relay'
+          ? t(
+              '{name} is on your network, but the two browsers only found a way through the relay: slower, and on a phone’s hotspot it uses mobile data.',
+              { name: isolate(name) },
+            )
+          : t(
+              '{name} is on your network, but the two browsers only found a way over the internet: slower, and on a phone’s hotspot it uses mobile data.',
+              { name: isolate(name) },
+            )}
       </p>
       {onRetry && (
         <div className="detour__retry">
@@ -90,14 +98,16 @@ export function Detour({
               setRetry((await onRetry()) ? 'trying' : 'refused')
             }}
           >
-            {retry === 'asking' ? 'Asking for the camera…' : retry === 'trying' ? 'Trying…' : 'Try a direct connection'}
+            {retry === 'asking' ? t('Asking for the camera…') : retry === 'trying' ? t('Trying…') : t('Try a direct connection')}
           </button>
           <p className="detour__hint">
             {retry === 'refused'
-              ? 'Without the camera, this device can’t show its address on your network.'
+              ? t('Without the camera, this device can’t show its address on your network.')
               : retry === 'trying'
-                ? 'If they reach each other across your network, this notice goes away.'
-                : 'Your browser shows this device’s address on your network only while the page may use the camera, so it turns on for a moment; nothing is recorded. On a phone’s hotspot, tap it on the device that joined the hotspot.'}
+                ? t('If they reach each other across your network, this notice goes away.')
+                : t(
+                    'Your browser shows this device’s address on your network only while the page may use the camera, so it turns on for a moment; nothing is recorded. On a phone’s hotspot, tap it on the device that joined the hotspot.',
+                  )}
           </p>
         </div>
       )}
@@ -143,7 +153,7 @@ function DeviceTile({ peer, status, onFiles, onMessage }: TileProps) {
           type="file"
           multiple
           disabled={busy}
-          aria-label={`Send files to ${peer.name}`}
+          aria-label={t('Send files to {name}', { name: peer.name })}
           onChange={(e) => {
             const files = Array.from(e.target.files ?? [])
             e.target.value = ''
@@ -167,12 +177,12 @@ function DeviceTile({ peer, status, onFiles, onMessage }: TileProps) {
           )}
         </span>
       </label>
-      <button className="device__message" onClick={onMessage} disabled={busy} aria-label={`Send a message to ${peer.name}`}>
+      <button className="device__message" onClick={onMessage} disabled={busy} aria-label={t('Send a message to {name}', { name: peer.name })}>
         <Icon name="message" />
-        <span>Message</span>
+        <span>{t('Message')}</span>
       </button>
       {status?.phase === 'sending' && (
-        <progress className="meter" max={status.total || 1} value={status.confirmed} aria-label={`Progress to ${peer.name}`} />
+        <progress className="meter" max={status.total || 1} value={status.confirmed} aria-label={t('Progress to {name}', { name: peer.name })} />
       )}
     </li>
   )
@@ -213,11 +223,11 @@ export function Radar({ peers, outgoing, onFiles }: RadarProps) {
       <span className="radar__me">
         <Pip mood={peers.length ? 'happy' : 'look'} size={40} />
       </span>
-      <span className="radar__me-label">You</span>
+      <span className="radar__me-label">{t('You')}</span>
       {shown.map((peer, i) => (
         <RadarPeer key={peer.id} peer={peer} status={outgoing[peer.id]} slot={SLOTS[i]} onFiles={(files) => onFiles(peer.id, files)} />
       ))}
-      {peers.length > shown.length && <span className="radar__more">+{peers.length - shown.length}</span>}
+      {peers.length > shown.length && <span className="radar__more">+{num(peers.length - shown.length)}</span>}
     </div>
   )
 }
@@ -287,39 +297,45 @@ function hue(id: string): number {
 function describe(peer: NearbyPeer, status?: OutgoingView): string {
   if (status) {
     // The connection dropped mid-transfer and is being brought back.
-    if (status.reconnecting && (status.phase === 'offered' || status.phase === 'sending')) return 'Reconnecting…'
+    if (status.reconnecting && (status.phase === 'offered' || status.phase === 'sending')) return t('Reconnecting…')
     switch (status.phase) {
       case 'connecting':
-        return 'Connecting…'
+        return t('Connecting…')
       case 'offered':
-        return status.isText ? 'Sending, code' : 'Waiting for them to accept, code'
+        return status.isText ? t('Sending, code') : t('Waiting for them to accept, code')
       case 'sending': {
         const pct = status.total ? Math.floor((status.confirmed / status.total) * 100) : 100
-        return `Sending ${pct}%, ${formatBytes(status.confirmed)} of ${formatBytes(status.total)}${speedAndRoute(status.rate, status.route, status.total - status.confirmed)}`
+        return (
+          t('Sending {percent}%, {done} of {total}', {
+            percent: pct,
+            done: formatBytes(status.confirmed),
+            total: formatBytes(status.total),
+          }) + speedAndRoute(status.rate, status.route, status.total - status.confirmed)
+        )
       }
       case 'delivered':
-        return status.isText ? 'Message delivered' : 'Sent'
+        return status.isText ? t('Message delivered') : t('Sent')
       case 'declined':
-        return 'They declined'
+        return t('They declined')
       case 'failed':
-        if (status.error === 'too-large') return 'Too many files at once. Zip them first.'
+        if (status.error === 'too-large') return t('Too many files at once. Zip them first.')
         // Connected and verified, then it ended: they cancelled, or the connection broke.
-        return status.code ? 'Stopped before it finished.' : 'Couldn’t connect. Try again.'
+        return status.code ? t('Stopped before it finished.') : t('Couldn’t connect. Try again.')
     }
   }
   const via = peer.via.map((v) =>
     v === 'network'
-      ? 'On this network'
+      ? t('On this network')
       : v === 'paired'
-        ? 'Paired'
+        ? t('Paired')
         : v === 'offline'
           ? // Scanned codes connect two devices any way they can; say so when it isn't the local way.
             peer.route === 'internet'
-            ? 'Connected over the internet'
-            : 'Connected offline'
-          : `Room ${peer.room}`,
+            ? t('Connected over the internet')
+            : t('Connected offline')
+          : t('Room {room}', { room: peer.room ?? '' }),
   )
-  return via.join(', ')
+  return via.join(comma())
 }
 
 export function DeviceGlyph({ kind }: { kind: DeviceKind }) {

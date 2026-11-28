@@ -77,6 +77,49 @@ try {
   await page.waitForFunction(() => document.querySelector('.version .muted')?.textContent.includes('newest version'))
   ok('the About tab shows the version and that it is the newest')
 
+  // The language follows the browser's, and This device can pick another.
+  const speaking = async (languages) => {
+    const p = await newPage(await browser.createBrowserContext())
+    await p.evaluateOnNewDocument((list) => {
+      Object.defineProperty(navigator, 'languages', { get: () => list })
+      Object.defineProperty(navigator, 'language', { get: () => list[0] })
+    }, languages)
+    await p.goto(BASE)
+    await p.waitForSelector('.app-nav__label')
+    return p
+  }
+  const looks = (p) =>
+    p.evaluate(() => ({
+      lang: document.documentElement.lang,
+      dir: document.documentElement.dir,
+      home: document.querySelector('.app-nav__label')?.textContent,
+    }))
+  const persian = await speaking(['fa-IR', 'en-US'])
+  assert.deepEqual(await looks(persian), { lang: 'fa', dir: 'rtl', home: 'خانه' })
+  await persian.close()
+  const sorani = await speaking(['ku-IQ'])
+  assert.deepEqual(await looks(sorani), { lang: 'ckb', dir: 'rtl', home: 'سەرەکی' })
+  await sorani.close()
+  const kurmanji = await speaking(['ku-TR', 'tr'])
+  assert.deepEqual(await looks(kurmanji), { lang: 'kmr', dir: 'ltr', home: 'Mal' })
+  const unknown = await speaking(['ja-JP'])
+  assert.deepEqual(await looks(unknown), { lang: 'en', dir: 'ltr', home: 'Home' })
+  await unknown.close()
+  ok('the language follows the browser’s (Persian and Sorani right to left, Kurmanji for ku-TR), English otherwise')
+
+  await kurmanji.goto(`${BASE}/#device`)
+  await kurmanji.select('#language', 'de')
+  await kurmanji.waitForFunction(() => document.documentElement.lang === 'de')
+  assert.equal(await kurmanji.$eval('.app-nav__label', (el) => el.textContent), 'Start')
+  await kurmanji.reload()
+  await kurmanji.waitForSelector('#language')
+  assert.equal(await kurmanji.$eval('#language', (el) => el.value), 'de')
+  assert.equal(await kurmanji.evaluate(() => document.documentElement.lang), 'de')
+  await kurmanji.select('#language', 'auto')
+  await kurmanji.waitForFunction(() => document.documentElement.lang === 'kmr')
+  await kurmanji.close()
+  ok('This device picks another language at once, keeps it after a reload, and goes back to automatic')
+
   // On an iPhone, Install shows how to add the app to the Home Screen, once at the top.
   const iphone = await newPage(await browser.createBrowserContext())
   await iphone.setUserAgent(

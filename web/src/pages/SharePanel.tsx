@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
 import { QrCode } from '../components/QrCode'
-import { formatBytes, speedAndRoute } from '../lib/bytes'
+import { formatBytes, sizeParts, speedAndRoute } from '../lib/bytes'
+import { msg, t } from '../lib/i18n'
 import type { PeerState } from '../lib/link/sender'
 import { isolate } from '../lib/bytes'
 import { type FileEntry, totalSize } from '../lib/transfer/protocol'
@@ -23,7 +24,7 @@ export function SharePanel({ share, files, text, onStop }: Props) {
   const { url, peers, error, reconnecting } = share
   const [copied, setCopied] = useState(false)
   const [showQr, setShowQr] = useState(false)
-  const [amount, unit] = formatBytes(totalSize(files)).split(' ')
+  const [amount, unit] = sizeParts(totalSize(files))
   const single = files.length === 1
 
   if (error) {
@@ -31,7 +32,7 @@ export function SharePanel({ share, files, text, onStop }: Props) {
       <section className="block">
         <p className="notice notice--alert">{error}</p>
         <button className="button" onClick={onStop}>
-          Choose a file again
+          {t('Choose a file again')}
         </button>
       </section>
     )
@@ -54,9 +55,9 @@ export function SharePanel({ share, files, text, onStop }: Props) {
         <div className="link-card__top">
           <h1 className="link-card__state" id="link-title">
             {url && !reconnecting && <span className="live__dot" aria-hidden="true" />}
-            {reconnecting ? 'Reconnecting…' : url ? 'Your link is live' : 'Creating your link…'}
+            {reconnecting ? t('Reconnecting…') : url ? t('Your link is live') : t('Creating your link…')}
           </h1>
-          <span>{files.length === 0 ? 'Text' : single ? '1 file' : `${files.length} files`}</span>
+          <span>{files.length === 0 ? t('Text') : single ? t('1 file') : t('{n} files', { n: files.length })}</span>
         </div>
         {files.length === 0 ? (
           <p className="link-card__text" dir="auto">
@@ -69,7 +70,7 @@ export function SharePanel({ share, files, text, onStop }: Props) {
               <span> {unit}</span>
             </p>
             <p className="link-card__name" dir="auto">
-              {single ? files[0].name : `${isolate(files[0].name)} and ${files.length - 1} more`}
+              {single ? files[0].name : t('{name} and {n} more', { name: isolate(files[0].name), n: files.length - 1 })}
             </p>
           </>
         )}
@@ -77,8 +78,9 @@ export function SharePanel({ share, files, text, onStop }: Props) {
 
       {reconnecting && (
         <p className="notice notice--alert" role="status">
-          The connection to the server dropped. The link stays the same: anyone who opens it now waits until this
-          device is back online, and transfers already running carry on.
+          {t(
+            'The connection to the server dropped. The link stays the same: anyone who opens it now waits until this device is back online, and transfers already running carry on.',
+          )}
         </p>
       )}
 
@@ -87,7 +89,7 @@ export function SharePanel({ share, files, text, onStop }: Props) {
           className="link-field"
           readOnly
           value={url}
-          aria-label="Share link"
+          aria-label={t('Share link')}
           onFocus={(e) => e.currentTarget.select()}
         />
       )}
@@ -97,46 +99,50 @@ export function SharePanel({ share, files, text, onStop }: Props) {
           <span className="tile__icon">
             <Icon name={copied ? 'check' : 'copy'} />
           </span>
-          <span className="tile__label">{copied ? 'Copied' : 'Copy link'}</span>
+          <span className="tile__label">{copied ? t('Copied') : t('Copy link')}</span>
         </button>
         {typeof navigator.share === 'function' && (
           <button className="tile tile--mint" onClick={() => url && navigator.share({ url }).catch(() => {})} disabled={!url}>
             <span className="tile__icon">
               <Icon name="share" />
             </span>
-            <span className="tile__label">Share</span>
+            <span className="tile__label">{t('Share')}</span>
           </button>
         )}
         <button className="tile tile--lime" onClick={() => setShowQr(true)} disabled={!url}>
           <span className="tile__icon">
             <Icon name="qr" />
           </span>
-          <span className="tile__label">QR code</span>
+          <span className="tile__label">{t('QR code')}</span>
         </button>
         <button className="tile tile--grey" onClick={onStop}>
           <span className="tile__icon">
             <Icon name="stop" />
           </span>
-          <span className="tile__label">Stop sharing</span>
+          <span className="tile__label">{t('Stop sharing')}</span>
         </button>
       </div>
 
       <p className="notice notice--box">
         <Icon name="clock" />
         {files.length === 0
-          ? 'Anyone with this link can read the text while yourfile.here stays open on this device.'
-          : 'Anyone with this link can download the files while yourfile.here stays open on this device.'}
+          ? t('Anyone with this link can read the text while yourfile.here stays open on this device.')
+          : t('Anyone with this link can download the files while yourfile.here stays open on this device.')}
       </p>
 
       <section className="block" aria-labelledby="recipients-title">
         <div className="block__head">
           <h2 className="block__title" id="recipients-title">
-            Recipients
+            {t('Recipients')}
           </h2>
-          {peers.length > 0 && <span className="block__aside">{peers.length === 1 ? '1 opened the link' : `${peers.length} opened the link`}</span>}
+          {peers.length > 0 && (
+            <span className="block__aside">
+              {peers.length === 1 ? t('1 opened the link') : t('{n} opened the link', { n: peers.length })}
+            </span>
+          )}
         </div>
         {peers.length === 0 ? (
-          <p className="muted">No one has opened the link yet.</p>
+          <p className="muted">{t('No one has opened the link yet.')}</p>
         ) : (
           <ul className="rows recipients">
             {peers.map((peer) => (
@@ -149,7 +155,7 @@ export function SharePanel({ share, files, text, onStop }: Props) {
       {files.length > 1 && (
         <section className="block" aria-labelledby="files-title">
           <h2 className="block__title" id="files-title">
-            Files
+            {t('Files')}
           </h2>
           <ul className="rows">
             {files.slice(0, LISTED).map((f, i) => (
@@ -165,21 +171,25 @@ export function SharePanel({ share, files, text, onStop }: Props) {
                 <span className="row__value">{formatBytes(f.size)}</span>
               </li>
             ))}
-            {files.length > LISTED && <li className="muted">and {files.length - LISTED} more</li>}
+            {files.length > LISTED && <li className="muted">{t('and {n} more', { n: files.length - LISTED })}</li>}
           </ul>
         </section>
       )}
 
-      <Modal open={showQr && url !== null} title={files.length === 0 ? 'Scan to get the text' : 'Scan to get the files'} onClose={() => setShowQr(false)} className="link-qr">
-        {url && <QrCode text={url} label="QR code of the link" />}
+      <Modal open={showQr && url !== null} title={files.length === 0 ? t('Scan to get the text') : t('Scan to get the files')} onClose={() => setShowQr(false)} className="link-qr">
+        {url && <QrCode text={url} label={t('QR code of the link')} />}
         <p className="muted offline__center">
           {files.length === 0
-            ? 'Point the other phone’s camera at this code. It opens the link, key included, so show it only to people who should read the text.'
-            : 'Point the other phone’s camera at this code. It opens the link, key included, so show it only to people who should get the files.'}
+            ? t(
+                'Point the other phone’s camera at this code. It opens the link, key included, so show it only to people who should read the text.',
+              )
+            : t(
+                'Point the other phone’s camera at this code. It opens the link, key included, so show it only to people who should get the files.',
+              )}
         </p>
         <div className="modal__actions">
           <button className="button" onClick={() => setShowQr(false)}>
-            Done
+            {t('Done')}
           </button>
         </div>
       </Modal>
@@ -188,12 +198,12 @@ export function SharePanel({ share, files, text, onStop }: Props) {
 }
 
 const LABELS: Record<PeerState['phase'], string> = {
-  connecting: 'Connecting…',
-  waiting: 'Connected, waiting for them to save',
-  sending: 'Sending',
-  delivered: 'Delivered',
-  failed: 'Connection failed',
-  left: 'Left before it finished',
+  connecting: msg('Connecting…'),
+  waiting: msg('Connected, waiting for them to save'),
+  sending: msg('Sending'),
+  delivered: msg('Delivered'),
+  failed: msg('Connection failed'),
+  left: msg('Left before it finished'),
 }
 
 function Recipient({ peer }: { peer: SendingTo }) {
@@ -206,17 +216,17 @@ function Recipient({ peer }: { peer: SendingTo }) {
         <Icon name={icon} />
       </span>
       <span className="row__text">
-        <span className="row__title recipient__name">Recipient {number}</span>
+        <span className="row__title recipient__name">{t('Recipient {number}', { number: Number(number) })}</span>
         <span className="row__sub recipient__status">
           {peer.reconnecting && (peer.phase === 'sending' || peer.phase === 'waiting')
-            ? 'Reconnecting…'
-            : LABELS[peer.phase]}
+            ? t('Reconnecting…')
+            : t(LABELS[peer.phase])}
           {peer.phase === 'sending' &&
             !peer.reconnecting &&
-            ` ${percent}%, ${formatBytes(peer.confirmed)} of ${formatBytes(peer.total)}${speedAndRoute(peer.rate, undefined, peer.total - peer.confirmed)}`}
+            ` ${t('{percent}%, {done} of {total}', { percent, done: formatBytes(peer.confirmed), total: formatBytes(peer.total) })}${speedAndRoute(peer.rate, undefined, peer.total - peer.confirmed)}`}
         </span>
         {peer.phase === 'sending' && (
-          <progress className="meter" max={peer.total || 1} value={peer.confirmed} aria-label={`Recipient ${number} progress`} />
+          <progress className="meter" max={peer.total || 1} value={peer.confirmed} aria-label={t('Recipient {number} progress', { number: Number(number) })} />
         )}
       </span>
     </li>

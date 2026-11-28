@@ -1,28 +1,36 @@
+import { comma, num, t } from './i18n'
+
 export type Bytes = Uint8Array<ArrayBuffer>
 
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  const units = ['KB', 'MB', 'GB', 'TB']
+/** A size as its number and its unit, written the language's way: ["2.4", "MB"]. */
+export function sizeParts(n: number): [string, string] {
+  if (n < 1024) return [num(n), t('B')]
   let value = n / 1024
   let i = 0
-  while (value >= 1024 && i < units.length - 1) {
+  while (value >= 1024 && i < 3) {
     value /= 1024
     i++
   }
-  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[i]}`
+  const units = [t('KB'), t('MB'), t('GB'), t('TB')]
+  return [value < 10 ? num(value, true) : num(Math.round(value)), units[i]]
+}
+
+/** "2.4 MB". */
+export function formatBytes(n: number): string {
+  const [amount, unit] = sizeParts(n)
+  return t('{n} {unit}', { n: amount, unit })
 }
 
 /** "2.1 MB/s", for a transfer's speed. */
 export function formatRate(bytesPerSecond: number): string {
-  return `${formatBytes(Math.max(0, Math.round(bytesPerSecond)))}/s`
+  return t('{size}/s', { size: formatBytes(Math.max(0, Math.round(bytesPerSecond))) })
 }
 
 /** How a transfer's data travels, in words. */
 export function describeRoute(route: 'local' | 'internet' | 'relay'): string {
-  return route === 'local' ? 'on your network' : route === 'internet' ? 'over the internet' : 'through the relay'
+  return route === 'local' ? t('on your network') : route === 'internet' ? t('over the internet') : t('through the relay')
 }
 
-/** ", 2.1 MB/s, on your network", or less when either isn't known yet. */
 /**
  * Bytes per second over the last few seconds, from a transfer's running
  * total; undefined until there is half a second to go on.
@@ -30,11 +38,11 @@ export function describeRoute(route: 'local' | 'internet' | 'relay'): string {
 export function speedometer(): (bytes: number) => number | undefined {
   const samples: { t: number; bytes: number }[] = []
   return (bytes) => {
-    const t = performance.now()
-    samples.push({ t, bytes })
-    while (samples.length > 2 && t - samples[0].t > 3000) samples.shift()
+    const now = performance.now()
+    samples.push({ t: now, bytes })
+    while (samples.length > 2 && now - samples[0].t > 3000) samples.shift()
     const first = samples[0]
-    return t - first.t > 500 ? ((bytes - first.bytes) * 1000) / (t - first.t) : undefined
+    return now - first.t > 500 ? ((bytes - first.bytes) * 1000) / (now - first.t) : undefined
   }
 }
 
@@ -42,18 +50,22 @@ export function speedometer(): (bytes: number) => number | undefined {
 export function timeLeft(bytesLeft: number, rate?: number): string | null {
   if (!rate || rate <= 0 || bytesLeft <= 0) return null
   const seconds = Math.ceil(bytesLeft / rate)
-  if (seconds < 60) return `${seconds} s left`
+  if (seconds < 60) return t('{n} s left', { n: seconds })
   const minutes = Math.ceil(seconds / 60)
-  if (minutes < 60) return `${minutes} min left`
+  if (minutes < 60) return t('{n} min left', { n: minutes })
   const hours = Math.floor(minutes / 60)
   if (hours >= 100) return null
-  return minutes % 60 ? `${hours} h ${minutes % 60} min left` : `${hours} h left`
+  return minutes % 60 ? t('{h} h {m} min left', { h: hours, m: minutes % 60 }) : t('{h} h left', { h: hours })
 }
 
 /** ", 2.1 MB/s, 3 min left, over your network": whichever of them is known. */
 export function speedAndRoute(rate?: number, route?: 'local' | 'internet' | 'relay', bytesLeft?: number): string {
   const left = bytesLeft !== undefined ? timeLeft(bytesLeft, rate) : null
-  return `${rate !== undefined ? `, ${formatRate(rate)}` : ''}${left ? `, ${left}` : ''}${route ? `, ${describeRoute(route)}` : ''}`
+  const parts = [rate !== undefined ? formatRate(rate) : null, left, route ? describeRoute(route) : null]
+  return parts
+    .filter(Boolean)
+    .map((p) => comma() + p)
+    .join('')
 }
 
 export function toBase64Url(bytes: Uint8Array): string {

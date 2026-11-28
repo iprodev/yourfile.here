@@ -11,6 +11,7 @@ import { IncomingDialog, MessageComposer } from '../components/NearbyDialogs'
 import { OfflineConnect } from '../components/OfflineConnect'
 import { Pip } from '../components/Pip'
 import { ScanLink } from '../components/ScanLink'
+import { msg, t, tx } from '../lib/i18n'
 import type { NearbyPeer } from '../lib/nearby/lobby'
 import { takeShared, useInstall } from '../lib/pwa'
 import { canPickFolders, droppedFiles } from '../lib/transfer/paths'
@@ -114,10 +115,10 @@ export function Home() {
     <>
       {offerInstall && (
         <button className="chip chip--action" onClick={() => void install()}>
-          Install
+          {t('Install')}
         </button>
       )}
-      <button className="chip" onClick={() => go('device')} aria-label={`This device: ${nearby.myName}`}>
+      <button className="chip" onClick={() => go('device')} aria-label={t('This device: {name}', { name: nearby.myName })}>
         <span className={`chip__dot chip__dot--${nearby.status}`} aria-hidden="true" />
         <span className="chip__label">{nearby.myName}</span>
       </button>
@@ -160,16 +161,16 @@ export function Home() {
 }
 
 const SHORTCUTS: { label: string; icon: IconName; tone: string; to: Tab | 'scan' }[] = [
-  { label: 'Nearby', icon: 'nearby', tone: 'mint', to: 'nearby' },
-  { label: 'Pair', icon: 'pair', tone: 'lime', to: 'device' },
-  { label: 'Room', icon: 'room', tone: 'peach', to: 'device' },
-  { label: 'Scan QR', icon: 'scan', tone: 'grey', to: 'scan' },
+  { label: msg('Nearby'), icon: 'nearby', tone: 'mint', to: 'nearby' },
+  { label: msg('Pair'), icon: 'pair', tone: 'lime', to: 'device' },
+  { label: msg('Room'), icon: 'room', tone: 'peach', to: 'device' },
+  { label: msg('Scan QR'), icon: 'scan', tone: 'grey', to: 'scan' },
 ]
 
 const PROMISES: { title: string; text: string; icon: IconName }[] = [
-  { title: 'Straight to their device', text: 'Encrypted on the way, and never stored on a server.', icon: 'lock' },
-  { title: 'Any file, any size', text: 'Files stream in pieces, so a bigger one only takes longer.', icon: 'stack' },
-  { title: 'Gone when you go', text: 'The link stops working for good when you close the app.', icon: 'clock' },
+  { title: msg('Straight to their device'), text: msg('Encrypted on the way, and never stored on a server.'), icon: 'lock' },
+  { title: msg('Any file, any size'), text: msg('Files stream in pieces, so a bigger one only takes longer.'), icon: 'stack' },
+  { title: msg('Gone when you go'), text: msg('The link stops working for good when you close the app.'), icon: 'clock' },
 ]
 
 function HomeTab({
@@ -222,17 +223,17 @@ function HomeTab({
           className="visually-hidden"
           type="file"
           multiple
-          aria-label="Choose files to share with a link"
+          aria-label={t('Choose files to share with a link')}
           onChange={(e) => onFiles(Array.from(e.target.files ?? []))}
         />
         <span className="hero__top">
-          <span>Send by link</span>
-          <span>Any file, any size</span>
+          <span>{t('Send by link')}</span>
+          <span>{t('Any file, any size')}</span>
         </span>
         <span className="hero__body">
           <span className="hero__title">
-            <span className="hero__thin">Your file.</span>
-            <span className="hero__bold">Here.</span>
+            <span className="hero__thin">{t('Your file.')}</span>
+            <span className="hero__bold">{t('Here.')}</span>
           </span>
           <span className="pip-float hero__pip">
             <Pip mood="wave" size={92} />
@@ -240,7 +241,7 @@ function HomeTab({
         </span>
         <span className="hero__bottom">
           <span className="hero__actions">
-            <span className="hero__pill">{dragging ? 'Let go to make a link' : 'Choose files'}</span>
+            <span className="hero__pill">{dragging ? t('Let go to make a link') : t('Choose files')}</span>
             {folders && (
               <button
                 type="button"
@@ -250,7 +251,7 @@ function HomeTab({
                   folderInput.current?.click()
                 }}
               >
-                Folder
+                {t('Folder')}
               </button>
             )}
             <button
@@ -261,10 +262,10 @@ function HomeTab({
                 setWriting(true)
               }}
             >
-              Text
+              {t('Text')}
             </button>
           </span>
-          <span className="hero__hint">or drop them anywhere</span>
+          <span className="hero__hint">{t('or drop them anywhere')}</span>
         </span>
       </label>
       {folders && (
@@ -274,7 +275,7 @@ function HomeTab({
           type="file"
           multiple
           tabIndex={-1}
-          aria-label="Choose a folder to share with a link"
+          aria-label={t('Choose a folder to share with a link')}
           {...{ webkitdirectory: '' }}
           onChange={(e) => onFiles(Array.from(e.target.files ?? []))}
         />
@@ -289,7 +290,7 @@ function HomeTab({
       />
 
       <div className="send__side">
-        <nav className="tiles" aria-label="Other ways to send">
+        <nav className="tiles" aria-label={t('Other ways to send')}>
           {SHORTCUTS.map((s) => (
             <button
               key={s.label}
@@ -299,14 +300,14 @@ function HomeTab({
               <span className="tile__icon">
                 <Icon name={s.icon} />
               </span>
-              <span className="tile__label">{s.label}</span>
+              <span className="tile__label">{t(s.label)}</span>
             </button>
           ))}
         </nav>
 
         <section className="block" aria-labelledby="promises-title">
           <h2 className="block__title" id="promises-title">
-            How it works
+            {t('How it works')}
           </h2>
           <ul className="rows">
             {PROMISES.map((p) => (
@@ -315,8 +316,8 @@ function HomeTab({
                   <Icon name={p.icon} />
                 </span>
                 <span className="row__text">
-                  <span className="row__title">{p.title}</span>
-                  <span className="row__sub">{p.text}</span>
+                  <span className="row__title">{t(p.title)}</span>
+                  <span className="row__sub">{t(p.text)}</span>
                 </span>
               </li>
             ))}
@@ -336,7 +337,7 @@ function TextLink({ open, onClose, onShare }: { open: boolean; onClose(): void; 
     if (open) setText('')
   }, [open])
   return (
-    <Modal open={open} title="Send text by link" onClose={onClose}>
+    <Modal open={open} title={t('Send text by link')} onClose={onClose}>
       <form
         className="stack"
         onSubmit={(e) => {
@@ -351,17 +352,17 @@ function TextLink({ open, onClose, onShare }: { open: boolean; onClose(): void; 
           maxLength={MAX_TEXT_CHARS}
           rows={6}
           autoFocus
-          aria-label="Text"
-          placeholder="Type or paste text, a link, a code…"
+          aria-label={t('Text')}
+          placeholder={t('Type or paste text, a link, a code…')}
           onChange={(e) => setText(e.target.value)}
         />
-        <p className="muted">Whoever opens the link sees it, while yourfile.here stays open on this device.</p>
+        <p className="muted">{t('Whoever opens the link sees it, while yourfile.here stays open on this device.')}</p>
         <div className="modal__actions">
           <button type="button" className="button button--quiet" onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button type="submit" className="button" disabled={!text.trim()}>
-            Make a link
+            {t('Make a link')}
           </button>
         </div>
       </form>
@@ -385,12 +386,12 @@ function NearbyTab({
   const offline = nearby.status === 'offline'
   return (
     <div className="tab">
-      {draft && <p className="banner">Your shared text is ready. Choose a device and tap Message.</p>}
+      {draft && <p className="banner">{t('Your shared text is ready. Choose a device and tap Message.')}</p>}
       <header className="tab__head tab__head--row">
-        <h1 className="tab__title">Around you</h1>
+        <h1 className="tab__title">{t('Around you')}</h1>
         <p className="count-pill">
           <span className={`chip__dot chip__dot--${nearby.status}`} aria-hidden="true" />
-          {count > 0 || nearby.status === 'online' ? `${count} nearby` : offline ? 'Offline' : 'Connecting…'}
+          {count > 0 || nearby.status === 'online' ? t('{n} nearby', { n: count }) : offline ? t('Offline') : t('Connecting…')}
         </p>
       </header>
       <div className="nearby-layout">
@@ -399,36 +400,39 @@ function NearbyTab({
           {count === 0 && offline ? (
             <>
               <h2 className="sheet-card__title" id="devices-title">
-                You’re offline
+                {t('You’re offline')}
               </h2>
               <p className="sheet-card__text">
-                Without the internet, devices can’t find each other by themselves. Two devices on the same Wi-Fi or
-                hotspot can still connect by scanning each other’s code.
+                {t(
+                  'Without the internet, devices can’t find each other by themselves. Two devices on the same Wi-Fi or hotspot can still connect by scanning each other’s code.',
+                )}
               </p>
             </>
           ) : count === 0 ? (
             <>
               <h2 className="sheet-card__title" id="devices-title">
-                Nobody here yet
+                {t('Nobody here yet')}
               </h2>
               <p className="sheet-card__text">
                 {nearby.status === 'online'
-                  ? `Open yourfile.here on another device on this network and it shows up here. This one appears as ${nearby.myName}.`
-                  : 'Connecting…'}
+                  ? t('Open yourfile.here on another device on this network and it shows up here. This one appears as {name}.', {
+                      name: nearby.myName,
+                    })
+                  : t('Connecting…')}
               </p>
               <div className="sheet-card__actions">
                 <button className="button button--quiet" onClick={onOpenDevice}>
-                  Pair a device
+                  {t('Pair a device')}
                 </button>
                 <button className="button button--quiet" onClick={onOpenDevice}>
-                  Join a room
+                  {t('Join a room')}
                 </button>
               </div>
             </>
           ) : (
             <>
               <h2 className="sheet-card__title" id="devices-title">
-                Send to
+                {t('Send to')}
               </h2>
               <NearbyStrip
                 peers={nearby.peers}
@@ -438,12 +442,16 @@ function NearbyTab({
                 onRetry={nearby.retryDirect}
               />
               <p className="sheet-card__text">
-                Tap a device to send it files, or drop files on it. They’re asked before anything arrives, and both
-                screens show the same code. Devices elsewhere can join you by{' '}
-                <button className="link-button" onClick={onOpenDevice}>
-                  pairing or a room
-                </button>
-                .
+                {tx(
+                  'Tap a device to send it files, or drop files on it. They’re asked before anything arrives, and both screens show the same code. Devices elsewhere can join you by {link}.',
+                  {
+                    link: (
+                      <button className="link-button" onClick={onOpenDevice}>
+                        {t('pairing or a room')}
+                      </button>
+                    ),
+                  },
+                )}
               </p>
             </>
           )}
@@ -452,8 +460,8 @@ function NearbyTab({
               <Icon name="qr" />
             </span>
             <span className="row__text">
-              <span className="row__title">Connect offline</span>
-              <span className="row__sub">Same Wi-Fi or hotspot, no internet needed</span>
+              <span className="row__title">{t('Connect offline')}</span>
+              <span className="row__sub">{t('Same Wi-Fi or hotspot, no internet needed')}</span>
             </span>
           </button>
         </section>

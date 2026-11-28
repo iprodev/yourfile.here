@@ -8,6 +8,7 @@ import { Modal } from './Modal'
 import { Detour } from './Nearby'
 import { Pip } from './Pip'
 import { ReceivedSheet } from './Received'
+import { t } from '../lib/i18n'
 
 const LISTED = 5
 const MEMORY_WARNING_BYTES = 2 * 1024 ** 3
@@ -15,11 +16,11 @@ const MEMORY_WARNING_BYTES = 2 * 1024 ** 3
 function CodeLine({ code, other }: { code: string; other: string }) {
   return (
     <div className="code-line">
-      <p className="code-line__label">Does {other}’s screen show the same code?</p>
-      <p className="code" aria-label={`Code ${code}`}>
+      <p className="code-line__label">{t('Does {name}’s screen show the same code?', { name: isolate(other) })}</p>
+      <p className="code" aria-label={t('Code {code}', { code })}>
         {code}
       </p>
-      <p className="code-line__label">If the codes differ, decline.</p>
+      <p className="code-line__label">{t('If the codes differ, decline.')}</p>
     </div>
   )
 }
@@ -37,7 +38,7 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
     return (
       <Modal
         open
-        title={`Message from ${isolate(from)}`}
+        title={t('Message from {name}', { name: isolate(from) })}
         onClose={nearby.dismiss}
         className="incoming"
         icon={<Pip mood="happy" size={58} />}
@@ -48,7 +49,7 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
         <CodeLine code={request.code} other={from} />
         <div className="modal__actions">
           <button className="button button--quiet" onClick={nearby.dismiss}>
-            Close
+            {t('Close')}
           </button>
           <button
             className="button"
@@ -57,7 +58,7 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
               setCopied(true)
             }}
           >
-            {copied ? 'Copied' : 'Copy text'}
+            {copied ? t('Copied') : t('Copy text')}
           </button>
         </div>
       </Modal>
@@ -70,7 +71,7 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
     return (
       <ReceivedSheet
         open
-        title={request.result.saved ? 'Saved.' : count === 1 ? 'Your file is here.' : `Your ${count} files are here.`}
+        title={request.result.saved ? t('Saved.') : count === 1 ? t('Your file is here.') : t('Your {n} files are here.', { n: count })}
         from={from}
         result={request.result}
         onClose={nearby.dismiss}
@@ -80,10 +81,12 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
 
   const title =
     phase === 'done'
-      ? 'Saved.'
+      ? t('Saved.')
       : phase === 'failed'
-        ? 'The transfer stopped.'
-        : `${isolate(from)} wants to send you ${files.length === 1 ? 'a file' : `${files.length} files`}`
+        ? t('The transfer stopped.')
+        : files.length === 1
+          ? t('{name} wants to send you a file', { name: isolate(from) })
+          : t('{name} wants to send you {n} files', { name: isolate(from), n: files.length })
 
   return (
     <Modal
@@ -103,25 +106,30 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
             <span className="file-list__size">{formatBytes(f.size)}</span>
           </li>
         ))}
-        {files.length > LISTED && <li className="muted">and {files.length - LISTED} more</li>}
+        {files.length > LISTED && <li className="muted">{t('and {n} more', { n: files.length - LISTED })}</li>}
       </ul>
-      {files.length > 1 && <p className="muted">{formatBytes(total)} in total</p>}
+      {files.length > 1 && <p className="muted">{t('{size} in total', { size: formatBytes(total) })}</p>}
 
       {phase === 'asking' && (
         <>
           <CodeLine code={request.code} other={from} />
           {!canStreamToDisk(files) && total > MEMORY_WARNING_BYTES && (
             <p className="notice">
-              This browser keeps everything in memory until it’s saved. For this much data, Chrome or Edge save
-              straight to disk.
+              {t(
+                'This browser keeps everything in memory until it’s saved. For this much data, Chrome or Edge save straight to disk.',
+              )}
             </p>
           )}
           <div className="modal__actions">
             <button className="button button--quiet" onClick={nearby.decline}>
-              Decline
+              {t('Decline')}
             </button>
             <button className="button" onClick={() => void nearby.accept()}>
-              {!canStreamToDisk(files) ? 'Accept' : files.length === 1 ? 'Save file' : `Save ${files.length} files`}
+              {!canStreamToDisk(files)
+                ? t('Accept')
+                : files.length === 1
+                  ? t('Save file')
+                  : t('Save {n} files', { n: files.length })}
             </button>
           </div>
         </>
@@ -129,15 +137,18 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
 
       {phase === 'saving' && (
         <>
-          <progress className="meter" max={total || 1} value={request.received} aria-label="Download progress" />
+          <progress className="meter" max={total || 1} value={request.received} aria-label={t('Download progress')} />
           <p className="notice">
-            {total ? Math.floor((request.received / total) * 100) : 100}%, {formatBytes(request.received)} of{' '}
-            {formatBytes(total)}
+            {t('{percent}%, {done} of {total}', {
+              percent: total ? Math.floor((request.received / total) * 100) : 100,
+              done: formatBytes(request.received),
+              total: formatBytes(total),
+            })}
             {speedAndRoute(request.rate, request.route, total - request.received)}
           </p>
           {request.reconnecting && (
             <p className="notice" role="status">
-              The connection dropped. Reconnecting… It carries on where it stopped.
+              {t('The connection dropped. Reconnecting… It carries on where it stopped.')}
             </p>
           )}
           {request.near && request.route && request.route !== 'local' && (
@@ -149,7 +160,7 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
           )}
           <div className="modal__actions">
             <button className="button button--quiet" onClick={nearby.dismiss}>
-              Cancel
+              {t('Cancel')}
             </button>
           </div>
         </>
@@ -159,12 +170,12 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
         <>
           <p className="notice">
             {request.mode === 'memory' && files.length > 1
-              ? 'Your browser saved them as one ZIP file.'
-              : 'Straight from their device to yours, nothing kept anywhere else.'}
+              ? t('Your browser saved them as one ZIP file.')
+              : t('Straight from their device to yours, nothing kept anywhere else.')}
           </p>
           <div className="modal__actions">
             <button className="button" onClick={nearby.dismiss}>
-              Close
+              {t('Close')}
             </button>
           </div>
         </>
@@ -174,12 +185,12 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
         <>
           <p className="notice notice--alert">
             {request.error === 'tampered'
-              ? 'The connection didn’t verify, so nothing was saved.'
-              : `The connection to ${isolate(from)} dropped before the files finished.`}
+              ? t('The connection didn’t verify, so nothing was saved.')
+              : t('The connection to {name} dropped before the files finished.', { name: isolate(from) })}
           </p>
           <div className="modal__actions">
             <button className="button" onClick={nearby.dismiss}>
-              Close
+              {t('Close')}
             </button>
           </div>
         </>
@@ -203,7 +214,7 @@ export function MessageComposer({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => setText(initialText), [peer?.id])
   return (
-    <Modal open={peer !== null} title={`Message to ${isolate(peer?.name ?? '')}`} onClose={onClose}>
+    <Modal open={peer !== null} title={t('Message to {name}', { name: isolate(peer?.name ?? '') })} onClose={onClose}>
       <form
         className="stack"
         onSubmit={(e) => {
@@ -218,16 +229,16 @@ export function MessageComposer({
           maxLength={MAX_TEXT_CHARS}
           rows={6}
           autoFocus
-          aria-label="Message"
-          placeholder="Type or paste text, a link, a code…"
+          aria-label={t('Message')}
+          placeholder={t('Type or paste text, a link, a code…')}
           onChange={(e) => setText(e.target.value)}
         />
         <div className="modal__actions">
           <button type="button" className="button button--quiet" onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button type="submit" className="button" disabled={!text.trim()}>
-            Send
+            {t('Send')}
           </button>
         </div>
       </form>

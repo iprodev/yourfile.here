@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from './Icon'
+import { t } from '../lib/i18n'
 
 // Reading QR codes, with the camera or from a photo: for Connect offline and
 // for the Scan QR button.
@@ -50,7 +51,7 @@ export function PhotoCode({
         }}
       />
       <Icon name="image" />
-      <span>{reading ? 'Reading the photo…' : 'Choose a photo'}</span>
+      <span>{reading ? t('Reading the photo…') : t('Choose a photo')}</span>
     </label>
   )
 }
@@ -131,17 +132,17 @@ export function Scanner({ onCode, paused }: { onCode(text: string): Promise<bool
         <Icon name="scan" />
         <p>
           {problem === 'blocked'
-            ? 'The camera is blocked for this site. Allow it in your browser’s settings, or use a photo of the code instead.'
+            ? t('The camera is blocked for this site. Allow it in your browser’s settings, or use a photo of the code instead.')
             : problem === 'missing'
-              ? 'No camera is available here. Use a photo of the code instead.'
-              : 'This browser can’t use the camera here. Use a photo of the code instead.'}
+              ? t('No camera is available here. Use a photo of the code instead.')
+              : t('This browser can’t use the camera here. Use a photo of the code instead.')}
         </p>
       </div>
     )
   }
   return (
     <div className={`scanner${live ? ' scanner--live' : ''}`}>
-      <video ref={video} muted playsInline aria-label="Camera" />
+      <video ref={video} muted playsInline aria-label={t('Camera')} />
       <span className="scanner__frame" aria-hidden="true" />
     </div>
   )

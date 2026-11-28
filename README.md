@@ -27,7 +27,7 @@ yourfile.here is an app that opens in any modern browser and can be installed li
 
 - **Home**: pick files and get a link, or scan a link's QR code. Whoever opens the link gets the files straight from your device. The link stops working when you close the app.
 - **Nearby**: every device with the app open on the same Wi-Fi shows up on its own. Tap one to send files or a text message. Devices elsewhere can join with a six-digit pairing code or a temporary room. With no internet, two devices on the same Wi-Fi or hotspot can still connect by scanning each other's QR code.
-- **This device**: your device's name, light or dark look, pairing, rooms, and the button to install the app.
+- **This device**: your device's name, light or dark look, language, pairing, rooms, and the button to install the app.
 - **About**: what yourfile.here is, Privacy and Terms of use (each opens as a sheet), and the version.
 
 Files never touch the server. The server only introduces the two devices to each other; the files travel directly between them, encrypted. When a direct connection is impossible, they travel encrypted through a relay (the "TURN server") that can't read them.
@@ -277,6 +277,10 @@ The app updates itself. After `sudo ./yourfile update`, every open or installed 
 ### Light and dark
 
 The app follows your device: light when your device is light, dark when it's dark. To choose one yourself, open **This device → Appearance** and pick **Light** or **Dark**; **Automatic** goes back to following the device. The choice is kept on that device only.
+
+### Languages
+
+The app speaks English, Persian (فارسی), Kurdish in both Sorani (کوردیی ناوەندی) and Kurmanji (Kurmancî), Arabic (العربية), Turkish, French, Spanish, Portuguese, German and Swedish, and picks the one your device uses; Persian, Sorani and Arabic read right to left. When your device's language isn't one of them, it's English. To choose one yourself, open **This device → Language**; **Automatic** goes back to following the device. The Privacy and Terms of use pages are in English only, and say so in your language.
 
 ## Privacy
 

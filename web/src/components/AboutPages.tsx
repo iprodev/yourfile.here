@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
+import { currentLang, msg, t, tx } from '../lib/i18n'
 import { Modal } from './Modal'
 
 export type AboutPage = 'what' | 'privacy' | 'terms'
 
 export const ABOUT_PAGES: Record<AboutPage, string> = {
-  what: 'What’s yourfile.here',
-  privacy: 'Privacy',
-  terms: 'Terms of use',
+  what: msg('What’s yourfile.here'),
+  privacy: msg('Privacy'),
+  terms: msg('Terms of use'),
 }
 
 export function isAboutPage(value: string | undefined): value is AboutPage {
@@ -15,7 +16,7 @@ export function isAboutPage(value: string | undefined): value is AboutPage {
 
 /** The email address for questions, data requests and notices (also the EU DSA point of contact). */
 export const CONTACT = 'info@yourfile.here'
-const UPDATED = '28 November 2026'
+const UPDATED = '29 November 2026'
 
 interface SheetProps {
   page: AboutPage | null
@@ -27,7 +28,7 @@ interface SheetProps {
 /** The About pages, each in a sheet that rises over the app. */
 export function AboutSheet({ page, onClose, onOpen }: SheetProps) {
   return (
-    <Modal open={page !== null} variant="page" title={page ? ABOUT_PAGES[page] : ''} onClose={onClose}>
+    <Modal open={page !== null} variant="page" title={page ? t(ABOUT_PAGES[page]) : ''} onClose={onClose}>
       {page === 'what' && <WhatPage onOpen={onOpen} />}
       {page === 'privacy' && <PrivacyPage onOpen={onOpen} />}
       {page === 'terms' && <TermsPage onOpen={onOpen} />}
@@ -59,74 +60,98 @@ function WhatPage({ onOpen }: PageProps) {
   return (
     <article className="prose">
       <p className="statement statement--small">
-        <span>Your file.</span> <span>Here.</span> <span>Then nowhere.</span>
+        <span>{t('Your file.')}</span> <span>{t('Here.')}</span> <span>{t('Then nowhere.')}</span>
       </p>
       <p className="prose__lede">
-        yourfile.here sends files straight from one device to another. They’re encrypted on the way and never sit on a
-        server.
+        {t('yourfile.here sends files straight from one device to another. They’re encrypted on the way and never sit on a server.')}
       </p>
 
-      <h3>Send by link</h3>
+      <h3>{t('Send by link')}</h3>
       <p>
-        Choose files and you get a link. Whoever opens it gets the files from your device while you keep the app open.
-        Close the app and the link stops working for good.
+        {t(
+          'Choose files and you get a link. Whoever opens it gets the files from your device while you keep the app open. Close the app and the link stops working for good.',
+        )}
       </p>
 
-      <h3>Send to devices nearby</h3>
+      <h3>{t('Send to devices nearby')}</h3>
       <p>
-        Devices with the app open on the same Wi-Fi find each other. Tap one to send files or a message. The other device
-        is asked first, and both screens show the same code, so you know nobody is in between. Devices elsewhere can pair
-        once with a six-digit code, or meet in a temporary room.
+        {t(
+          'Devices with the app open on the same Wi-Fi find each other. Tap one to send files or a message. The other device is asked first, and both screens show the same code, so you know nobody is in between. Devices elsewhere can pair once with a six-digit code, or meet in a temporary room.',
+        )}
       </p>
 
-      <h3>No internet? Connect offline</h3>
+      <h3>{t('No internet? Connect offline')}</h3>
       <p>
-        Two devices on the same Wi-Fi or a phone’s hotspot can connect without the internet: one shows a QR code, the
-        other scans it, then the other way round. Files then go straight across your network, and our server isn’t
-        involved at all.
+        {t(
+          'Two devices on the same Wi-Fi or a phone’s hotspot can connect without the internet: one shows a QR code, the other scans it, then the other way round. Files then go straight across your network, and our server isn’t involved at all.',
+        )}
       </p>
 
-      <h3>What the server does</h3>
+      <h3>{t('What the server does')}</h3>
       <p>
-        It only introduces the two devices, so they can connect directly. When a direct connection isn’t possible, the
-        encrypted data passes through a relay that can’t read it. Nothing is stored.
+        {t(
+          'It only introduces the two devices, so they can connect directly. When a direct connection isn’t possible, the encrypted data passes through a relay that can’t read it. Nothing is stored.',
+        )}
       </p>
 
-      <h3>No size limit</h3>
+      <h3>{t('No size limit')}</h3>
       <p>
-        Files stream in pieces, so a bigger file only takes longer. Chrome and Edge save straight to disk; other browsers
-        keep a download in memory until it’s saved.
+        {t(
+          'Files stream in pieces, so a bigger file only takes longer. Chrome and Edge save straight to disk; other browsers keep a download in memory until it’s saved.',
+        )}
       </p>
 
-      <h3>No account</h3>
+      <h3>{t('No account')}</h3>
       <p>
-        There’s nothing to sign up for. Your device gets a random name like Quiet Otter, which you can change in This
-        device.
+        {t(
+          'There’s nothing to sign up for. Your device gets a random name like Quiet Otter, which you can change in This device.',
+        )}
       </p>
 
-      <h3>Install it</h3>
+      <h3>{t('Install it')}</h3>
       <p>
-        Add it to your home screen or desktop and it opens in its own window and shows up in your share menu. It updates
-        itself when a new version comes out.
+        {t(
+          'Add it to your home screen or desktop and it opens in its own window and shows up in your share menu. It updates itself when a new version comes out.',
+        )}
       </p>
 
       <p className="prose__meta">
-        How your data is handled: <PageLink to="privacy" onOpen={onOpen}>Privacy</PageLink>. The rules for using it:{' '}
-        <PageLink to="terms" onOpen={onOpen}>Terms of use</PageLink>.
+        {tx('How your data is handled: {privacy}. The rules for using it: {terms}.', {
+          privacy: (
+            <PageLink to="privacy" onOpen={onOpen}>
+              {t('Privacy')}
+            </PageLink>
+          ),
+          terms: (
+            <PageLink to="terms" onOpen={onOpen}>
+              {t('Terms of use')}
+            </PageLink>
+          ),
+        })}
       </p>
       <p className="prose__meta">
-        Contact: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
+        {tx('Contact: {email}', { email: <a href={`mailto:${CONTACT}`}>{CONTACT}</a> })}
       </p>
       <p className="prose__meta">
-        Version {__APP_VERSION__}. © {new Date().getFullYear()} yourfile.here
+        {t('Version {version}.', { version: __APP_VERSION__ })} © {new Date().getFullYear()} yourfile.here
       </p>
     </article>
   )
 }
 
+/** Over the Privacy and Terms pages in another language: they're in English only. */
+function EnglishOnly() {
+  return currentLang() === 'en' ? null : (
+    <p className="notice" lang={currentLang()} dir="auto">
+      {t('This page is only in English, and the English text is the one that applies.')}
+    </p>
+  )
+}
+
 function PrivacyPage({ onOpen }: PageProps) {
   return (
-    <article className="prose">
+    <article className="prose" lang="en" dir="ltr">
+      <EnglishOnly />
       <p className="prose__meta">Last updated {UPDATED}</p>
       <p className="prose__lede">
         Your files and messages go straight to the other device, encrypted. We never see them and never keep them.
@@ -207,7 +232,7 @@ function PrivacyPage({ onOpen }: PageProps) {
       <h3>On your device</h3>
       <p>
         The app saves a few things in your browser so it works the same next time: your device’s name, your light or dark
-        choice, the devices you paired with, and the app’s own files for offline use. There are no cookies. Clearing this
+        choice and the language you picked, the devices you paired with, and the app’s own files for offline use. There are no cookies. Clearing this
         site’s data in your browser removes all of it.
       </p>
 
@@ -248,7 +273,8 @@ function PrivacyPage({ onOpen }: PageProps) {
 
 function TermsPage({ onOpen }: PageProps) {
   return (
-    <article className="prose">
+    <article className="prose" lang="en" dir="ltr">
+      <EnglishOnly />
       <p className="prose__meta">Last updated {UPDATED}</p>
       <p className="prose__lede">
         yourfile.here (“we”) is a free service. By using it, you agree to these terms.

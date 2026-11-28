@@ -1,11 +1,12 @@
+import { msg, t } from '../lib/i18n'
 import { applyUpdate, checkForUpdate, type UpdateState, useUpdate } from '../lib/update'
 import { ABOUT_PAGES, type AboutPage } from './AboutPages'
 import { Pip } from './Pip'
 
 const ROWS: { page: AboutPage; hint: string }[] = [
-  { page: 'what', hint: 'How it works, in a minute' },
-  { page: 'privacy', hint: 'What we can and can’t see' },
-  { page: 'terms', hint: 'The rules for using it' },
+  { page: 'what', hint: msg('How it works, in a minute') },
+  { page: 'privacy', hint: msg('What we can and can’t see') },
+  { page: 'terms', hint: msg('The rules for using it') },
 ]
 
 /** The About tab: what the app is, its pages and its version. Each page opens in a sheet. */
@@ -21,18 +22,18 @@ export function AboutTab() {
           <span className="hero__thin">yourfile</span>
           <span className="hero__bold">.here</span>
         </h1>
-        <p className="muted">Files straight from one device to another, encrypted, with nothing stored on a server.</p>
+        <p className="muted">{t('Files straight from one device to another, encrypted, with nothing stored on a server.')}</p>
       </header>
 
-      <nav className="menu card" aria-label="About">
+      <nav className="menu card" aria-label={t('About')}>
         {ROWS.map(({ page, hint }) => (
           <a key={page} className="menu__item" href={`#about/${page}`}>
             <span className={`menu__icon menu__icon--${page}`} aria-hidden="true">
               <PageIcon page={page} />
             </span>
             <span className="menu__text">
-              <span className="menu__label">{ABOUT_PAGES[page]}</span>
-              <span className="menu__hint">{hint}</span>
+              <span className="menu__label">{t(ABOUT_PAGES[page])}</span>
+              <span className="menu__hint">{t(hint)}</span>
             </span>
             <svg className="menu__chevron" viewBox="0 0 24 24" aria-hidden="true">
               <path d="m9.5 6 6 6-6 6" />
@@ -42,11 +43,11 @@ export function AboutTab() {
       </nav>
 
       <section className="panel-section version" aria-live="polite">
-        <h2 className="panel-section__title">Version {__APP_VERSION__}</h2>
+        <h2 className="panel-section__title">{t('Version {version}', { version: __APP_VERSION__ })}</h2>
         <p className="muted">{describe(update)}</p>
         {update.status === 'ready' ? (
           <button className="button button--primary" onClick={applyUpdate}>
-            Restart to update
+            {t('Restart to update')}
           </button>
         ) : (
           <button
@@ -54,7 +55,7 @@ export function AboutTab() {
             disabled={update.status === 'checking' || update.status === 'downloading'}
             onClick={() => void checkForUpdate()}
           >
-            Check for updates
+            {t('Check for updates')}
           </button>
         )}
       </section>
@@ -70,17 +71,17 @@ function describe({ status, latest, waiting }: UpdateState): string {
   switch (status) {
     case 'unknown':
     case 'checking':
-      return 'Checking for a newer version…'
+      return t('Checking for a newer version…')
     case 'current':
-      return 'This is the newest version. It updates itself when a new one comes out.'
+      return t('This is the newest version. It updates itself when a new one comes out.')
     case 'downloading':
-      return `Getting version ${latest}…`
+      return t('Getting version {version}…', { version: latest ?? '' })
     case 'ready':
       return waiting
-        ? `Version ${latest} is ready. It loads by itself once nothing is being sent.`
-        : `Version ${latest} is ready.`
+        ? t('Version {version} is ready. It loads by itself once nothing is being sent.', { version: latest ?? '' })
+        : t('Version {version} is ready.', { version: latest ?? '' })
     case 'offline':
-      return 'Couldn’t check for a newer version. Are you online?'
+      return t('Couldn’t check for a newer version. Are you online?')
   }
 }
 

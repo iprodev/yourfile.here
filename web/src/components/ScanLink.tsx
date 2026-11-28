@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { codeKind } from '../lib/nearby/offline'
 import { Modal } from './Modal'
 import { PhotoCode, Scanner } from './Scanner'
+import { t } from '../lib/i18n'
 
 /** A download link on this site in a scanned code, or null. */
 export function linkIn(text: string): string | null {
@@ -34,20 +35,20 @@ export function ScanLink({ open, onClose }: { open: boolean; onClose(): void }) 
     }
     setHint(
       codeKind(text)
-        ? 'That’s a Connect offline code. To use it, open Nearby, choose Connect offline, then Scan a code.'
-        : 'That QR code isn’t a yourfile.here download link.',
+        ? t('That’s a Connect offline code. To use it, open Nearby, choose Connect offline, then Scan a code.')
+        : t('That QR code isn’t a yourfile.here download link.'),
     )
     return false
   }
 
   return (
-    <Modal open={open} title="Scan a download link" onClose={onClose} className="offline scan-link">
+    <Modal open={open} title={t('Scan a download link')} onClose={onClose} className="offline scan-link">
       {opening ? (
-        <p className="muted offline__center offline__wait">Opening the link…</p>
+        <p className="muted offline__center offline__wait">{t('Opening the link…')}</p>
       ) : (
         <>
           {open && <Scanner onCode={take} paused={false} />}
-          <p className="muted offline__center">Point the camera at the QR code of a yourfile.here link.</p>
+          <p className="muted offline__center">{t('Point the camera at the QR code of a yourfile.here link.')}</p>
           {hint && (
             <p className="notice notice--alert offline__center" role="alert">
               {hint}
@@ -58,7 +59,7 @@ export function ScanLink({ open, onClose }: { open: boolean; onClose(): void }) 
               onCode={take}
               disabled={false}
               onMissing={() =>
-                setHint('No QR code found in that picture. Try again with the whole code in view and in focus.')
+                setHint(t('No QR code found in that picture. Try again with the whole code in view and in focus.'))
               }
             />
           </div>
@@ -66,7 +67,7 @@ export function ScanLink({ open, onClose }: { open: boolean; onClose(): void }) 
       )}
       <div className="modal__actions">
         <button className="button button--quiet" onClick={onClose}>
-          Cancel
+          {t('Cancel')}
         </button>
       </div>
     </Modal>

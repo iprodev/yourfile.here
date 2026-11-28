@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef } from 'react'
 import { resetSheet, useSheetDrag } from '../lib/sheetDrag'
+import { t } from '../lib/i18n'
 
 // Longer than the opening animation (380 ms in styles.css).
 const SETTLE_MS = 700
@@ -94,7 +95,7 @@ export function Modal({
           <span className="modal__grabber" aria-hidden="true" />
           <h2 className="modal__title">{title}</h2>
           <button className="modal__done" onClick={onClose}>
-            Done
+            {t('Done')}
           </button>
         </div>
         <div className="modal__body" ref={bodyRef} tabIndex={-1}>

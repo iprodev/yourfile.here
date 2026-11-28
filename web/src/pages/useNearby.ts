@@ -18,6 +18,7 @@ import { type SignalData, loadIceServers } from '../lib/signaling'
 import type { OutgoingPhase } from '../lib/transfer/outgoing'
 import { type Offer, totalSize } from '../lib/transfer/protocol'
 import { type Received, type Sink, chooseSink } from '../lib/transfer/sinks'
+import { msg, t } from '../lib/i18n'
 
 export interface OutgoingView {
   sid: string
@@ -186,7 +187,7 @@ export function useNearby() {
       sessions.current.set(sid, entry)
       void iceFor(from).then((iceServers) => {
         const sender = peersRef.current.find((p) => p.id === from)
-        const fromName = sender?.name ?? 'A nearby device'
+        const fromName = sender?.name ?? t('A nearby device')
         const near = isNear(sender)
         const speed = speedometer()
         // The route is known before the request is on screen.
@@ -496,3 +497,13 @@ function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
   const { [key]: _removed, ...rest } = record
   return rest
 }
+
+/** What the server says when pairing or a room doesn't work: shown with t(), so listed here for translation. */
+export const SERVER_REASONS = [
+  msg('Could not create a code. Try again.'),
+  msg('Too many wrong codes. Wait a few minutes and try again.'),
+  msg('That code is wrong or has expired.'),
+  msg('Could not create a room. Try again.'),
+  msg('No room with that code is open.'),
+  msg('That room is full.'),
+]
