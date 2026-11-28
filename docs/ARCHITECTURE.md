@@ -111,7 +111,7 @@ The installer writes these into `.env`. Flags or environment variables:
 | --- | --- | --- | --- |
 | `ADDR` | `-addr` | `:8080` | Listen address |
 | `CODE_LENGTH` | `-code-length` | `4` | Characters in a share code (31-character alphabet, no 0/o/1/l/i) |
-| `ICE_SERVERS` | `-ice-servers` | Cloudflare and Google STUN (Compose: Cloudflare's only) | JSON array of static `RTCIceServer` objects sent to browsers |
+| `ICE_SERVERS` | `-ice-servers` | Cloudflare's STUN server | JSON array of static `RTCIceServer` objects sent to browsers |
 | `TURN_URLS` | `-turn-urls` | none | Comma-separated TURN URLs; each browser gets fresh credentials for them |
 | `TURN_SECRET` | `-turn-secret` | none | Secret shared with coturn (`static-auth-secret`) |
 | `TURN_TTL` | `-turn-ttl` | `1h` | How long an issued TURN credential can start relay sessions |

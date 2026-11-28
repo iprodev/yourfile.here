@@ -29,9 +29,9 @@ var publicFS embed.FS
 // version is set at build time: -ldflags "-X main.version=1.2.3".
 var version = "dev"
 
-// defaultICEServers are public STUN servers. Add a TURN server through
-// ICE_SERVERS for people behind strict NATs.
-const defaultICEServers = `[{"urls":["stun:stun.cloudflare.com:3478","stun:stun.l.google.com:19302"]}]`
+// defaultICEServers is Cloudflare's public STUN server (free, and the one the
+// privacy page names). TURN comes from TURN_URLS.
+const defaultICEServers = `[{"urls":["stun:stun.cloudflare.com:3478"]}]`
 
 func main() {
 	addr := flag.String("addr", env("ADDR", ":8080"), "listen address")

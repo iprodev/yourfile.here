@@ -49,7 +49,8 @@ export class Signaling {
   }
 }
 
-const FALLBACK_ICE: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }]
+// Only Cloudflare's STUN server, the one the privacy page names.
+const FALLBACK_ICE: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478'] }]
 
 // TURN credentials expire, so a sender whose tab stays open for hours fetches
 // a fresh set for each new recipient instead of reusing the first one.
