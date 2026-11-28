@@ -51,11 +51,11 @@ async function waitStatus(page, name, pattern, timeout = 60_000) {
 
 const tiles = (page) => page.$$eval('.device__name', (els) => els.map((e) => e.textContent))
 
-/** Draws a QR code into the fake camera's video file (a still YUV 4:2:0 frame). */
+/** Draws a QR code (or, for null, nothing) into the fake camera's video file (a still YUV 4:2:0 frame). */
 function showToCamera(file, text) {
   const W = 640
   const H = 480
-  const qr = encode(text, { ecc: 'M', border: 4 })
+  const qr = text === null ? { size: 1, data: [[false]] } : encode(text, { ecc: 'M', border: 4 })
   const px = Math.floor(400 / qr.size)
   const x0 = Math.floor((W - qr.size * px) / 2)
   const y0 = Math.floor((H - qr.size * px) / 2)
@@ -208,7 +208,8 @@ try {
   assert.match(answer, /^YF1\|a\|/)
   ok(`the second device scanned the code with its camera (${invite.length} characters)`)
 
-  showToCamera(camera, 'nothing yet')
+  // The camera sees no code, so what it reads can't replace what the photos say.
+  showToCamera(camera, null)
   await clickText(alpha, 'Scan their code', 'dialog.offline[open]')
   const photo = await alpha.waitForSelector('dialog.offline[open] .offline__photo input')
   // A picture with no code in it says so.

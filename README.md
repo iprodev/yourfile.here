@@ -263,7 +263,7 @@ With no internet (Wi-Fi without a connection, or a phone's hotspot), devices can
 ### Install it as an app
 
 - **Android (Chrome)**: menu ⋮ → **Install app**. It then also appears in the **Share** menu of other apps, so you can share photos straight into it.
-- **iPhone and iPad (Safari)**: Share button → **Add to Home Screen**.
+- **iPhone and iPad**: tap **Install** at the top of the app (or **This device → Install yourfile.here**) for the steps in Safari or Chrome: Share → **Add to Home Screen** (in Safari 26, Share is under **•••**). iOS has no install prompt for web apps, so the app shows the steps instead; the button at the top goes once they've been shown.
 - **Computer (Chrome or Edge)**: the install icon at the right of the address bar, or **This device → Install yourfile.here**.
 
 The installed app opens in its own window, like any other app.

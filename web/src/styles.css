@@ -1354,6 +1354,55 @@ a {
   color: var(--alert);
 }
 
+.install__steps {
+  display: grid;
+  gap: 0.875rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.install__steps li {
+  position: relative;
+  min-height: 2rem;
+  padding-left: 2.75rem;
+  line-height: 1.6;
+  counter-increment: step;
+}
+
+.install__steps li::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--green);
+  color: var(--on-green);
+  font-weight: 800;
+}
+
+.install__key {
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin: 0 0.125rem;
+  border-radius: 0.5rem;
+  background: var(--quiet);
+  color: var(--ink);
+  vertical-align: middle;
+}
+
+.install__key .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
 .notice--live {
   color: var(--live);
   font-weight: 700;

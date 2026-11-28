@@ -7,6 +7,9 @@ interface InstallPromptEvent extends Event {
 }
 
 let deferred: InstallPromptEvent | null = null
+// iOS has no install prompt: the app shows how to add it to the Home Screen instead.
+let guideOpen = false
+const GUIDE_KEY = 'yourfile.install-guide-seen'
 const listeners = new Set<() => void>()
 const notify = () => listeners.forEach((l) => l())
 
@@ -45,11 +48,47 @@ function currentState(): InstallState {
   return ios ? 'ios' : 'unsupported'
 }
 
+/** Which steps add the app to an iPhone's or iPad's Home Screen. */
+export type IosBrowser = 'safari' | 'safari-26' | 'chrome' | 'other'
+
+export function iosBrowser(): IosBrowser {
+  const ua = navigator.userAgent
+  if (/CriOS\//.test(ua)) return 'chrome'
+  // Other browsers, and apps that open links in a browser of their own, may have no "Add to Home Screen".
+  if (!/Safari\//.test(ua) || /FxiOS|EdgiOS|OPiOS|OPT\/|YaBrowser|DuckDuckGo|GSA\/|FBAN|FBAV|Instagram|Line\/|Snapchat/.test(ua)) {
+    return 'other'
+  }
+  // From Safari 26, Share sits behind the ••• button and every site opens as a web app.
+  const version = Number(/Version\/(\d+)/.exec(ua)?.[1] ?? 0)
+  return version >= 26 ? 'safari-26' : 'safari'
+}
+
+export function isIpad(): boolean {
+  return /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+}
+
+function guideSeen(): boolean {
+  try {
+    return localStorage.getItem(GUIDE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 /** Whether and how this browser can install the app. */
-export function useInstall(): { state: InstallState; install(): Promise<void> } {
+export function useInstall(): {
+  state: InstallState
+  /** Worth offering at the top of the page: an install prompt, or on iOS until its steps have been shown once. */
+  offer: boolean
+  install(): Promise<void>
+} {
   const [state, setState] = useState(currentState)
+  const [seen, setSeen] = useState(guideSeen)
   useEffect(() => {
-    const update = () => setState(currentState())
+    const update = () => {
+      setState(currentState())
+      setSeen(guideSeen())
+    }
     listeners.add(update)
     return () => {
       listeners.delete(update)
@@ -57,11 +96,41 @@ export function useInstall(): { state: InstallState; install(): Promise<void> } 
   }, [])
   return {
     state,
+    offer: state === 'available' || (state === 'ios' && !seen),
     async install() {
+      if (state === 'ios') {
+        guideOpen = true
+        notify()
+        return
+      }
       if (!deferred) return
       await deferred.prompt()
       await deferred.userChoice.catch(() => null)
       deferred = null
+      notify()
+    },
+  }
+}
+
+/** The iOS steps sheet: whether it's open, and closing it (which remembers it was shown). */
+export function useInstallGuide(): { open: boolean; close(): void } {
+  const [open, setOpen] = useState(guideOpen)
+  useEffect(() => {
+    const update = () => setOpen(guideOpen)
+    listeners.add(update)
+    return () => {
+      listeners.delete(update)
+    }
+  }, [])
+  return {
+    open,
+    close() {
+      guideOpen = false
+      try {
+        localStorage.setItem(GUIDE_KEY, '1')
+      } catch {
+        // Then the button stays at the top; nothing else changes.
+      }
       notify()
     },
   }

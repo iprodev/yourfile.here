@@ -47,6 +47,26 @@ try {
   await page.waitForFunction(() => document.querySelector('.version .muted')?.textContent.includes('newest version'))
   ok('the About tab shows the version and that it is the newest')
 
+  // On an iPhone, Install shows how to add the app to the Home Screen, once at the top.
+  const iphone = await newPage(await browser.createBrowserContext())
+  await iphone.setUserAgent(
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1',
+  )
+  await iphone.goto(BASE)
+  await iphone.click('.chip--action ::-p-text(Install)')
+  await waitSheet(iphone, 'Add it to your Home Screen')
+  assert.equal(await iphone.$$eval('dialog[open] .install__steps li', (items) => items.length), 3)
+  assert.match(await iphone.$eval('dialog[open] .install__steps li', (el) => el.textContent), /next to the address bar/)
+  await new Promise((r) => setTimeout(r, 500))
+  await iphone.click('dialog[open] ::-p-text(Got it)')
+  await waitNoSheet(iphone)
+  assert.equal(await iphone.$('.chip--action'), null)
+  await iphone.goto(`${BASE}/#device`)
+  await iphone.click('.panel-section ::-p-text(Install yourfile.here)')
+  await waitSheet(iphone, 'Add it to your Home Screen')
+  await iphone.close()
+  ok('on an iPhone, Install shows the Home Screen steps; the button at the top goes once they’re seen')
+
   await page.click('a[href="#about/privacy"]')
   await waitSheet(page, 'Privacy')
   assert.equal(await page.evaluate(() => location.hash), '#about/privacy')

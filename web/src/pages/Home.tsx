@@ -4,6 +4,7 @@ import { AboutTab } from '../components/AboutTab'
 import { AppShell, type Tab, TabBar } from '../components/AppShell'
 import { DevicePanel } from '../components/DevicePanel'
 import { Icon, type IconName } from '../components/Icon'
+import { InstallGuide } from '../components/InstallGuide'
 import { droppedFiles, NearbyStrip, Radar } from '../components/Nearby'
 import { IncomingDialog, MessageComposer } from '../components/NearbyDialogs'
 import { OfflineConnect } from '../components/OfflineConnect'
@@ -35,7 +36,7 @@ export function Home() {
   const [draft, setDraft] = useState('')
   const share = useShare(files)
   const nearby = useNearby()
-  const { state: installState, install } = useInstall()
+  const { offer: offerInstall, install } = useInstall()
 
   const go = useCallback((next: Tab) => {
     setTab(next)
@@ -103,7 +104,7 @@ export function Home() {
 
   const actions = (
     <>
-      {installState === 'available' && (
+      {offerInstall && (
         <button className="chip chip--action" onClick={() => void install()}>
           Install
         </button>
@@ -135,6 +136,7 @@ export function Home() {
       <AboutSheet page={page} onClose={closePage} onOpen={openPage} />
 
       <IncomingDialog request={nearby.incoming} nearby={nearby} />
+      <InstallGuide />
       <MessageComposer
         peer={composeFor}
         initialText={draft}

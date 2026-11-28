@@ -198,7 +198,12 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
           </div>
         )}
         {installState === 'ios' && (
-          <p className="muted">In Safari, tap the Share button, then Add to Home Screen.</p>
+          <div className="stack">
+            <p className="muted">Add yourfile.here to your Home Screen. It opens full screen, like an app.</p>
+            <button className="button" onClick={() => void install()}>
+              Install yourfile.here
+            </button>
+          </div>
         )}
         {installState === 'unsupported' && (
           <p className="muted">This browser can’t install apps. Chrome, Edge and Safari can.</p>
