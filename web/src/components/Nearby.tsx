@@ -54,7 +54,6 @@ export function NearbyStrip({ peers, outgoing, onFiles, onMessage, onRetry }: St
           key={outgoing[detour.id].sid}
           name={detour.name}
           route={outgoing[detour.id].route}
-          details={outgoing[detour.id].details}
           onRetry={
             outgoing[detour.id].canRetry && onRetry ? () => onRetry(outgoing[detour.id].sid) : undefined
           }
@@ -71,12 +70,10 @@ export function NearbyStrip({ peers, outgoing, onFiles, onMessage, onRetry }: St
 export function Detour({
   name,
   route,
-  details,
   onRetry,
 }: {
   name: string
   route?: 'local' | 'internet' | 'relay'
-  details?: string[]
   /** Offered when this device hid its local addresses: try again with them. */
   onRetry?: () => Promise<boolean>
 }) {
@@ -114,16 +111,6 @@ export function Detour({
                 : 'Your browser shows this device’s address on your network only while the page may use the camera, so it turns on for a moment; nothing is recorded. On a phone’s hotspot, tap it on the device that joined the hotspot.'}
           </p>
         </div>
-      )}
-      {details && details.length > 0 && (
-        <details>
-          <summary>Technical details</summary>
-          <ul dir="ltr">
-            {details.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        </details>
       )}
     </div>
   )

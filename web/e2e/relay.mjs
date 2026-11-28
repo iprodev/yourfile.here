@@ -168,7 +168,7 @@ try {
     await b.waitForSelector('dialog.incoming[open]', { timeout: 45_000 })
     const seconds = (Date.now() - t0) / 1000
     await clickText(b, 'Accept', 'dialog.incoming[open]')
-    let report = null
+    let noticed = false
     if (retry) {
       // The sender tries again with its local addresses, in the middle of it.
       await a.bringToFront()
@@ -179,16 +179,14 @@ try {
       await b.bringToFront()
     } else if (directBlocked) {
       // Two devices on one network that don't go directly: while it arrives,
-      // the notice says so, with a report of how the connection came about.
-      await b.waitForSelector('dialog.incoming[open] .detour details', { timeout: 10_000 })
-      report = await b.$eval('dialog.incoming[open] .detour ul', (ul) =>
-        [...ul.children].map((li) => li.textContent).join('\n'),
-      )
+      // the notice says so.
+      await b.waitForSelector('dialog.incoming[open] .detour ::-p-text(through the relay)', { timeout: 10_000 })
+      noticed = true
     }
     assert.equal(sha256(await downloadReceived(b)), file.sha)
     const relaySessions = allocations() - before
     for (const page of pages) await page.close()
-    return { seconds, relaySessions, report }
+    return { seconds, relaySessions, noticed }
   }
 
   // 2. A direct connection never takes a relay session.
@@ -199,8 +197,7 @@ try {
   // 3. When direct can't work, the relay comes in after a few seconds.
   const relayed = await transfer('Relayed', true)
   assert.ok(relayed.relaySessions > 0, 'no relay session opened')
-  assert.match(relayed.report, /the relay was brought in \(ICE restart\)/)
-  assert.match(relayed.report, /This device offered: .*\(relay\)/)
+  assert.ok(relayed.noticed)
   ok(`with direct blocked it switched to the relay and arrived intact (asked after ${relayed.seconds.toFixed(1)} s)`)
 
   // 3b. Safari on an iPhone hides its local addresses behind .local names, and

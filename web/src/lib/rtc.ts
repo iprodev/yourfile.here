@@ -34,12 +34,9 @@ export class PeerLink {
   private offerer = false
   private timer = 0
   private done = false
-  // For the report: when both descriptions were set, when the relay came in,
-  // and when it connected (performance.now()).
+  // When both descriptions were set (performance.now()), to know how long a
+  // direct path has had.
   private answeredAt = 0
-  private relayAt = 0
-  private connectedAt = 0
-  private retriedAt = 0
 
   constructor(
     iceServers: RTCIceServer[],
@@ -60,7 +57,6 @@ export class PeerLink {
     this.pc.onconnectionstatechange = () => {
       const state = this.pc.connectionState
       if (state === 'connected') {
-        this.connectedAt = performance.now()
         this.stopTimer()
       } else if (state === 'failed') {
         if (this.relayed) this.fail()
@@ -84,7 +80,6 @@ export class PeerLink {
         // restart): answer with relay addresses too.
         if (data.sdp.type === 'offer' && this.pc.remoteDescription && !this.relayed && !data.retry) {
           this.startTimer(RELAY_MS, () => this.fail())
-          this.relayAt = performance.now()
           await this.useRelay()
         }
         await this.pc.setRemoteDescription(data.sdp)
@@ -109,24 +104,6 @@ export class PeerLink {
   }
 
   /**
-   * How the connection came about, for a report: whether it connected
-   * without the relay, or when the relay was brought in.
-   */
-  timeline(): string {
-    const s = (ms: number) => `${(Math.max(0, ms) / 1000).toFixed(1)} s`
-    const since = (t: number) => s(t - this.answeredAt)
-    let line: string
-    if (!this.answeredAt) line = 'Not connected yet'
-    else if (!this.relayAt) {
-      line = this.connectedAt ? `Connected after ${since(this.connectedAt)}, without the relay` : 'Not connected yet'
-    } else {
-      const brought = `No connection after ${since(this.relayAt)}, so the relay was brought in (ICE restart)`
-      line = this.connectedAt > this.relayAt ? `${brought}; connected ${s(this.connectedAt - this.relayAt)} later` : brought
-    }
-    return this.retriedAt ? `${line}; tried again with this device's local addresses` : line
-  }
-
-  /**
    * Starts ICE again from this side, to try for a better path: after the
    * camera has let the browser show this device's real local addresses (see
    * revealAddresses). Resolves once the new addresses are gathered, or after
@@ -136,7 +113,6 @@ export class PeerLink {
     const sent = await new Promise<boolean>((resolve) =>
       this.signals.push(async () => {
         if (this.done || this.pc.signalingState !== 'stable') return resolve(false)
-        this.retriedAt = performance.now()
         await this.pc.setLocalDescription(await this.pc.createOffer({ iceRestart: true }))
         this.send({ sdp: this.pc.localDescription!.toJSON(), retry: true })
         resolve(true)
@@ -188,7 +164,6 @@ export class PeerLink {
     this.signals.push(async () => {
       if (this.relayed || this.done || this.connected()) return
       this.startTimer(RELAY_MS, () => this.fail())
-      this.relayAt = performance.now()
       await this.useRelay()
       await this.pc.setLocalDescription(await this.pc.createOffer({ iceRestart: true }))
       this.send({ sdp: this.pc.localDescription!.toJSON() })
@@ -408,26 +383,6 @@ export function revealWorksHere(): boolean {
 export function hidesAddresses(sdp: string | undefined): boolean {
   const hosts = [...(sdp ?? '').matchAll(/^a=candidate:\S+ 1 udp \d+ (\S+) \d+ typ host/gim)].map((m) => m[1])
   return hosts.length > 0 && hosts.every((address) => address.endsWith('.local'))
-}
-
-/** The addresses a session description offers, for a report: each with its kind and whether it's on mobile data. */
-export function offered(sdp: string | undefined): string[] {
-  const found = new Set<string>()
-  for (const m of (sdp ?? '').matchAll(/^a=candidate:\S+ 1 udp \d+ (\S+) \d+ typ (\w+)(.*)$/gim)) {
-    const [, address, type, rest] = m
-    const cost = Number(/network-cost (\d+)/.exec(rest)?.[1] ?? 0)
-    const kind = type === 'srflx' ? ' (public)' : type === 'relay' ? ' (relay)' : ''
-    // Browsers give mobile data a cost of 250 (5G) to 980 (2G); Wi-Fi and cables are 0 to 50.
-    found.add(`${maskAddress(address)}${kind}${cost >= 200 ? ' (mobile data)' : ''}`)
-  }
-  return [...found]
-}
-
-/** The browser and how the app is running, for a report: an installed app and a browser tab aren't always treated alike. */
-export function environment(): string {
-  const installed =
-    window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
-  return `${installed ? 'Installed app' : 'Browser tab'}; ${navigator.userAgent}`
 }
 
 /** The DTLS certificate fingerprint from an SDP, e.g. "sha-256 AB:CD:…". */

@@ -62,7 +62,7 @@ export function offlineIceServers(): RTCIceServer[] {
   return typeof navigator !== 'undefined' && navigator.onLine ? [{ urls: 'stun:stun.cloudflare.com:3478' }] : []
 }
 
-/** What happened, for the "technical details" of a failed attempt. */
+/** What happened, to tell why an attempt failed (say, two devices on different local networks). */
 export interface OfflineDiagnostics {
   sent: string[]
   received: string[]

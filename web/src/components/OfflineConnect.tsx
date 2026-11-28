@@ -321,7 +321,6 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
             devices apart, as guest Wi-Fi often does; a phone’s hotspot works instead.
           </p>
           {step.report && <Apart report={step.report} />}
-          {step.report && <Details report={step.report} />}
           <div className="modal__actions">
             <button className="button button--quiet" onClick={close}>
               Close
@@ -365,32 +364,6 @@ function Apart({ report }: { report: OfflineDiagnostics }) {
       reach each other directly. This often happens with a second router, a mesh point or a guest network. Connect
       both to the same Wi-Fi name, or one to the other’s hotspot.
     </p>
-  )
-}
-
-/** What each code carried and how far the connection got, to help find out why. */
-function Details({ report }: { report: OfflineDiagnostics }) {
-  const list = (items: string[]) => (items.length ? items.join(', ') : 'none')
-  return (
-    <details className="offline__paste offline__details">
-      <summary>Technical details</summary>
-      <dl>
-        <dt>This device’s code</dt>
-        <dd>{list(report.sent)}</dd>
-        <dt>The other device’s code</dt>
-        <dd>{list(report.received)}</dd>
-        <dt>Connection</dt>
-        <dd>{report.states.length ? report.states.join(' → ') : 'never started'}</dd>
-        {report.pairs.length > 0 && (
-          <>
-            <dt>Addresses tried</dt>
-            {report.pairs.map((pair) => (
-              <dd key={pair}>{pair}</dd>
-            ))}
-          </>
-        )}
-      </dl>
-    </details>
   )
 }
 

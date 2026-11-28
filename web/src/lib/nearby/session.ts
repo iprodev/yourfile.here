@@ -2,13 +2,11 @@ import type { Bytes } from '../bytes'
 import {
   PeerLink,
   type Route,
-  environment,
   fingerprintOf,
   hidesAddresses,
-  offered,
-  pairLines,
   revealAddresses,
   revealWorksHere,
+  routeOf,
 } from '../rtc'
 import { SerialQueue, type SignalData } from '../signaling'
 import { plainCodec, sendOn, wireFor } from '../transfer/channel'
@@ -37,11 +35,10 @@ interface Common {
    */
   over?: { pc: RTCPeerConnection; channel: number }
   /**
-   * How the data travels and, when that isn't the local way, what was offered
-   * and tried, and whether this device hid its local addresses (so that
-   * retryDirect could help).
+   * How the data travels and, when that isn't the local way, whether this
+   * device hid its local addresses (so that retryDirect could help).
    */
-  onRoute?(route: Route, details?: string[], hidden?: boolean): void
+  onRoute?(route: Route, hidden?: boolean): void
   /** The two devices are known to share a network (see routeOf). */
   near?: boolean
 }
@@ -302,29 +299,13 @@ export class NearbySession {
   }
 
   private async look(): Promise<void> {
-    try {
-      const seen = pairLines(await this.pc.getStats(), this.opts.near)
-      if (this.ended || !seen.route) return
-      const details =
-        seen.route === 'local'
-          ? undefined
-          : [
-              this.link ? this.link.timeline() : 'Over the connection made with Connect offline',
-              `This device offered: ${offered(this.pc.localDescription?.sdp).join(', ') || 'nothing'}`,
-              `The other offered: ${offered(this.pc.remoteDescription?.sdp).join(', ') || 'nothing'}`,
-              ...seen.lines.slice(0, 10),
-              environment(),
-            ]
-      const hidden =
-        seen.route !== 'local' &&
-        this.link !== null &&
-        revealWorksHere() &&
-        hidesAddresses(this.pc.localDescription?.sdp)
-      this.opts.onRoute?.(seen.route, details, hidden)
-    } catch {
-      // Stats aren't essential.
-    }
+    const route = await routeOf(this.pc, this.opts.near)
+    if (this.ended || !route) return
+    const hidden =
+      route !== 'local' && this.link !== null && revealWorksHere() && hidesAddresses(this.pc.localDescription?.sdp)
+    this.opts.onRoute?.(route, hidden)
   }
+
 
   private closeSoon(ms: number): void {
     this.ended = true

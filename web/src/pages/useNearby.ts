@@ -28,8 +28,6 @@ export interface OutgoingView {
   isText: boolean
   error?: SessionError
   route?: Route
-  /** When the route isn't the local one: what was offered and tried. */
-  details?: string[]
   /** This device hid its local addresses, so trying again with them could help (see retryDirect). */
   canRetry?: boolean
   /** Bytes per second, lately. */
@@ -48,7 +46,6 @@ export interface IncomingView {
   route?: Route
   /** The sender shares a network with this device, so the route should be local. */
   near?: boolean
-  details?: string[]
   canRetry?: boolean
   /** Once done: the files, to preview, download or share. */
   result?: Received
@@ -200,7 +197,7 @@ export function useNearby() {
         const near = isNear(sender)
         const speed = speedometer()
         // The route is known before the request is on screen.
-        let known: { route?: Route; details?: string[]; canRetry?: boolean } = {}
+        let known: { route?: Route; canRetry?: boolean } = {}
         const session = new NearbySession({
           role: 'receiver',
           sid,
@@ -208,8 +205,8 @@ export function useNearby() {
           over: channel !== null && link ? { pc: link.pc, channel } : undefined,
           near,
           signal: (d) => route(from, d),
-          onRoute: (r, details, hidden) => {
-            known = { route: r, details, canRetry: hidden }
+          onRoute: (r, hidden) => {
+            known = { route: r, canRetry: hidden }
             patchRequest(sid, known)
           },
           onRequest: (code, offer) => {
@@ -365,7 +362,7 @@ export function useNearby() {
         near: isNear(peersRef.current.find((p) => p.id === peerId)),
         signal: (d) => route(peerId, d),
         onCode: (code) => patchOutgoing(peerId, sid, { code }),
-        onRoute: (r, details, hidden) => patchOutgoing(peerId, sid, { route: r, details, canRetry: hidden }),
+        onRoute: (r, hidden) => patchOutgoing(peerId, sid, { route: r, canRetry: hidden }),
         onProgress: (p) => {
           if (p.phase === 'delivered' || p.phase === 'declined' || p.phase === 'failed') finish({ ...p })
           else patchOutgoing(peerId, sid, { ...p, rate: p.phase === 'sending' ? speed(p.confirmed) : undefined })

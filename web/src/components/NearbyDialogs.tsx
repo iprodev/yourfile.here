@@ -139,7 +139,6 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
             <Detour
               name={request.from}
               route={request.route}
-              details={request.details}
               onRetry={request.canRetry ? () => nearby.retryDirect(request.sid) : undefined}
             />
           )}
