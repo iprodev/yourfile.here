@@ -751,13 +751,14 @@ cmd_update() {
   local domain port
   domain=$(env_get DOMAIN)
   port=$(env_get APP_PORT)
-  local before; before=$(cat "$ROOT/VERSION")
+  local before rev=""; before=$(cat "$ROOT/VERSION")
 
   step "Getting the latest version"
   if [[ -d "$ROOT/.git" ]]; then
     if [[ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]]; then
       die "Files in $ROOT were edited by hand. Undo those edits (sudo git -C $ROOT stash) and run this again."
     fi
+    rev=$(git -C "$ROOT" rev-parse HEAD)
     git -C "$ROOT" pull --ff-only
   else
     warn "Not a git checkout; updating with the files that are here."
@@ -775,6 +776,12 @@ cmd_update() {
   compose up -d --build
   wait_healthy "$port" 90 || die "The new version didn't come up. See: sudo ./yourfile logs"
   ok "App is running"
+  # coturn reads its config files only when it starts, and Compose doesn't
+  # restart a container when a mounted file changes.
+  if [[ -z "$rev" ]] || ! git -C "$ROOT" diff --quiet "$rev" HEAD -- deploy/turnserver.conf deploy/turn-entrypoint.sh; then
+    compose restart turn >/dev/null
+    ok "TURN server restarted with its new settings"
+  fi
   wait_turn || die "The TURN server isn't working after the update. See: sudo ./yourfile logs"
 
   SITE_FILE=$(env_get NGINX_SITE) SITE_LINK=$(env_get NGINX_LINK)
