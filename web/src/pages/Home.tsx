@@ -3,10 +3,10 @@ import { AboutSheet, type AboutPage, isAboutPage } from '../components/AboutPage
 import { AboutTab } from '../components/AboutTab'
 import { AppShell, type Tab, TabBar } from '../components/AppShell'
 import { DevicePanel } from '../components/DevicePanel'
-import { droppedFiles, NearbyStrip } from '../components/Nearby'
+import { Icon, type IconName } from '../components/Icon'
+import { droppedFiles, NearbyStrip, Radar } from '../components/Nearby'
 import { IncomingDialog, MessageComposer } from '../components/NearbyDialogs'
 import { Pip } from '../components/Pip'
-import { FilesCard, Placeholder, Slot } from '../components/Slot'
 import type { NearbyPeer } from '../lib/nearby/lobby'
 import { takeShared, useInstall } from '../lib/pwa'
 import { entryOf } from '../lib/transfer/protocol'
@@ -120,7 +120,7 @@ export function Home() {
       actions={actions}
       nav={<TabBar tab={tab} nearbyCount={nearby.peers.length} onChange={go} />}
     >
-      {tab === 'send' && <SendTab files={files} onFiles={setFiles} share={share} />}
+      {tab === 'send' && <SendTab files={files} onFiles={setFiles} share={share} onGo={go} />}
       {tab === 'nearby' && (
         <NearbyTab
           nearby={nearby}
@@ -148,32 +148,42 @@ export function Home() {
   )
 }
 
+const SHORTCUTS: { label: string; icon: IconName; tone: string; to: Tab }[] = [
+  { label: 'Nearby', icon: 'nearby', tone: 'mint', to: 'nearby' },
+  { label: 'Pair', icon: 'pair', tone: 'lime', to: 'device' },
+  { label: 'Room', icon: 'room', tone: 'peach', to: 'device' },
+  { label: 'About', icon: 'about', tone: 'grey', to: 'about' },
+]
+
+const PROMISES: { title: string; text: string; icon: IconName }[] = [
+  { title: 'Straight to their device', text: 'Encrypted on the way, and never stored on a server.', icon: 'lock' },
+  { title: 'Any file, any size', text: 'Files stream in pieces, so a bigger one only takes longer.', icon: 'stack' },
+  { title: 'Gone when you go', text: 'The link stops working for good when you close the app.', icon: 'clock' },
+]
+
 function SendTab({
   files,
   onFiles,
   share,
+  onGo,
 }: {
   files: File[] | null
   onFiles(files: File[] | null): void
   share: ReturnType<typeof useShare>
+  onGo(tab: Tab): void
 }) {
   const [dragging, setDragging] = useState(false)
 
   if (files) {
     return (
-      <div className="tab">
-        <section className="stage">
-          <Slot state="filled">
-            <FilesCard files={files.map(entryOf)} />
-          </Slot>
-        </section>
-        <SharePanel share={share} onStop={() => onFiles(null)} />
+      <div className="tab send">
+        <SharePanel share={share} files={files.map(entryOf)} onStop={() => onFiles(null)} />
       </div>
     )
   }
 
   return (
-    <div className="tab tab--fill">
+    <div className="tab send">
       <label
         className={`dropzone hero${dragging ? ' hero--over' : ''}`}
         onDragEnter={(e) => {
@@ -201,34 +211,56 @@ function SendTab({
             if (picked.length) onFiles(picked)
           }}
         />
-        <span className="hero__corner hero__corner--tl">Send by link</span>
-        <span className="hero__corner hero__corner--tr">
-          Any file,
-          <br />
-          any size
+        <span className="hero__top">
+          <span>Send by link</span>
+          <span>Any file, any size</span>
         </span>
         <span className="hero__body">
-          <span className="pip-float">
-            <Pip mood="wave" size={104} />
-          </span>
           <span className="hero__title">
             <span className="hero__thin">Your file.</span>
             <span className="hero__bold">Here.</span>
           </span>
+          <span className="pip-float hero__pip">
+            <Pip mood="wave" size={92} />
+          </span>
+        </span>
+        <span className="hero__bottom">
           <span className="hero__pill">{dragging ? 'Let go to make a link' : 'Choose files'}</span>
           <span className="hero__hint">or drop them anywhere</span>
         </span>
-        <span className="hero__corner hero__corner--bl">
-          Straight to their
-          <br />
-          device, encrypted
-        </span>
-        <span className="hero__corner hero__corner--br">
-          Ends when you
-          <br />
-          close the app
-        </span>
       </label>
+
+      <div className="send__side">
+        <nav className="tiles" aria-label="Other ways to send">
+          {SHORTCUTS.map((s) => (
+            <button key={s.label} className={`tile tile--${s.tone}`} onClick={() => onGo(s.to)}>
+              <span className="tile__icon">
+                <Icon name={s.icon} />
+              </span>
+              <span className="tile__label">{s.label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <section className="block" aria-labelledby="promises-title">
+          <h2 className="block__title" id="promises-title">
+            How it works
+          </h2>
+          <ul className="rows">
+            {PROMISES.map((p) => (
+              <li key={p.title} className="row">
+                <span className="row__icon">
+                  <Icon name={p.icon} />
+                </span>
+                <span className="row__text">
+                  <span className="row__title">{p.title}</span>
+                  <span className="row__sub">{p.text}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
     </div>
   )
 }
@@ -244,57 +276,62 @@ function NearbyTab({
   onMessage(peer: NearbyPeer): void
   onOpenDevice(): void
 }) {
-  const banner = draft ? (
-    <p className="banner">Your shared text is ready. Choose a device and tap “Send a message”.</p>
-  ) : null
-
-  if (nearby.peers.length === 0) {
-    return (
-      <div className="tab tab--fill">
-        {banner}
-        <Slot state="void">
-          <Placeholder
-            mood="look"
-            text="Nobody here yet"
-            hint={
-              nearby.status === 'online'
-                ? `Open yourfile.here on another device on this network and it shows up here. This one appears as ${nearby.myName}.`
-                : 'Connecting…'
-            }
-          />
-        </Slot>
-        <div className="tab__actions">
-          <button className="button button--quiet" onClick={onOpenDevice}>
-            Pair a device
-          </button>
-          <button className="button button--quiet" onClick={onOpenDevice}>
-            Join a room
-          </button>
-        </div>
-      </div>
-    )
-  }
-
+  const count = nearby.peers.length
   return (
     <div className="tab">
-      {banner}
-      <header className="tab__head">
-        <h1 className="tab__title">
-          <span className="hero__thin">Around</span> <span className="hero__bold">you</span>
-        </h1>
-        <p className="muted">
-          {nearby.peers.length === 1 ? '1 device' : `${nearby.peers.length} devices`} you can send to
+      {draft && <p className="banner">Your shared text is ready. Choose a device and tap Message.</p>}
+      <header className="tab__head tab__head--row">
+        <h1 className="tab__title">Around you</h1>
+        <p className="count-pill">
+          <span className={`chip__dot chip__dot--${nearby.status}`} aria-hidden="true" />
+          {nearby.status === 'online' ? `${count} nearby` : 'Connecting…'}
         </p>
       </header>
-      <NearbyStrip peers={nearby.peers} outgoing={nearby.outgoing} onFiles={nearby.sendFiles} onMessage={onMessage} />
-      <p className="tab__note">
-        Tap a device to send it files, or drop files on it. They’re asked before anything arrives, and both screens show
-        the same code. Devices elsewhere can join you by{' '}
-        <button className="link-button" onClick={onOpenDevice}>
-          pairing or a room
-        </button>
-        .
-      </p>
+      <div className="nearby-layout">
+        <Radar peers={nearby.peers} outgoing={nearby.outgoing} onFiles={nearby.sendFiles} />
+        <section className="sheet-card" aria-labelledby="devices-title">
+          {count === 0 ? (
+            <>
+              <h2 className="sheet-card__title" id="devices-title">
+                Nobody here yet
+              </h2>
+              <p className="sheet-card__text">
+                {nearby.status === 'online'
+                  ? `Open yourfile.here on another device on this network and it shows up here. This one appears as ${nearby.myName}.`
+                  : 'Connecting…'}
+              </p>
+              <div className="sheet-card__actions">
+                <button className="button button--quiet" onClick={onOpenDevice}>
+                  Pair a device
+                </button>
+                <button className="button button--quiet" onClick={onOpenDevice}>
+                  Join a room
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <h2 className="sheet-card__title" id="devices-title">
+                Send to
+              </h2>
+              <NearbyStrip
+                peers={nearby.peers}
+                outgoing={nearby.outgoing}
+                onFiles={nearby.sendFiles}
+                onMessage={onMessage}
+              />
+              <p className="sheet-card__text">
+                Tap a device to send it files, or drop files on it. They’re asked before anything arrives, and both
+                screens show the same code. Devices elsewhere can join you by{' '}
+                <button className="link-button" onClick={onOpenDevice}>
+                  pairing or a room
+                </button>
+                .
+              </p>
+            </>
+          )}
+        </section>
+      </div>
     </div>
   )
 }

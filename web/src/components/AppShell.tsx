@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Aura } from './Aura'
+import { Icon, type IconName } from './Icon'
 import { PipMark } from './Pip'
 import { UpdateBanner } from './UpdateBanner'
 
@@ -18,7 +18,6 @@ interface Props {
 export function AppShell({ live = false, actions, nav, children }: Props) {
   return (
     <div className={`app ${nav ? 'app--tabs' : 'app--bare'}`}>
-      <Aura />
       <header className="appbar">
         <a className="wordmark" href="/">
           <span className="wordmark__tile">
@@ -51,11 +50,11 @@ interface NavProps {
   onChange(tab: Tab): void
 }
 
-const ITEMS: { id: Tab; label: string }[] = [
-  { id: 'send', label: 'Send' },
-  { id: 'nearby', label: 'Nearby' },
-  { id: 'device', label: 'This device' },
-  { id: 'about', label: 'About' },
+const ITEMS: { id: Tab; label: string; icon: IconName }[] = [
+  { id: 'send', label: 'Send', icon: 'upload' },
+  { id: 'nearby', label: 'Nearby', icon: 'nearby' },
+  { id: 'device', label: 'This device', icon: 'device' },
+  { id: 'about', label: 'About', icon: 'about' },
 ]
 
 export function TabBar({ tab, nearbyCount, onChange }: NavProps) {
@@ -72,7 +71,9 @@ export function TabBar({ tab, nearbyCount, onChange }: NavProps) {
             onChange(item.id)
           }}
         >
-          <TabIcon id={item.id} />
+          <span className="app-nav__pill">
+            <Icon name={item.icon} className="app-nav__icon" />
+          </span>
           <span className="app-nav__label">{item.label}</span>
           {item.id === 'nearby' && nearbyCount > 0 && (
             <span className="badge" aria-label={`${nearbyCount} nearby`}>
@@ -82,38 +83,5 @@ export function TabBar({ tab, nearbyCount, onChange }: NavProps) {
         </a>
       ))}
     </nav>
-  )
-}
-
-function TabIcon({ id }: { id: Tab }) {
-  return (
-    <svg className="app-nav__icon" viewBox="0 0 24 24" aria-hidden="true">
-      {id === 'send' && (
-        <>
-          <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5" />
-          <path d="M4 14v4.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V14" />
-        </>
-      )}
-      {id === 'nearby' && (
-        <>
-          <circle cx="12" cy="13" r="1.6" />
-          <path d="M8.6 9.6a4.8 4.8 0 0 1 6.8 0M5.8 6.8a8.8 8.8 0 0 1 12.4 0" />
-          <path d="M12 14.6V20" />
-        </>
-      )}
-      {id === 'device' && (
-        <>
-          <rect x="7" y="3" width="10" height="18" rx="2.2" />
-          <path d="M10.5 17.5h3" />
-        </>
-      )}
-      {id === 'about' && (
-        <>
-          <circle cx="12" cy="12" r="8.5" />
-          <path d="M12 11v5.5" />
-          <path d="M12 7.6v.2" />
-        </>
-      )}
-    </svg>
   )
 }

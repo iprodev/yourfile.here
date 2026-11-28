@@ -1,8 +1,10 @@
-import { type DragEvent, useState } from 'react'
+import { type CSSProperties, type DragEvent, useState } from 'react'
 import { formatBytes } from '../lib/bytes'
 import type { DeviceKind } from '../lib/nearby/identity'
 import type { NearbyPeer } from '../lib/nearby/lobby'
 import type { OutgoingView } from '../pages/useNearby'
+import { Icon } from './Icon'
+import { Pip } from './Pip'
 
 /** Files from a drop, leaving out folders (which arrive as empty, unreadable entries). */
 export function droppedFiles(e: DragEvent): File[] {
@@ -76,6 +78,7 @@ function DeviceTile({ peer, status, onFiles, onMessage }: TileProps) {
     >
       <label className="device__pick" aria-disabled={busy}>
         <input
+          id={pickId(peer.id)}
           className="visually-hidden"
           type="file"
           multiple
@@ -101,13 +104,108 @@ function DeviceTile({ peer, status, onFiles, onMessage }: TileProps) {
           )}
         </span>
       </label>
+      <button className="device__message" onClick={onMessage} disabled={busy} aria-label={`Send a message to ${peer.name}`}>
+        <Icon name="message" />
+        <span>Message</span>
+      </button>
       {status?.phase === 'sending' && (
         <progress className="meter" max={status.total || 1} value={status.confirmed} aria-label={`Progress to ${peer.name}`} />
       )}
-      <button className="device__message" onClick={onMessage} disabled={busy}>
-        Send a message
-      </button>
     </li>
+  )
+}
+
+const pickId = (peerId: string) => `pick-${peerId}`
+
+// Where devices sit around you on the radar, as % of its width and height.
+const SLOTS: [number, number][] = [
+  [23, 27],
+  [77, 31],
+  [72, 76],
+  [27, 74],
+  [50, 13],
+  [90, 55],
+]
+
+interface RadarProps {
+  peers: NearbyPeer[]
+  outgoing: Record<string, OutgoingView>
+  onFiles(peerId: string, files: File[]): void
+}
+
+/**
+ * You in the middle, the devices around you. A picture of the list below it:
+ * tapping a device opens the same file picker as its row (screen readers and
+ * keyboards use the list), and files can be dropped on it.
+ */
+export function Radar({ peers, outgoing, onFiles }: RadarProps) {
+  const shown = peers.slice(0, SLOTS.length)
+  return (
+    <div className="radar" aria-hidden="true">
+      <span className="radar__ring radar__ring--1" />
+      <span className="radar__ring radar__ring--2" />
+      <span className="radar__ring radar__ring--3" />
+      <span className="radar__ripple" />
+      <span className="radar__me">
+        <Pip mood={peers.length ? 'happy' : 'look'} size={40} />
+      </span>
+      <span className="radar__me-label">You</span>
+      {shown.map((peer, i) => (
+        <RadarPeer key={peer.id} peer={peer} status={outgoing[peer.id]} slot={SLOTS[i]} onFiles={(files) => onFiles(peer.id, files)} />
+      ))}
+      {peers.length > shown.length && <span className="radar__more">+{peers.length - shown.length}</span>}
+    </div>
+  )
+}
+
+function RadarPeer({
+  peer,
+  status,
+  slot,
+  onFiles,
+}: {
+  peer: NearbyPeer
+  status?: OutgoingView
+  slot: [number, number]
+  onFiles(files: File[]): void
+}) {
+  const [over, setOver] = useState(false)
+  const busy = status !== undefined && ['connecting', 'offered', 'sending'].includes(status.phase)
+  const state = over ? 'over' : (status?.phase ?? 'idle')
+  const progress = status?.phase === 'sending' && status.total ? Math.floor((status.confirmed / status.total) * 100) : 0
+  const style = { '--x': `${slot[0]}%`, '--y': `${slot[1]}%`, '--p': progress } as CSSProperties
+  return (
+    <span
+      className={`radar__peer radar__peer--${state}`}
+      style={style}
+      onClick={() => {
+        if (!busy) document.getElementById(pickId(peer.id))?.click()
+      }}
+      onDragEnter={(e) => {
+        e.preventDefault()
+        if (!busy) setOver(true)
+      }}
+      onDragOver={(e) => e.preventDefault()}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false)
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        setOver(false)
+        const files = droppedFiles(e)
+        if (!busy && files.length) onFiles(files)
+      }}
+    >
+      <span className={`radar__avatar device__avatar--${hue(peer.id)}`}>
+        <DeviceGlyph kind={peer.device} />
+        {status?.phase === 'delivered' && (
+          <span className="radar__badge radar__badge--done">
+            <Icon name="check" />
+          </span>
+        )}
+      </span>
+      <span className="radar__name">{peer.name}</span>
+    </span>
   )
 }
 

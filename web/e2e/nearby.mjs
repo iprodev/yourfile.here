@@ -45,6 +45,15 @@ try {
   assert.equal(await statusOf(alphaOnBeta), 'On this network')
   ok('devices on the same network found each other')
 
+  // The radar is a picture of the list, and tapping a device there opens the same file picker.
+  const [chooser] = await Promise.all([
+    alpha.waitForFileChooser({ timeout: 5_000 }),
+    alpha.click('.radar__peer ::-p-text(Beta Owl)'),
+  ])
+  assert.ok(chooser.isMultiple())
+  await chooser.cancel()
+  ok('tapping a device on the radar opens its file picker')
+
   // Files, with a code both screens must agree on.
   const files = [makeFile(dir, 'a.bin', 2_000_000), makeFile(dir, 'b.txt', 777)]
   const betaOnAlpha = await tileFor(alpha, 'Beta Owl')

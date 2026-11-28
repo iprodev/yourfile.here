@@ -1,25 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#A879FF"/>
-      <stop offset="0.48" stop-color="#6B3BE6"/>
-      <stop offset="1" stop-color="#1FA2EE"/>
+    <linearGradient id="bg" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#E9F542"/>
+      <stop offset="0.46" stop-color="#B8F056"/>
+      <stop offset="1" stop-color="#43E29C"/>
     </linearGradient>
-    <radialGradient id="shine" cx="0.28" cy="0.18" r="0.75">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.38"/>
+    <radialGradient id="shine" cx="0.3" cy="0.2" r="0.8">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.35"/>
       <stop offset="0.6" stop-color="#FFFFFF" stop-opacity="0"/>
     </radialGradient>
     <filter id="drop" x="-30%" y="-30%" width="160%" height="160%">
-      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#140A40" flood-opacity="0.35"/>
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#1F3A10" flood-opacity="0.28"/>
     </filter>
   </defs>
   <rect width="512" height="512" rx="112" fill="url(#bg)"/>
   <rect width="512" height="512" rx="112" fill="url(#shine)"/>
   <g filter="url(#drop)" transform="translate(256 262) scale(3.9) translate(-44.5 -48.5)">
-    <path d="M20 6H55L76 27V84Q76 91 69 91H20Q13 91 13 84V13Q13 6 20 6Z" fill="#FFFFFF"/>
-    <path d="M55 6V20Q55 27 62 27H76" fill="#D9D2FF"/>
-    <ellipse cx="34" cy="48" rx="6.5" ry="8.5" fill="#1A1446"/>
-    <ellipse cx="55" cy="48" rx="6.5" ry="8.5" fill="#1A1446"/>
-    <path d="M37 62Q44.5 70 52 62" fill="none" stroke="#1A1446" stroke-width="6" stroke-linecap="round"/>
+    <path d="M20 6H55L76 27V84Q76 91 69 91H20Q13 91 13 84V13Q13 6 20 6Z" fill="#FFFFFF" stroke="#101511" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M55 6V20Q55 27 62 27H76" fill="#DDF27E" stroke="#101511" stroke-width="6" stroke-linejoin="round"/>
+    <ellipse cx="34" cy="48" rx="6.5" ry="8.5" fill="#101511"/>
+    <ellipse cx="55" cy="48" rx="6.5" ry="8.5" fill="#101511"/>
+    <path d="M37 62Q44.5 70 52 62" fill="none" stroke="#101511" stroke-width="6" stroke-linecap="round"/>
   </g>
 </svg>

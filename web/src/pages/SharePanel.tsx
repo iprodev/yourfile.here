@@ -1,20 +1,28 @@
 import { useState } from 'react'
+import { Icon } from '../components/Icon'
 import { formatBytes } from '../lib/bytes'
 import type { PeerState } from '../lib/link/sender'
+import { type FileEntry, totalSize } from '../lib/transfer/protocol'
 import type { ShareState } from './useShare'
 
 interface Props {
   share: ShareState
+  files: FileEntry[]
   onStop(): void
 }
 
-export function SharePanel({ share, onStop }: Props) {
+const LISTED = 6
+
+/** A live link: the card that is the link, what you can do with it, and who has opened it. */
+export function SharePanel({ share, files, onStop }: Props) {
   const { url, peers, error } = share
   const [copied, setCopied] = useState(false)
+  const [amount, unit] = formatBytes(totalSize(files)).split(' ')
+  const single = files.length === 1
 
   if (error) {
     return (
-      <section className="panel card">
+      <section className="block">
         <p className="notice notice--alert">{error}</p>
         <button className="button" onClick={onStop}>
           Choose a file again
@@ -23,15 +31,8 @@ export function SharePanel({ share, onStop }: Props) {
     )
   }
 
-  if (!url) {
-    return (
-      <section className="panel card">
-        <p className="notice">Creating your link…</p>
-      </section>
-    )
-  }
-
   const copy = async () => {
+    if (!url) return
     try {
       await navigator.clipboard.writeText(url)
       setCopied(true)
@@ -42,11 +43,23 @@ export function SharePanel({ share, onStop }: Props) {
   }
 
   return (
-    <section className="panel card">
-      <h2 className="panel__title">
-        <span className="hero__thin">Your link is</span> <span className="hero__bold">live</span>
-      </h2>
-      <div className="link-row">
+    <>
+      <section className="link-card" aria-labelledby="link-title">
+        <div className="link-card__top">
+          <h1 className="link-card__state" id="link-title">
+            {url && <span className="live__dot" aria-hidden="true" />}
+            {url ? 'Your link is live' : 'Creating your link…'}
+          </h1>
+          <span>{single ? '1 file' : `${files.length} files`}</span>
+        </div>
+        <p className="link-card__size">
+          {amount}
+          <span> {unit}</span>
+        </p>
+        <p className="link-card__name">{single ? files[0].name : `${files[0].name} and ${files.length - 1} more`}</p>
+      </section>
+
+      {url && (
         <input
           className="link-field"
           readOnly
@@ -54,38 +67,76 @@ export function SharePanel({ share, onStop }: Props) {
           aria-label="Share link"
           onFocus={(e) => e.currentTarget.select()}
         />
-        <button className="button" onClick={copy}>
-          {copied ? 'Copied' : 'Copy link'}
+      )}
+
+      <div className="tiles">
+        <button className="tile tile--peach" onClick={copy} disabled={!url}>
+          <span className="tile__icon">
+            <Icon name={copied ? 'check' : 'copy'} />
+          </span>
+          <span className="tile__label">{copied ? 'Copied' : 'Copy link'}</span>
         </button>
         {typeof navigator.share === 'function' && (
-          <button className="button button--quiet" onClick={() => navigator.share({ url }).catch(() => {})}>
-            Share
+          <button className="tile tile--mint" onClick={() => url && navigator.share({ url }).catch(() => {})} disabled={!url}>
+            <span className="tile__icon">
+              <Icon name="share" />
+            </span>
+            <span className="tile__label">Share</span>
           </button>
         )}
+        <button className="tile tile--grey" onClick={onStop}>
+          <span className="tile__icon">
+            <Icon name="stop" />
+          </span>
+          <span className="tile__label">Stop sharing</span>
+        </button>
       </div>
-      <p className="notice notice--icon">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 7v5l3 2" />
-        </svg>
+
+      <p className="notice notice--box">
+        <Icon name="clock" />
         Anyone with this link can download the files while yourfile.here stays open on this device.
       </p>
 
-      <h3 className="panel__heading">Recipients</h3>
-      {peers.length === 0 ? (
-        <p className="muted">No one has opened the link yet.</p>
-      ) : (
-        <ul className="recipients">
-          {peers.map((peer) => (
-            <Recipient key={peer.id} peer={peer} />
-          ))}
-        </ul>
-      )}
+      <section className="block" aria-labelledby="recipients-title">
+        <div className="block__head">
+          <h2 className="block__title" id="recipients-title">
+            Recipients
+          </h2>
+          {peers.length > 0 && <span className="block__aside">{peers.length === 1 ? '1 opened the link' : `${peers.length} opened the link`}</span>}
+        </div>
+        {peers.length === 0 ? (
+          <p className="muted">No one has opened the link yet.</p>
+        ) : (
+          <ul className="rows recipients">
+            {peers.map((peer) => (
+              <Recipient key={peer.id} peer={peer} />
+            ))}
+          </ul>
+        )}
+      </section>
 
-      <button className="button button--quiet" onClick={onStop}>
-        Stop sharing
-      </button>
-    </section>
+      {!single && (
+        <section className="block" aria-labelledby="files-title">
+          <h2 className="block__title" id="files-title">
+            Files
+          </h2>
+          <ul className="rows">
+            {files.slice(0, LISTED).map((f, i) => (
+              <li key={i} className="row">
+                <span className="row__icon row__icon--soft">
+                  <Icon name="file" />
+                </span>
+                <span className="row__text">
+                  <span className="row__title">{f.name}</span>
+                </span>
+                <span className="row__value">{formatBytes(f.size)}</span>
+              </li>
+            ))}
+            {files.length > LISTED && <li className="muted">and {files.length - LISTED} more</li>}
+          </ul>
+        </section>
+      )}
+    </>
   )
 }
 
@@ -101,19 +152,22 @@ const LABELS: Record<PeerState['phase'], string> = {
 function Recipient({ peer }: { peer: PeerState }) {
   const number = peer.id.replace(/\D/g, '')
   const percent = peer.total > 0 ? Math.floor((peer.confirmed / peer.total) * 100) : 100
+  const icon = peer.phase === 'delivered' ? 'check' : 'download'
   return (
-    <li className={`recipient recipient--${peer.phase}`}>
-      <span className="recipient__avatar" aria-hidden="true">
-        {number}
+    <li className={`row recipient recipient--${peer.phase}`}>
+      <span className="row__icon" aria-hidden="true">
+        <Icon name={icon} />
       </span>
-      <span className="recipient__name">Recipient {number}</span>
-      <span className="recipient__status">
-        {LABELS[peer.phase]}
-        {peer.phase === 'sending' && ` ${percent}%, ${formatBytes(peer.confirmed)} of ${formatBytes(peer.total)}`}
+      <span className="row__text">
+        <span className="row__title recipient__name">Recipient {number}</span>
+        <span className="row__sub recipient__status">
+          {LABELS[peer.phase]}
+          {peer.phase === 'sending' && ` ${percent}%, ${formatBytes(peer.confirmed)} of ${formatBytes(peer.total)}`}
+        </span>
+        {peer.phase === 'sending' && (
+          <progress className="meter" max={peer.total || 1} value={peer.confirmed} aria-label={`Recipient ${number} progress`} />
+        )}
       </span>
-      {peer.phase === 'sending' && (
-        <progress className="meter" max={peer.total || 1} value={peer.confirmed} aria-label={`Recipient ${number} progress`} />
-      )}
     </li>
   )
 }

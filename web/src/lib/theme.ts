@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 
-/** Light (Pearl) or dark (Midnight): follows the device unless the person picks one. */
+/** Light or dark: follows the device unless the person picks one. */
 export type ThemePref = 'system' | 'light' | 'dark'
 
 const KEY = 'yourfile.theme'
-const BAR = { light: '#ECEEFA', dark: '#0B0828' }
+const BAR = { light: '#FFFFFF', dark: '#0F120F' }
 const darkQuery = () => window.matchMedia('(prefers-color-scheme: dark)')
 const listeners = new Set<() => void>()
 

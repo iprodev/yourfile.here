@@ -12,9 +12,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/send-phone.png" width="240" alt="The Send tab on a phone in light mode: Pip, a smiling file, above the words Your file. Here. and a Choose files button">
+  <img src="docs/screenshots/send-phone.png" width="240" alt="The Send tab on a phone in light mode: a lime-green card with Pip, a smiling file, the words Your file. Here. and a Choose files button, above shortcut tiles">
   &nbsp;
-  <img src="docs/screenshots/incoming-phone.png" width="240" alt="A phone in dark mode asking whether to save 2 files from Amber Heron, showing the verification code 523 197">
+  <img src="docs/screenshots/incoming-phone.png" width="240" alt="A phone in dark mode asking whether to save 2 files from Amber Heron, showing the verification code 581 790">
 </p>
 
 ---
@@ -33,7 +33,7 @@ yourfile.here is an app that opens in any modern browser and can be installed li
 Files never touch the server. The server only introduces the two devices to each other; the files travel directly between them, encrypted. When a direct connection is impossible, they travel encrypted through a relay (the "TURN server") that can't read them.
 
 <p align="center">
-  <img src="docs/screenshots/nearby-desktop.png" width="720" alt="The Nearby tab on a computer in dark mode, showing three devices on the same network">
+  <img src="docs/screenshots/nearby-desktop.png" width="720" alt="The Nearby tab on a computer in dark mode: a radar with three devices around you, and the list to send to them">
 </p>
 
 ## Install on your server

@@ -10,7 +10,7 @@ interface Props {
   children: ReactNode
 }
 
-/** The glass stage at the top of a screen: where your file is, or will be. */
+/** The card at the top of the receive screen: where your file is, or will be. */
 export function Slot({ state, children }: Props) {
   return (
     <div className={`slot slot--${state}`}>
