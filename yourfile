@@ -753,7 +753,7 @@ cmd_update() {
   port=$(env_get APP_PORT)
   local before rev=""; before=$(cat "$ROOT/VERSION")
 
-  step "Getting the latest version"
+  [[ -n "${YOURFILE_UPDATED_FROM:-}" ]] || step "Getting the latest version"
   if [[ -n "${YOURFILE_UPDATED_FROM:-}" ]]; then
     # Started by the previous version of this script right after it pulled.
     rev=$YOURFILE_UPDATED_FROM
