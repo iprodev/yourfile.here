@@ -136,7 +136,7 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
             {speedAndRoute(request.rate, request.route)}
           </p>
           {request.near && request.route && request.route !== 'local' && (
-            <Detour name={request.from} route={request.route} />
+            <Detour name={request.from} route={request.route} details={request.details} />
           )}
           <div className="modal__actions">
             <button className="button button--quiet" onClick={nearby.dismiss}>

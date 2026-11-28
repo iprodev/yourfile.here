@@ -157,16 +157,26 @@ try {
     const tile = await (await a.waitForSelector(`.device ::-p-text(${label} B)`, { timeout: 15_000 })).evaluateHandle(
       (n) => n.closest('.device'),
     )
-    const file = makeFile(dir, `${label}.bin`, 2_000_000)
+    // Through the relay it takes a few seconds, long enough to read its notice.
+    const file = makeFile(dir, `${label}.bin`, directBlocked ? 10_000_000 : 2_000_000)
     const t0 = Date.now()
     await (await tile.$('input[type=file]')).uploadFile(file.path)
     await b.waitForSelector('dialog.incoming[open]', { timeout: 45_000 })
     const seconds = (Date.now() - t0) / 1000
     await clickText(b, 'Accept', 'dialog.incoming[open]')
+    let report = null
+    if (directBlocked) {
+      // Two devices on one network that don't go directly: while it arrives,
+      // the notice says so, with a report of how the connection came about.
+      await b.waitForSelector('dialog.incoming[open] .detour details', { timeout: 10_000 })
+      report = await b.$eval('dialog.incoming[open] .detour ul', (ul) =>
+        [...ul.children].map((li) => li.textContent).join('\n'),
+      )
+    }
     assert.equal(sha256(await downloadReceived(b)), file.sha)
     const relaySessions = allocations() - before
     for (const page of pages) await page.close()
-    return { seconds, relaySessions }
+    return { seconds, relaySessions, report }
   }
 
   // 2. A direct connection never takes a relay session.
@@ -177,6 +187,8 @@ try {
   // 3. When direct can't work, the relay comes in after a few seconds.
   const relayed = await transfer('Relayed', true)
   assert.ok(relayed.relaySessions > 0, 'no relay session opened')
+  assert.match(relayed.report, /the relay was brought in \(ICE restart\)/)
+  assert.match(relayed.report, /This device offered: .*\(relay\)/)
   ok(`with direct blocked it switched to the relay and arrived intact (asked after ${relayed.seconds.toFixed(1)} s)`)
 
   // 4. The whole link and nearby suites, every byte through the relay.
