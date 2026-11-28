@@ -18,7 +18,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { clickText, launch, makeFile, newPage, ok, savedBytes, scratchDir, sha256 } from './helpers.mjs'
+import { clickText, downloadReceived, launch, makeFile, newPage, ok, scratchDir, sha256 } from './helpers.mjs'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const BIN = join(ROOT, 'bin/yourfile-here')
@@ -162,8 +162,8 @@ try {
     await (await tile.$('input[type=file]')).uploadFile(file.path)
     await b.waitForSelector('dialog.incoming[open]', { timeout: 45_000 })
     const seconds = (Date.now() - t0) / 1000
-    await clickText(b, 'Save file', 'dialog.incoming[open]')
-    assert.equal(sha256(await savedBytes(b)), file.sha)
+    await clickText(b, 'Accept', 'dialog.incoming[open]')
+    assert.equal(sha256(await downloadReceived(b)), file.sha)
     const relaySessions = allocations() - before
     for (const page of pages) await page.close()
     return { seconds, relaySessions }

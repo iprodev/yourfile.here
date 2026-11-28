@@ -7,6 +7,7 @@ import type { IncomingView, Nearby } from '../pages/useNearby'
 import { Modal } from './Modal'
 import { Detour } from './Nearby'
 import { Pip } from './Pip'
+import { ReceivedSheet } from './Received'
 
 const LISTED = 5
 const MEMORY_WARNING_BYTES = 2 * 1024 ** 3
@@ -61,6 +62,20 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
     )
   }
 
+  // Done: a sheet of its own, with the files to look at and keep.
+  if (phase === 'done' && request.result) {
+    const count = request.result.files.length || files.length
+    return (
+      <ReceivedSheet
+        open
+        title={request.result.saved ? 'Saved.' : count === 1 ? 'Your file is here.' : `Your ${count} files are here.`}
+        from={from}
+        result={request.result}
+        onClose={nearby.dismiss}
+      />
+    )
+  }
+
   const title =
     phase === 'done'
       ? 'Saved.'
@@ -102,7 +117,7 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
               Decline
             </button>
             <button className="button" onClick={() => void nearby.accept()}>
-              {files.length === 1 ? 'Save file' : `Save ${files.length} files`}
+              {!canStreamToDisk(files) ? 'Accept' : files.length === 1 ? 'Save file' : `Save ${files.length} files`}
             </button>
           </div>
         </>
@@ -117,7 +132,7 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
             {speedAndRoute(request.rate, request.route)}
           </p>
           {request.near && request.route && request.route !== 'local' && (
-            <Detour name={request.from} route={request.route} details={request.details} />
+            <Detour name={request.from} route={request.route} />
           )}
           <div className="modal__actions">
             <button className="button button--quiet" onClick={nearby.dismiss}>

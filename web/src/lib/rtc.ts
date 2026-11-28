@@ -258,7 +258,7 @@ function describeEnd(c?: PairEnd): string {
  * e.g. "192.168.1.20 → 192.168.1.31: failed, 9 sent, 0 answered, 0 came in",
  * the pair in use first, and the route that pair makes.
  */
-export function pairLines(stats: RTCStatsReport, near = false): { lines: string[]; using?: string; route: Route | null } {
+export function pairLines(stats: RTCStatsReport, near = false): { lines: string[]; route: Route | null } {
   const byId = new Map<string, Record<string, unknown>>()
   stats.forEach((s: Record<string, unknown>) => byId.set(s.id as string, s))
   const chosen = selectedPair(stats)
@@ -278,29 +278,8 @@ export function pairLines(stats: RTCStatsReport, near = false): { lines: string[
   })
   return {
     lines,
-    using: chosen ? `${describeEnd(chosen.local)} → ${describeEnd(chosen.remote)}` : undefined,
     route: chosen ? routeOfPair(chosen.local, chosen.remote, near) : null,
   }
-}
-
-/** The addresses a session description offers, for a report: each with its kind and whether it's on mobile data. */
-export function offered(sdp: string | undefined): string[] {
-  const found = new Set<string>()
-  for (const m of (sdp ?? '').matchAll(/^a=candidate:\S+ 1 udp \d+ (\S+) \d+ typ (\w+)(.*)$/gim)) {
-    const [, address, type, rest] = m
-    const cost = Number(/network-cost (\d+)/.exec(rest)?.[1] ?? 0)
-    const kind = type === 'srflx' ? ' (public)' : type === 'relay' ? ' (relay)' : ''
-    // Browsers give mobile data a cost of 250 (5G) to 980 (2G); Wi-Fi and cables are 0 to 50.
-    found.add(`${maskAddress(address)}${kind}${cost >= 200 ? ' (mobile data)' : ''}`)
-  }
-  return [...found]
-}
-
-/** The browser and how the app is running, for a report: an installed app and a browser tab aren't always treated alike. */
-export function environment(): string {
-  const installed =
-    window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
-  return `${installed ? 'Installed app' : 'Browser tab'}; ${navigator.userAgent}`
 }
 
 /** The DTLS certificate fingerprint from an SDP, e.g. "sha-256 AB:CD:…". */

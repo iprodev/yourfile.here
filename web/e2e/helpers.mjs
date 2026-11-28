@@ -39,11 +39,20 @@ export async function newPage(context, { name } = {}) {
       if (presetName) localStorage.setItem('yourfile.name', presetName)
       delete window.showSaveFilePicker
       delete window.showDirectoryPicker
+      // A download is a click on a link to a blob URL with a download name:
+      // record the blob instead of saving it.
       window.__saved = []
+      const blobs = new Map()
       const create = URL.createObjectURL.bind(URL)
       URL.createObjectURL = (blob) => {
-        window.__saved.push(blob)
-        return create(blob)
+        const url = create(blob)
+        blobs.set(url, blob)
+        return url
+      }
+      const click = HTMLAnchorElement.prototype.click
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.download && blobs.has(this.href)) window.__saved.push(blobs.get(this.href))
+        else click.call(this)
       }
       if (relay) {
         const Native = window.RTCPeerConnection
@@ -85,6 +94,19 @@ export async function savedBytes(page, index = 0, timeout = 180_000) {
     return btoa(bin)
   }, index)
   return Buffer.from(b64, 'base64')
+}
+
+/**
+ * Waits for the sheet that shows what arrived, downloads from it and returns
+ * the bytes: the file, or a ZIP of several.
+ */
+export async function downloadReceived(page, timeout = 180_000) {
+  const before = await page.evaluate(() => window.__saved.length)
+  await page.waitForSelector('dialog.received[open] .received__download', { visible: true, timeout })
+  // Past the sheet's rising animation.
+  await new Promise((r) => setTimeout(r, 500))
+  await page.click('dialog.received[open] .received__download')
+  return savedBytes(page, before)
 }
 
 /** Reads a stored (uncompressed) ZIP into [{ name, data }]. */

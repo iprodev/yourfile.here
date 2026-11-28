@@ -44,7 +44,7 @@ When the sender's socket closes, the room is deleted and its code is tombstoned 
 
 ## Nearby mode
 
-Every open app connects to `/ws/nearby` with a display name (random, like "Quiet Otter", and editable). The server groups devices and shows each one the others it shares a group with:
+Every open app connects to `/ws/nearby` with a display name (random, like "Quiet Otter", and editable), whether it's a phone, tablet or computer, and its platform (`iphone`, `ipad`, `android`, `mac`, `windows`, `linux` or `chromeos`, from the browser's user agent), which others see as its type ("iPhone", "Android phone"). The server passes on only those values; an older app that sends none is shown by kind ("Phone"). The server groups devices and shows each one the others it shares a group with:
 
 - **Same network**: the same public IPv4 address, the same IPv6 /64, or any private address (when self-hosted on a LAN). At most 50 devices per network group.
 - **Paired**: one device shows a six-digit code (valid five minutes, single use), the other types it in. Both get a random pair key, kept only in their browsers; reconnecting with it puts them back together on any network. Unpairing on either side ends it.
@@ -79,9 +79,10 @@ On mobile networks, many unrelated people can share one public IPv4 address (car
 
 ## Both modes
 
-- Several files can go at once. Chrome and Edge write them into a folder the recipient picks; other browsers download them as one ZIP (stored, no compression; past 4 GB each file downloads on its own).
+- Several files can go at once. Chrome and Edge write them into a folder the recipient picks; other browsers keep them in memory (below).
 - The sender reads files in 64 KB slices (smaller if the peer's SCTP limit requires it), respects the data channel's buffered amount, and keeps at most 256 chunks (about 16 MB) unacknowledged. The recipient acknowledges every 16 chunks after writing them, so a slow disk slows the sender instead of filling memory.
-- Chrome and Edge stream straight to disk (File System Access API), so size is limited only by disk space. Other browsers collect files in memory and download them at the end; the app warns before more than 2 GB.
+- Chrome and Edge stream straight to disk (File System Access API), so size is limited only by disk space. Other browsers, which includes every phone, collect each file in memory as a `File`; the app warns before more than 2 GB.
+- When a transfer is done, the recipient gets a sheet with what arrived (`web/src/components/Received.tsx`): a preview of each file (images, video and sound from `blob:` URLs, which the content security policy allows for media; text as text; anything else as its type), and **Share** (the Web Share API, where the browser can share those files) and **Download**. Several files download as one ZIP (stored, no compression), put together from the files themselves: their CRCs are worked out as they arrive, so nothing is copied; past 4 GB each downloads on its own. Files in memory are gone when the sheet closes, so until one is downloaded or shared, closing it asks twice. Files saved to disk are read back for the preview.
 - The WebRTC channel is DTLS-encrypted, so a TURN relay only ever sees ciphertext.
 - As with any web app, you trust the server to deliver honest JavaScript. Self-host if that matters to you.
 

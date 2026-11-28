@@ -1,5 +1,5 @@
-import { type Route, environment, maskAddress as mask, pairLines } from '../rtc'
-import type { DeviceKind } from './identity'
+import { type Route, maskAddress as mask, pairLines } from '../rtc'
+import { type DeviceKind, PLATFORMS, type Platform } from './identity'
 import type { NearbySignal } from './session'
 
 /**
@@ -41,12 +41,13 @@ export class OfflineCodeError extends Error {
 export interface OfflineHello {
   name: string
   device: DeviceKind
+  platform?: Platform
 }
 
 type Control =
   // "channels": this version can take transfers on channels of this
   // connection (older ones make a new connection for each).
-  | { t: 'hello'; name: string; device: DeviceKind; ask?: boolean; channels?: boolean }
+  | { t: 'hello'; name: string; device: DeviceKind; platform?: Platform; ask?: boolean; channels?: boolean }
   | { t: 'signal'; data: NearbySignal }
   | { t: 'bye' }
 
@@ -67,10 +68,6 @@ export interface OfflineDiagnostics {
   states: string[]
   /** Each address pair tried: from where to where, and how the checks went. */
   pairs: string[]
-  /** The pair in use once connected. */
-  using?: string
-  /** The browser and how the app is running. */
-  where?: string
 }
 
 interface Handlers {
@@ -176,8 +173,6 @@ export class OfflineLink {
       received: [...d.received],
       states: [...d.states],
       pairs: [...d.pairs],
-      using: d.using,
-      where: environment(),
     }
   }
 
@@ -197,7 +192,6 @@ export class OfflineLink {
       const seen = pairLines(await this.pc.getStats(), true)
       if (seen.lines.length) this.diagnostics.pairs = seen.lines.slice(0, 8)
       if (seen.route && this.pc.connectionState === 'connected') {
-        this.diagnostics.using = seen.using
         if (seen.route !== this.routeNow) {
           this.routeNow = seen.route
           this.emit('route', seen.route)
@@ -260,7 +254,10 @@ export class OfflineLink {
   }
 
   private greet(ask: boolean): void {
-    if (this.me) this.send({ t: 'hello', name: this.me.name, device: this.me.device, ask, channels: true })
+    if (this.me) {
+      const { name, device, platform } = this.me
+      this.send({ t: 'hello', name, device, platform, ask, channels: true })
+    }
   }
 
   private onOpen(): void {
@@ -295,12 +292,13 @@ export class OfflineLink {
       if (message.t === 'hello' && typeof message.name === 'string') {
         const name = message.name.trim().slice(0, 40) || 'A nearby device'
         const device = KINDS.includes(message.device) ? message.device : 'desktop'
+        const platform = message.platform && PLATFORMS.includes(message.platform) ? message.platform : undefined
         if (!this.heard) this.diagnostics.states.push('hello received')
         this.heard = true
         this.theyTakeChannels = message.channels === true
         window.clearTimeout(this.greeter)
         if (message.ask) this.greet(false)
-        this.emit('hello', { name, device })
+        this.emit('hello', { name, device, platform })
       } else if (message.t === 'signal' && message.data && typeof message.data.sid === 'string') {
         this.emit('signal', message.data)
       } else if (message.t === 'bye') {

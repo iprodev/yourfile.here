@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { encode } from 'uqr'
-import { clickText, makeFile, newPage, ok, savedBytes, scratchDir, sha256 } from './helpers.mjs'
+import { clickText, downloadReceived, makeFile, newPage, ok, scratchDir, sha256 } from './helpers.mjs'
 
 const BIN = fileURLToPath(new URL('../../bin/yourfile-here', import.meta.url))
 const ADDR = '127.0.0.1:18091'
@@ -174,7 +174,7 @@ try {
   const big = makeFile(dir, 'big.bin', 40_000_000)
   await (await (await tile(alpha, 'Beta Owl')).$('input[type=file]')).uploadFile(big.path)
   await beta.waitForSelector('dialog.incoming[open]', { timeout: 30_000 })
-  await clickText(beta, 'Save file', 'dialog.incoming[open]')
+  await clickText(beta, 'Accept', 'dialog.incoming[open]')
   // The sender sees how fast it goes and which way the data travels.
   await waitStatus(alpha, 'Beta Owl', /^Sending \d+%, .* (KB|MB)\/s, (on your network|over the internet|through the relay)$/)
   server.kill('SIGKILL')
@@ -182,11 +182,8 @@ try {
   assert.deepEqual(await tiles(alpha), ['Beta Owl'])
   ok('with the server gone, the device being sent to stays on screen')
   await waitStatus(alpha, 'Beta Owl', /^Sent$/, 120_000)
-  const got = await beta.evaluate(async () => {
-    const blob = window.__saved[0]
-    const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
-    return { size: blob.size, sha: Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('') }
-  })
+  const bytes = await downloadReceived(beta)
+  const got = { size: bytes.length, sha: sha256(bytes) }
   assert.deepEqual(got, { size: big.size, sha: big.sha })
   ok('and the transfer finished intact')
   await clickText(beta, 'Close', 'dialog.incoming[open]')
@@ -221,14 +218,9 @@ try {
   await alpha.waitForSelector('dialog.offline[open] ::-p-text(Connected to Beta Owl)', { timeout: 20_000 })
   await beta.waitForSelector('dialog.offline[open] ::-p-text(Connected to Alpha Fox)', { timeout: 20_000 })
   ok('and the first read the reply from a photo: connected, with no server, though the first messages were lost')
-  // The dialog says how the two reach each other, and what was tried.
+  // The dialog says how the two reach each other.
   await alpha.waitForSelector('dialog.offline[open] ::-p-text(straight across your network)', { timeout: 15_000 })
-  const using = await alpha.$$eval('dialog.offline[open] .offline__details dt', (terms) => {
-    const term = terms.find((t) => t.textContent === 'In use')
-    return term?.nextElementSibling?.textContent ?? ''
-  })
-  assert.match(using, / → /)
-  ok(`it says the connection is local, using ${using}`)
+  ok('it says the connection goes straight across the network')
   await clickText(alpha, 'Done', 'dialog.offline[open]')
   await clickText(beta, 'Done', 'dialog.offline[open]')
 
@@ -251,8 +243,8 @@ try {
     /\d{3} \d{3}/,
   )[0]
   assert.equal(alphaCode, betaCode)
-  await clickText(beta, 'Save file', 'dialog.incoming[open]')
-  assert.equal(sha256(await savedBytes(beta, 1)), small.sha)
+  await clickText(beta, 'Accept', 'dialog.incoming[open]')
+  assert.equal(sha256(await downloadReceived(beta)), small.sha)
   await waitStatus(alpha, 'Beta Owl', /^Sent$/)
   ok(`a file went across the offline link intact, both screens showing ${betaCode}`)
   await clickText(beta, 'Close', 'dialog.incoming[open]')

@@ -54,6 +54,7 @@ type device struct {
 	ip       string
 	name     string
 	kind     string
+	platform string
 	groups   map[string]bool
 	room     string
 	pairCode string
@@ -72,17 +73,19 @@ type failureWindow struct {
 
 // PeerView is how one device appears to another.
 type PeerView struct {
-	ID     string   `json:"id"`
-	Name   string   `json:"name"`
-	Device string   `json:"device"`
-	Via    []string `json:"via"`
-	Room   string   `json:"room,omitempty"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Device   string   `json:"device"`
+	Platform string   `json:"platform,omitempty"`
+	Via      []string `json:"via"`
+	Room     string   `json:"room,omitempty"`
 }
 
 type lobbyMessage struct {
 	Type     string          `json:"type"`
 	Name     string          `json:"name,omitempty"`
 	Device   string          `json:"device,omitempty"`
+	Platform string          `json:"platform,omitempty"`
 	PairKeys []string        `json:"pairKeys,omitempty"`
 	Code     string          `json:"code,omitempty"`
 	To       string          `json:"to,omitempty"`
@@ -97,6 +100,12 @@ const (
 )
 
 var deviceKinds = map[string]bool{"desktop": true, "mobile": true, "tablet": true}
+
+// What a device runs, shown to others as its type ("iPhone", "Windows").
+// Anything else is left out.
+var platforms = map[string]bool{
+	"iphone": true, "ipad": true, "android": true, "mac": true, "windows": true, "linux": true, "chromeos": true,
+}
 
 // NewLobby returns a lobby with defaults filled in. ipFor extracts the client
 // IP the same way the link hub does.
@@ -241,12 +250,13 @@ func (l *Lobby) join(c *client, ip string, hello *lobbyMessage) (*device, bool) 
 	}
 	id, _ := randomString("abcdefghijkmnopqrstuvwxyz23456789", 12)
 	d := &device{
-		id:     id,
-		c:      c,
-		ip:     ip,
-		name:   cleanName(hello.Name),
-		kind:   cleanKind(hello.Device),
-		groups: make(map[string]bool),
+		id:       id,
+		c:        c,
+		ip:       ip,
+		name:     cleanName(hello.Name),
+		kind:     cleanKind(hello.Device),
+		platform: cleanPlatform(hello.Platform),
+		groups:   make(map[string]bool),
 	}
 	l.devices[id] = d
 	c.send(envelope{Type: "welcome", Peer: id})
@@ -467,7 +477,7 @@ func (l *Lobby) refreshLocked(devs ...*device) {
 				}
 				v := views[m.id]
 				if v == nil {
-					v = &PeerView{ID: m.id, Name: m.name, Device: m.kind}
+					v = &PeerView{ID: m.id, Name: m.name, Device: m.kind, Platform: m.platform}
 					views[m.id] = v
 				}
 				if !contains(v.Via, via) {
@@ -558,6 +568,13 @@ func cleanKind(s string) string {
 		return s
 	}
 	return "desktop"
+}
+
+func cleanPlatform(s string) string {
+	if platforms[s] {
+		return s
+	}
+	return ""
 }
 
 func cleanPairKeys(keys []string, max int) []string {

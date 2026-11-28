@@ -1,9 +1,10 @@
-import type { DeviceKind } from './identity'
+import type { DeviceKind, Platform } from './identity'
 
 export interface NearbyPeer {
   id: string
   name: string
   device: DeviceKind
+  platform?: Platform
   via: ('network' | 'paired' | 'room' | 'offline')[]
   room?: string
   /** For a device connected offline: how that connection's data travels. */
@@ -26,6 +27,7 @@ export type LobbyEvent =
 interface Hello {
   name: string
   device: DeviceKind
+  platform?: Platform
   pairKeys: string[]
 }
 

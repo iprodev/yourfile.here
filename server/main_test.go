@@ -57,7 +57,8 @@ func TestSecurityHeaders(t *testing.T) {
 			t.Errorf("Permissions-Policy %q lacks %q", policy, want)
 		}
 	}
-	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") {
+	// Received videos and sounds play from blob: URLs, in the preview.
+	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") || !strings.Contains(csp, "media-src blob:") {
 		t.Errorf("Content-Security-Policy %q", csp)
 	}
 }

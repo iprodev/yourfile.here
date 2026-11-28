@@ -1,6 +1,6 @@
 import type { Bytes } from '../bytes'
 import { type FileEntry, totalSize } from './protocol'
-import { ZIP_LIMIT, ZipBuilder, withSuffix } from './zip'
+import { ZIP_LIMIT, ZipBuilder, crc32, withSuffix } from './zip'
 
 /** Where received files go. Calls arrive strictly in order. */
 export interface Sink {
@@ -11,6 +11,17 @@ export interface Sink {
   endFile(): Promise<void>
   finish(): Promise<void>
   abort(): void
+  /** After finish(): the files, readable, for a preview and for sharing. */
+  received(): Promise<Received>
+}
+
+/** What arrived. */
+export interface Received {
+  files: File[]
+  /** Already saved where the person chose; otherwise only in memory until downloaded or shared. */
+  saved: boolean
+  /** Several files in memory as one ZIP, when they fit in one. */
+  zip?: () => Blob
 }
 
 declare global {
@@ -46,9 +57,19 @@ export async function chooseSink(files: FileEntry[]): Promise<Sink | null> {
   return memorySink(files)
 }
 
+/** Reads back what was written to disk; a browser that won't gives nothing to preview. */
+async function readBack(handles: FileSystemFileHandle[]): Promise<File[]> {
+  try {
+    return await Promise.all(handles.map((h) => h.getFile()))
+  } catch {
+    return []
+  }
+}
+
 function fileSink(handle: FileSystemFileHandle): Sink {
   let writable: FileSystemWritableFileStream | null = null
   return {
+    received: async () => ({ files: await readBack([handle]), saved: true }),
     mode: 'file',
     startFile: async () => {
       writable = await handle.createWritable()
@@ -65,10 +86,13 @@ function fileSink(handle: FileSystemFileHandle): Sink {
 
 function folderSink(dir: FileSystemDirectoryHandle): Sink {
   let writable: FileSystemWritableFileStream | null = null
+  const written: FileSystemFileHandle[] = []
   return {
     mode: 'folder',
+    received: async () => ({ files: await readBack(written), saved: true }),
     startFile: async (_index, entry) => {
       const handle = await dir.getFileHandle(await freeName(dir, entry.name), { create: true })
+      written.push(handle)
       writable = await handle.createWritable()
     },
     write: (chunk) => writable!.write(chunk),
@@ -95,41 +119,60 @@ async function freeName(dir: FileSystemDirectoryHandle, name: string): Promise<s
 }
 
 /**
- * Keeps files in memory. One file downloads as itself, several as a ZIP; past
- * the ZIP size limit each file downloads on its own as it completes.
+ * Keeps files in memory, each as a File once it's complete, until the person
+ * downloads or shares them. For several files that fit in one ZIP, each one's
+ * CRC is worked out as it arrives, so the ZIP can be put together at once,
+ * from the files themselves, without copying them.
  */
 function memorySink(files: FileEntry[]): Sink {
-  const zip = files.length > 1 && totalSize(files) <= ZIP_LIMIT ? new ZipBuilder() : null
+  const zippable = files.length > 1 && totalSize(files) <= ZIP_LIMIT
+  const kept: File[] = []
+  const crcs: number[] = []
   let parts: BlobPart[] = []
+  let crc = 0
   let entry: FileEntry | null = null
   return {
     mode: 'memory',
     startFile: async (_index, next) => {
       entry = next
-      if (zip) zip.start(next.name, next.lastModified)
+      parts = []
+      crc = 0
     },
     write: async (chunk) => {
-      if (zip) zip.write(chunk)
-      else parts.push(chunk)
+      parts.push(chunk)
+      if (zippable) crc = crc32(crc, chunk)
     },
     endFile: async () => {
-      if (zip) {
-        zip.end()
-      } else if (entry) {
-        download(new Blob(parts, { type: entry.type || 'application/octet-stream' }), entry.name)
-        parts = []
-      }
-    },
-    finish: async () => {
-      if (zip) download(zip.blob(), `yourfile.here (${files.length} files).zip`)
-    },
-    abort: () => {
+      if (!entry) return
+      kept.push(new File(parts, entry.name, { type: typeFor(entry.name, entry.type), lastModified: entry.lastModified }))
+      crcs.push(crc)
       parts = []
     },
+    finish: async () => {},
+    abort: () => {
+      parts = []
+      kept.length = 0
+    },
+    received: async () => ({
+      files: kept,
+      saved: false,
+      zip: zippable
+        ? () => {
+            const zip = new ZipBuilder()
+            kept.forEach((f, i) => zip.add(f.name, f.lastModified, f, crcs[i]))
+            return zip.blob()
+          }
+        : undefined,
+    }),
   }
 }
 
-function download(blob: Blob, name: string): void {
+/** The name a ZIP of several received files gets. */
+export function zipName(count: number): string {
+  return `yourfile.here (${count} files).zip`
+}
+
+export function download(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -138,4 +181,46 @@ function download(blob: Blob, name: string): void {
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+const TYPES: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  bmp: 'image/bmp',
+  svg: 'image/svg+xml',
+  mp4: 'video/mp4',
+  m4v: 'video/x-m4v',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
+  mkv: 'video/x-matroska',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  opus: 'audio/ogg',
+  flac: 'audio/flac',
+  pdf: 'application/pdf',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  csv: 'text/csv',
+  json: 'application/json',
+  zip: 'application/zip',
+}
+
+/**
+ * A received file's type: what the sender's browser said, when that looks
+ * like a type at all, otherwise a guess from the name. It decides how the file
+ * is previewed (never as a page) and which apps it can be shared with.
+ */
+export function typeFor(name: string, given: string): string {
+  if (/^[a-z]+\/[\w.+-]+$/i.test(given)) return given.toLowerCase()
+  const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase()
+  return TYPES[ext] ?? 'application/octet-stream'
 }

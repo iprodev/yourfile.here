@@ -8,7 +8,7 @@
 //
 //   FORCE_RELAY=1 BASE_URL=https://yourfile.here npm run e2e
 import assert from 'node:assert/strict'
-import { BASE, headingContains, launch, makeFile, newPage, ok, savedBytes, scratchDir, sha256, unzip } from './helpers.mjs'
+import { BASE, clickText, downloadReceived, headingContains, launch, makeFile, newPage, ok, scratchDir, sha256, unzip } from './helpers.mjs'
 
 const SIZE = Number(process.env.FILE_BYTES ?? 24 * 1024 * 1024 + 123)
 
@@ -38,12 +38,19 @@ try {
 
   const started = Date.now()
   await receiver.click('.button--primary')
-  const got = await savedBytes(receiver)
+  const got = await downloadReceived(receiver)
   assert.equal(sha256(got), file.sha)
   ok(`${(SIZE / 1024 / 1024).toFixed(1)} MB arrived intact in ${((Date.now() - started) / 1000).toFixed(1)}s`)
 
+  // It arrives in a sheet: the file's name, its size, and ways to keep it.
+  assert.equal(await receiver.$eval('dialog.received[open] .modal__title', (el) => el.textContent), 'Your file is here.')
+  assert.equal(await receiver.$eval('dialog.received[open] .received__name', (el) => el.textContent), 'sample.bin')
+  await clickText(receiver, 'Close', 'dialog.received[open]')
+  await receiver.waitForSelector('dialog.received[open]', { hidden: true })
+  ok('the receiver gets a sheet with the file to download, and closing it is one tap once it’s kept')
+
   await sender.waitForSelector('.recipient--delivered', { timeout: 10_000 })
-  await headingContains(receiver, 'Saved')
+  await headingContains(receiver, 'It arrived')
   ok('both sides show the transfer as finished')
 
   const wrongKey = await newPage(browser)
@@ -75,7 +82,7 @@ try {
   await headingContains(multiReceiver, 'your file is here')
   assert.equal(await multiReceiver.$eval('.slot__name', (el) => el.textContent), '3 files')
   await multiReceiver.click('.button--primary')
-  const entries = unzip(await savedBytes(multiReceiver))
+  const entries = unzip(await downloadReceived(multiReceiver))
   assert.deepEqual(
     entries.map((e) => [e.name, sha256(e.data)]),
     files.map((f) => [f.name, f.sha]),

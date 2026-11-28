@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { ABOUT_PAGES, AboutSheet, type AboutPage } from '../components/AboutPages'
 import { AppShell } from '../components/AppShell'
 import { Pip } from '../components/Pip'
+import { ReceivedSheet } from '../components/Received'
 import { FilesCard, Placeholder, Slot } from '../components/Slot'
 import { formatBytes } from '../lib/bytes'
 import { decodeLinkKey } from '../lib/crypto'
 import { LinkReceiver } from '../lib/link/receiver'
 import { Signaling, loadIceServers } from '../lib/signaling'
 import { type Offer, totalSize } from '../lib/transfer/protocol'
-import { canStreamToDisk, chooseSink } from '../lib/transfer/sinks'
+import { type Received, type Sink, canStreamToDisk, chooseSink } from '../lib/transfer/sinks'
 import { useBusy } from '../lib/update'
 
 type Phase =
@@ -33,6 +34,9 @@ export function Receive({ code }: { code: string }) {
   const [received, setReceived] = useState(0)
   const [speed, setSpeed] = useState(0)
   const [page, setPage] = useState<AboutPage | null>(null)
+  // Once done: the files, shown in a sheet to look at, download or share.
+  const [result, setResult] = useState<Received | null>(null)
+  const sinkRef = useRef<Sink | null>(null)
   const transferRef = useRef<LinkReceiver | null>(null)
   const phaseRef = useRef(phase)
   phaseRef.current = phase
@@ -71,8 +75,12 @@ export function Receive({ code }: { code: string }) {
                   },
                   onProgress: setReceived,
                   onDone: () => {
-                    set('done')
                     sig.close()
+                    void (sinkRef.current?.received() ?? Promise.resolve(null)).then((got) => {
+                      if (disposed) return
+                      setResult(got)
+                      set('done')
+                    })
                   },
                   onError: (kind) => {
                     clearTimeout(timer)
@@ -135,6 +143,7 @@ export function Receive({ code }: { code: string }) {
     if (!offer || !transferRef.current) return
     const sink = await chooseSink(offer.files)
     if (!sink) return
+    sinkRef.current = sink
     setPhase('saving')
     try {
       await transferRef.current.accept(sink)
@@ -174,7 +183,13 @@ export function Receive({ code }: { code: string }) {
         {phase === 'ready' && (
           <div className="actions">
             <button className="button button--primary" onClick={save}>
-              {offer && offer.files.length > 1 ? `Save ${offer.files.length} files` : 'Save file'}
+              {offer && !canStreamToDisk(offer.files)
+                ? offer.files.length > 1
+                  ? `Get ${offer.files.length} files`
+                  : 'Get file'
+                : offer && offer.files.length > 1
+                  ? `Save ${offer.files.length} files`
+                  : 'Save file'}
             </button>
             {offer && !canStreamToDisk(offer.files) && total > MEMORY_WARNING_BYTES && (
               <p className="notice">
@@ -205,6 +220,17 @@ export function Receive({ code }: { code: string }) {
         ))}
       </footer>
       <AboutSheet page={page} onClose={() => setPage(null)} onOpen={setPage} />
+      <ReceivedSheet
+        open={phase === 'done' && result !== null}
+        title={
+          result?.saved ? 'Saved.' : result && result.files.length > 1 ? `Your ${result.files.length} files are here.` : 'Your file is here.'
+        }
+        result={result}
+        onClose={() => {
+          setResult(null)
+          sinkRef.current = null
+        }}
+      />
     </AppShell>
   )
 }
@@ -223,7 +249,7 @@ const TITLES: Record<Phase, string> = {
   full: 'yourfile.here: busy',
   ready: 'yourfile.here: your file is here',
   saving: 'yourfile.here: saving',
-  done: 'yourfile.here: saved',
+  done: 'yourfile.here: arrived',
   'bad-key': 'yourfile.here: wrong key',
   interrupted: 'yourfile.here: interrupted',
   failed: 'yourfile.here: could not connect',
@@ -249,8 +275,8 @@ const COPY: Record<Phase, { title: string; body?: string }> = {
   },
   saving: { title: 'Saving your file…', body: 'Keep this tab open until it’s done.' },
   done: {
-    title: 'Saved.',
-    body: 'The file came straight from the sender. No copy was kept anywhere else.',
+    title: 'It arrived.',
+    body: 'Straight from the sender, with no copy kept anywhere else.',
   },
   'bad-key': {
     title: 'This link’s key doesn’t match.',

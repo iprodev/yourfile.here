@@ -296,7 +296,6 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
                 Connected, but not directly. The two devices couldn’t reach each other on the network they share, so
                 everything goes out over the internet and back: slower, and on a phone’s hotspot it uses mobile data.
               </p>
-              <p className="muted">The details below show what each device offered and what was tried.</p>
             </>
           ) : (
             <p className="muted">
@@ -305,7 +304,6 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
               the app is open on both devices.
             </p>
           )}
-          {link.current && <Details report={link.current.report()} />}
           <div className="modal__actions">
             <button className="button" onClick={onClose}>
               Done
@@ -381,24 +379,12 @@ function Details({ report }: { report: OfflineDiagnostics }) {
         <dd>{list(report.received)}</dd>
         <dt>Connection</dt>
         <dd>{report.states.length ? report.states.join(' → ') : 'never started'}</dd>
-        {report.using && (
-          <>
-            <dt>In use</dt>
-            <dd>{report.using}</dd>
-          </>
-        )}
         {report.pairs.length > 0 && (
           <>
             <dt>Addresses tried</dt>
             {report.pairs.map((pair) => (
               <dd key={pair}>{pair}</dd>
             ))}
-          </>
-        )}
-        {report.where && (
-          <>
-            <dt>Running as</dt>
-            <dd>{report.where}</dd>
           </>
         )}
       </dl>

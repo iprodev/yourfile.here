@@ -1,6 +1,6 @@
 import { type CSSProperties, type DragEvent, useState } from 'react'
 import { formatBytes, speedAndRoute } from '../lib/bytes'
-import type { DeviceKind } from '../lib/nearby/identity'
+import { type DeviceKind, deviceType } from '../lib/nearby/identity'
 import type { NearbyPeer } from '../lib/nearby/lobby'
 import { isNear, type OutgoingView } from '../pages/useNearby'
 import { Icon } from './Icon'
@@ -47,9 +47,7 @@ export function NearbyStrip({ peers, outgoing, onFiles, onMessage }: StripProps)
           />
         ))}
       </ul>
-      {detour && (
-        <Detour name={detour.name} route={outgoing[detour.id].route} details={outgoing[detour.id].details} />
-      )}
+      {detour && <Detour name={detour.name} route={outgoing[detour.id].route} />}
     </section>
   )
 }
@@ -57,27 +55,14 @@ export function NearbyStrip({ peers, outgoing, onFiles, onMessage }: StripProps)
 /**
  * A transfer between two devices on one network that isn't going straight
  * across it: their browsers found no way there, so it goes out and back.
- * With what each offered and what was tried, to find out why.
  */
-export function Detour({ name, route, details }: { name: string; route?: 'local' | 'internet' | 'relay'; details?: string[] }) {
+export function Detour({ name, route }: { name: string; route?: 'local' | 'internet' | 'relay' }) {
   return (
-    <div className="notice detour" role="status">
-      <p>
-        <strong>Not going directly.</strong> {name} is on your network, but the two browsers only found a way{' '}
-        {route === 'relay' ? 'through the relay' : 'over the internet'}: slower, and on a phone’s hotspot it uses
-        mobile data.
-      </p>
-      {details && details.length > 0 && (
-        <details>
-          <summary>Technical details</summary>
-          <ul>
-            {details.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </div>
+    <p className="notice detour" role="status">
+      <strong>Not going directly.</strong> {name} is on your network, but the two browsers only found a way{' '}
+      {route === 'relay' ? 'through the relay' : 'over the internet'}: slower, and on a phone’s hotspot it uses mobile
+      data.
+    </p>
   )
 }
 
@@ -129,6 +114,7 @@ function DeviceTile({ peer, status, onFiles, onMessage }: TileProps) {
           <DeviceGlyph kind={peer.device} />
         </span>
         <span className="device__name">{peer.name}</span>
+        <span className="device__type">{deviceType(peer.device, peer.platform)}</span>
         <span className="device__status">
           {describe(peer, status)}
           {status?.phase === 'offered' && status.code && (
@@ -241,6 +227,7 @@ function RadarPeer({
         )}
       </span>
       <span className="radar__name">{peer.name}</span>
+      <span className="radar__type">{deviceType(peer.device, peer.platform)}</span>
     </span>
   )
 }

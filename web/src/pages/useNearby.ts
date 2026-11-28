@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { type Pairing, deviceKind, loadName, loadPairings, saveName, savePairings } from '../lib/nearby/identity'
+import { type Pairing, deviceKind, devicePlatform, loadName, loadPairings, saveName, savePairings } from '../lib/nearby/identity'
 import { LobbyClient, type LobbyStatus, type NearbyPeer } from '../lib/nearby/lobby'
 import { type OfflineLink, offlineIceServers } from '../lib/nearby/offline'
 import { type NearbySignal, NearbySession, type SessionError } from '../lib/nearby/session'
@@ -7,7 +7,7 @@ import type { Route } from '../lib/rtc'
 import { type SignalData, loadIceServers } from '../lib/signaling'
 import type { OutgoingPhase } from '../lib/transfer/outgoing'
 import { type Offer, totalSize } from '../lib/transfer/protocol'
-import { type Sink, chooseSink } from '../lib/transfer/sinks'
+import { type Received, type Sink, chooseSink } from '../lib/transfer/sinks'
 
 export interface OutgoingView {
   sid: string
@@ -18,8 +18,6 @@ export interface OutgoingView {
   isText: boolean
   error?: SessionError
   route?: Route
-  /** When the route isn't the local one: what was offered and tried. */
-  details?: string[]
   /** Bytes per second, lately. */
   rate?: number
 }
@@ -36,7 +34,8 @@ export interface IncomingView {
   route?: Route
   /** The sender shares a network with this device, so the route should be local. */
   near?: boolean
-  details?: string[]
+  /** Once done: the files, to preview, download or share. */
+  result?: Received
   rate?: number
 }
 
@@ -91,6 +90,8 @@ export function useNearby() {
 
   const lobby = useRef<LobbyClient | null>(null)
   const links = useRef(new Map<string, OfflineLink>())
+  // Where each accepted transfer is going, to read back once it's done.
+  const sinks = useRef(new Map<string, Sink>())
   const sessions = useRef(new Map<string, { session: NearbySession | null; pending: SessionSignal[] }>())
   // The last details the server gave for each device, so a device we're
   // sending to stays on screen if the connection to the server drops.
@@ -175,7 +176,7 @@ export function useNearby() {
         const near = isNear(sender)
         const speed = speedometer()
         // The route is known before the request is on screen.
-        let known: { route?: Route; details?: string[] } = {}
+        let known: Route | undefined
         const session = new NearbySession({
           role: 'receiver',
           sid,
@@ -183,9 +184,9 @@ export function useNearby() {
           over: channel !== null && link ? { pc: link.pc, channel } : undefined,
           near,
           signal: (d) => route(from, d),
-          onRoute: (r, details) => {
-            known = { route: r, details }
-            patchRequest(sid, known)
+          onRoute: (r) => {
+            known = r
+            patchRequest(sid, { route: r })
           },
           onRequest: (code, offer) => {
             setRequests((prev) =>
@@ -201,7 +202,7 @@ export function useNearby() {
                       offer,
                       phase: offer.files.length ? 'asking' : 'message',
                       received: 0,
-                      ...known,
+                      route: known,
                       near,
                     },
                   ],
@@ -209,10 +210,18 @@ export function useNearby() {
           },
           onProgress: (bytes) => patchRequest(sid, { received: bytes, rate: speed(bytes) }),
           onDone: () => {
-            setRequests((prev) => prev.map((r) => (r.sid === sid && r.phase !== 'message' ? { ...r, phase: 'done' } : r)))
             forget(sid, 2000)
+            const sink = sinks.current.get(sid)
+            sinks.current.delete(sid)
+            // A message has nothing to read back; files are ready to show.
+            void (sink?.received() ?? Promise.resolve(undefined)).then((result) =>
+              setRequests((prev) =>
+                prev.map((r) => (r.sid === sid && r.phase !== 'message' ? { ...r, phase: 'done', result } : r)),
+              ),
+            )
           },
           onError: (kind) => {
+            sinks.current.delete(sid)
             setRequests((prev) =>
               prev.flatMap((r) =>
                 r.sid !== sid ? [r] : r.phase === 'asking' ? [] : [{ ...r, phase: 'failed' as const, error: kind }],
@@ -230,7 +239,12 @@ export function useNearby() {
 
   useEffect(() => {
     const client = new LobbyClient({
-      hello: () => ({ name: nameRef.current, device: deviceKind(), pairKeys: pairingsRef.current.map((p) => p.key) }),
+      hello: () => ({
+        name: nameRef.current,
+        device: deviceKind(),
+        platform: devicePlatform(),
+        pairKeys: pairingsRef.current.map((p) => p.key),
+      }),
       onStatus: (s) => {
         // Retrying after a failure is still offline as far as anyone can tell.
         setStatus((prev) => (s === 'connecting' && prev === 'offline' ? prev : s))
@@ -326,7 +340,7 @@ export function useNearby() {
         near: isNear(peersRef.current.find((p) => p.id === peerId)),
         signal: (d) => route(peerId, d),
         onCode: (code) => patchOutgoing(peerId, sid, { code }),
-        onRoute: (r, details) => patchOutgoing(peerId, sid, { route: r, details }),
+        onRoute: (r) => patchOutgoing(peerId, sid, { route: r }),
         onProgress: (p) => {
           if (p.phase === 'delivered' || p.phase === 'declined' || p.phase === 'failed') finish({ ...p })
           else patchOutgoing(peerId, sid, { ...p, rate: p.phase === 'sending' ? speed(p.confirmed) : undefined })
@@ -347,11 +361,11 @@ export function useNearby() {
   const adoptOffline = useCallback(
     (link: OfflineLink) => {
       links.current.set(link.id, link)
-      link.introduce({ name: nameRef.current, device: deviceKind() })
+      link.introduce({ name: nameRef.current, device: deviceKind(), platform: devicePlatform() })
       link.on({
-        hello: ({ name, device }) =>
+        hello: ({ name, device, platform }) =>
           setOfflinePeers((prev) => {
-            const peer: NearbyPeer = { id: link.id, name, device, via: ['offline'], route: link.route ?? undefined }
+            const peer: NearbyPeer = { id: link.id, name, device, platform, via: ['offline'], route: link.route ?? undefined }
             return prev.some((p) => p.id === link.id)
               ? prev.map((p) => (p.id === link.id ? peer : p))
               : [...prev, peer]
@@ -386,7 +400,7 @@ export function useNearby() {
       const saved = saveName(name)
       setMyName(saved)
       lobby.current?.send({ type: 'rename', name: saved })
-      links.current.forEach((link) => link.introduce({ name: saved, device: deviceKind() }))
+      links.current.forEach((link) => link.introduce({ name: saved, device: deviceKind(), platform: devicePlatform() }))
     },
     sendFiles: (peerId: string, files: File[]) => sendTo(peerId, files),
     sendText: (peerId: string, text: string) => sendTo(peerId, [], text),
@@ -398,6 +412,7 @@ export function useNearby() {
       if (!session) return
       const sink = await chooseSink(current.offer.files)
       if (!sink) return
+      sinks.current.set(current.sid, sink)
       patchRequest(current.sid, { phase: 'saving', mode: sink.mode })
       await session.accept(sink).catch(() => patchRequest(current.sid, { phase: 'failed' }))
     },
@@ -410,6 +425,7 @@ export function useNearby() {
     dismiss() {
       if (!current) return
       if (current.phase === 'saving') sessions.current.get(current.sid)?.session?.close()
+      sinks.current.delete(current.sid)
       setRequests((prev) => prev.filter((r) => r.sid !== current.sid))
     },
 

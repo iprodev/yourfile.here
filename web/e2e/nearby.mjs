@@ -3,7 +3,7 @@
 //
 //   BASE_URL=http://127.0.0.1:8080 node e2e/nearby.mjs
 import assert from 'node:assert/strict'
-import { BASE, clickText, launch, makeFile, newPage, ok, savedBytes, scratchDir, sha256, unzip } from './helpers.mjs'
+import { BASE, clickText, downloadReceived, launch, makeFile, newPage, ok, scratchDir, sha256, unzip } from './helpers.mjs'
 
 const tileFor = (page, name) =>
   page.waitForSelector(`.device ::-p-text(${name})`, { timeout: 15_000 }).then((el) =>
@@ -43,7 +43,10 @@ try {
   await tileFor(alpha, 'Beta Owl')
   const alphaOnBeta = await tileFor(beta, 'Alpha Fox')
   assert.equal(await statusOf(alphaOnBeta), 'On this network')
-  ok('devices on the same network found each other')
+  // Each device's type, under its name in the list and on the radar.
+  assert.equal(await alphaOnBeta.$eval('.device__type', (el) => el.textContent), 'Linux computer')
+  assert.equal(await beta.$eval('.radar__peer .radar__type', (el) => el.textContent), 'Linux computer')
+  ok('devices on the same network found each other, each shown with its type')
 
   // The radar is a picture of the list, and tapping a device there opens the same file picker.
   const [chooser] = await Promise.all([
@@ -66,15 +69,21 @@ try {
   assert.equal(alphaCode, betaCode)
   ok(`both screens show the same code (${betaCode})`)
 
-  await clickText(beta, 'Save 2 files', 'dialog.incoming[open]')
-  const entries = unzip(await savedBytes(beta))
+  await clickText(beta, 'Accept', 'dialog.incoming[open]')
+  // They arrive in a sheet: one shown, both to pick from, nothing saved yet.
+  await beta.waitForSelector('dialog.received[open] ::-p-text(Your 2 files are here.)', { timeout: 60_000 })
+  assert.equal((await beta.$$('dialog.received[open] .received__thumb')).length, 2)
+  await new Promise((r) => setTimeout(r, 500))
+  await clickText(beta, 'Close', 'dialog.received[open]')
+  await beta.waitForSelector('dialog.received[open] ::-p-text(aren’t saved yet)')
+  const entries = unzip(await downloadReceived(beta))
   assert.deepEqual(
     entries.map((e) => [e.name, sha256(e.data)]),
     files.map((f) => [f.name, f.sha]),
   )
   await waitStatus(alpha, 'Beta Owl', /^Sent$/)
-  ok('two files arrived intact and the sender saw "Sent"')
-  await clickText(beta, 'Close', 'dialog.incoming[open]')
+  ok('two files arrived intact in a sheet that asks before dropping them, and the sender saw "Sent"')
+  await clickText(beta, 'Close', 'dialog.received[open]')
 
   // A message.
   await (await (await tileFor(alpha, 'Beta Owl')).$('.device__message')).click()

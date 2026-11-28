@@ -44,6 +44,11 @@ func newTestLobby(t *testing.T) *httptest.Server {
 
 func connectDevice(t *testing.T, srv *httptest.Server, ip, name string, pairKeys ...string) *testDevice {
 	t.Helper()
+	return connectWith(t, srv, ip, map[string]any{"type": "hello", "name": name, "device": "mobile", "platform": "iphone", "pairKeys": pairKeys})
+}
+
+func connectWith(t *testing.T, srv *httptest.Server, ip string, hello map[string]any) *testDevice {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	url := "ws" + strings.TrimPrefix(srv.URL, "http")
@@ -68,7 +73,7 @@ func connectDevice(t *testing.T, srv *httptest.Server, ip, name string, pairKeys
 			}
 		}
 	}()
-	d.send(map[string]any{"type": "hello", "name": name, "device": "mobile", "pairKeys": pairKeys})
+	d.send(hello)
 	d.id = d.next("welcome").Peer
 	return d
 }
@@ -161,7 +166,7 @@ func TestSameNetworkDevicesSeeEachOther(t *testing.T) {
 	b := connectDevice(t, srv, "203.0.113.5", "Red Owl")
 
 	peers := a.waitPeers(hasPeer(b.id, "network"))
-	if peers[0].Name != "Red Owl" || peers[0].Device != "mobile" {
+	if peers[0].Name != "Red Owl" || peers[0].Device != "mobile" || peers[0].Platform != "iphone" {
 		t.Fatalf("unexpected view %+v", peers[0])
 	}
 	b.waitPeers(hasPeer(a.id, "network"))
@@ -171,6 +176,16 @@ func TestSameNetworkDevicesSeeEachOther(t *testing.T) {
 
 	b.ws.Close(websocket.StatusNormalClosure, "")
 	a.waitPeers(func(l []PeerView) bool { return len(l) == 0 })
+}
+
+func TestUnknownPlatformIsLeftOut(t *testing.T) {
+	srv := newTestLobby(t)
+	a := connectDevice(t, srv, "203.0.113.8", "Quiet Otter")
+	b := connectWith(t, srv, "203.0.113.8", map[string]any{"type": "hello", "name": "Odd", "device": "phone", "platform": "<b>BeOS</b>"})
+	peers := a.waitPeers(hasPeer(b.id, "network"))
+	if peers[0].Platform != "" || peers[0].Device != "desktop" {
+		t.Fatalf("unexpected view %+v", peers[0])
+	}
 }
 
 func TestIPv6DevicesGroupBySlash64(t *testing.T) {

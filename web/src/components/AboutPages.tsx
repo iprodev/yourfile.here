@@ -149,7 +149,7 @@ function PrivacyPage({ onOpen }: PageProps) {
       <p>To connect two devices, our server passes short setup messages between them. They contain:</p>
       <ul>
         <li>your IP address, and the network addresses your browser offers for a direct connection</li>
-        <li>your device’s name, and whether it’s a phone or a computer</li>
+        <li>your device’s name and type (iPhone, Android phone, Mac, Windows PC and so on), which nearby devices see</li>
         <li>the short code of a share link, and the codes and keys for pairing and rooms</li>
       </ul>
       <p>

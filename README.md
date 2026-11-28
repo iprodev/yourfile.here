@@ -239,14 +239,16 @@ Start with `sudo ./yourfile doctor`. If that doesn't solve it, find what you see
 2. Copy the link and send it any way you like.
 3. Keep the app open until the other person has the files. Each person who opens the link gets their own copy, and you can see their progress.
 
-Several files arrive together: Chrome and Edge save them into a folder the recipient picks; other browsers download one ZIP file.
+Several files arrive together: Chrome and Edge save them into a folder the recipient picks. Other browsers, phones included, show what arrived with a preview, and **Share** (to Photos, Files or another app) and **Download** (several files as one ZIP).
 
 ### Nearby devices
 
 Open the app on two devices on the same Wi-Fi and they appear in each other's **Nearby** tab, with random names like *Quiet Otter* (change yours in **This device**).
 
 - **Tap a device** to send files, or drop files on it. Use **Send a message** for text, like a link or a password.
+- Each device is shown with its type, such as *iPhone* or *Windows PC*.
 - The other device is asked first. Both screens show the **same six-digit code**; if the codes differ, decline.
+- When the files are there, the other device shows them with a preview, to **Share** or **Download**.
 
 For devices that aren't on the same network:
 

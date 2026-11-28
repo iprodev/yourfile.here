@@ -61,6 +61,17 @@ export class ZipBuilder {
     this.current = null
   }
 
+  /** Adds a whole file whose CRC is already known. The blob itself becomes a part: nothing is copied. */
+  add(name: string, lastModified: number, data: Blob, crc: number): void {
+    this.start(name, lastModified)
+    const cur = this.current!
+    cur.crc = crc
+    cur.size = data.size
+    this.parts.push(data)
+    this.offset += data.size
+    this.end()
+  }
+
   blob(): Blob {
     const central: BlobPart[] = []
     let size = 0
