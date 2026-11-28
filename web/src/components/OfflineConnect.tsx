@@ -308,6 +308,7 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
             Check that both devices are on the same Wi-Fi or hotspot, then start again on both. Some networks keep
             devices apart, as guest Wi-Fi often does; a phone’s hotspot works instead.
           </p>
+          {step.report && <Apart report={step.report} />}
           {step.report && <Details report={step.report} />}
           <div className="modal__actions">
             <button className="button button--quiet" onClick={close}>
@@ -327,6 +328,31 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
         </>
       )}
     </Modal>
+  )
+}
+
+/** The /24 networks of the private IPv4 addresses in a code, e.g. "192.168.1". */
+function localNetworks(addresses: string[]): string[] {
+  return addresses
+    .filter((a) => /^(10\.\d+|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d+\.\d+$/.test(a))
+    .map((a) => a.split('.').slice(0, 3).join('.'))
+}
+
+/**
+ * When the two codes' local addresses are on different networks (say
+ * 192.168.1.x and 192.168.2.x: a second router, a mesh point or a guest
+ * network), that's almost certainly why: say so plainly.
+ */
+function Apart({ report }: { report: OfflineDiagnostics }) {
+  const ours = localNetworks(report.sent)
+  const theirs = localNetworks(report.received)
+  if (!ours.length || !theirs.length || ours.some((n) => theirs.includes(n))) return null
+  return (
+    <p className="notice notice--alert">
+      The two devices are on different local networks ({ours[0]}.x here, {theirs[0]}.x on the other), so they can’t
+      reach each other directly. This often happens with a second router, a mesh point or a guest network. Connect
+      both to the same Wi-Fi name, or one to the other’s hotspot.
+    </p>
   )
 }
 

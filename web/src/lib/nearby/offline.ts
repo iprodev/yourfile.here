@@ -166,10 +166,13 @@ export class OfflineLink {
         if (!sent && !came) return
         const local = byId.get(s.localCandidateId as string)
         const remote = byId.get(s.remoteCandidateId as string)
+        // Safari leaves the address out of its stats; then the kind and port say what it was.
         const where = (c?: Record<string, unknown>) => {
-          const address = String(c?.address ?? c?.ip ?? '?')
-          const kind = c?.candidateType === 'prflx' ? ' (seen)' : c?.candidateType === 'srflx' ? ' (public)' : ''
+          const address = (c?.address ?? c?.ip) as string | undefined
+          const type = String(c?.candidateType ?? '?')
+          const kind = type === 'prflx' ? ' (seen)' : type === 'srflx' ? ' (public)' : ''
           const net = c?.networkType && c.networkType !== 'unknown' ? ` (${c.networkType})` : ''
+          if (!address) return `${type}${c?.port ? ` port ${c.port}` : ''}${net}`
           return `${mask(address)}${kind}${net}`
         }
         lines.push(
