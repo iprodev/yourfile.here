@@ -157,14 +157,23 @@ snapshot_sites() { # snapshot_sites OUR_DOMAIN -> "name http:code,https:code" li
   done < <(other_sites "$1")
 }
 
-render_site() { # render_site DOMAIN PORT [CERT KEY] > file
-  local cf=""
-  local v4 v6
-  v4=$(curl -fsS --max-time 6 https://www.cloudflare.com/ips-v4 2>/dev/null || true)
-  v6=$(curl -fsS --max-time 6 https://www.cloudflare.com/ips-v6 2>/dev/null || true)
-  if [[ "$v4" == *"/"* && "$v6" == *"/"* ]]; then
-    cf=$(printf '%s\n%s\n' "$v4" "$v6" | grep '/' | sed 's/^/    set_real_ip_from /; s/$/;/')
+# Cloudflare's current address ranges, fetched once per run. Empty if they
+# can't be fetched; the template's built-in list is used then.
+CF_RANGES=""
+cf_ranges() {
+  if [[ -z "$CF_RANGES" ]]; then
+    local v4 v6 cidr='^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$|^[0-9a-fA-F:]+/[0-9]{1,3}$'
+    v4=$(curl -fsS --max-time 6 https://www.cloudflare.com/ips-v4 2>/dev/null | tr -d '\r' | grep -E "$cidr" || true)
+    v6=$(curl -fsS --max-time 6 https://www.cloudflare.com/ips-v6 2>/dev/null | tr -d '\r' | grep -E "$cidr" || true)
+    if (($(wc -l <<<"$v4") >= 5 && $(wc -l <<<"$v6") >= 3)); then CF_RANGES=$(printf '%s\n%s' "$v4" "$v6"); else CF_RANGES="-"; fi
   fi
+  [[ "$CF_RANGES" == "-" ]] || printf '%s\n' "$CF_RANGES"
+}
+
+render_site() { # render_site DOMAIN PORT [CERT KEY] > file
+  local cf
+  cf_ranges >/dev/null # fills the cache in this shell
+  cf=$(cf_ranges | sed 's/^/    set_real_ip_from /; s/$/;/')
   awk -v domain="$1" -v port="$2" -v crt="${3:-}" -v key="${4:-}" -v cf="$cf" -v ipv6="$(has_ipv6 && echo 1 || echo 0)" '
     /# BEGIN cloudflare/ { print; if (cf != "") { print cf; skip = 1 }; next }
     /# END cloudflare/   { skip = 0 }
@@ -263,10 +272,25 @@ fw_open() { # fw_open RULE... (ufw style: 3478/udp, 49160:49200/udp)
 # The API token comes from CF_API_TOKEN. It's passed to curl on stdin, so it
 # never shows up in the process list, and it's never written to disk.
 
+# When Cloudflare says to slow down (HTTP 429, error 971), waits as long as
+# it asks (or a growing pause) and tries again, up to 6 times.
 cf_api() { # cf_api METHOD PATH [JSON] -> response body
-  local args=(-sS --max-time 30 -K- -X "$1" -H 'Content-Type: application/json')
+  local out hdr code wait try
+  out=$(mktemp) hdr=$(mktemp)
+  local args=(-sS --max-time 30 -K- -X "$1" -H 'Content-Type: application/json' -o "$out" -D "$hdr" -w '%{http_code}')
   [[ -n "${3:-}" ]] && args+=(--data "$3")
-  curl "${args[@]}" "$CF_API_BASE$2" <<<"header = \"Authorization: Bearer $CF_API_TOKEN\"" 2>/dev/null || true
+  for ((try = 1; try <= 6; try++)); do
+    code=$(curl "${args[@]}" "$CF_API_BASE$2" <<<"header = \"Authorization: Bearer $CF_API_TOKEN\"" 2>/dev/null || true)
+    if [[ "$code" != 429 ]] && ! grep -q '"code": *971' "$out" 2>/dev/null; then break; fi
+    ((try == 6)) && break
+    wait=$(tr -d '\r' <"$hdr" | awk -F': *' 'tolower($1) == "retry-after" { print int($2) }' | tail -n1)
+    [[ "$wait" =~ ^[0-9]+$ ]] && ((wait > 0)) || wait=$((try * 15))
+    ((wait > 120)) && wait=120
+    printf '  %s… Cloudflare asked to slow down; waiting %s seconds%s\n' "$DIM" "$wait" "$N" >&2
+    sleep "$wait"
+  done
+  cat "$out"
+  rm -f "$out" "$hdr"
 }
 
 json_get() { # json_get a.0.b <<<json -> that value, or nothing
