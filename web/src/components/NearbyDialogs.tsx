@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { formatBytes } from '../lib/bytes'
+import { formatBytes, speedAndRoute } from '../lib/bytes'
 import type { NearbyPeer } from '../lib/nearby/lobby'
 import { MAX_TEXT_CHARS, totalSize } from '../lib/transfer/protocol'
 import { canStreamToDisk } from '../lib/transfer/sinks'
@@ -113,6 +113,7 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
           <p className="notice">
             {total ? Math.floor((request.received / total) * 100) : 100}%, {formatBytes(request.received)} of{' '}
             {formatBytes(total)}
+            {speedAndRoute(request.rate, request.route)}
           </p>
           <div className="modal__actions">
             <button className="button button--quiet" onClick={nearby.dismiss}>

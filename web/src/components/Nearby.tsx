@@ -1,5 +1,5 @@
 import { type CSSProperties, type DragEvent, useState } from 'react'
-import { formatBytes } from '../lib/bytes'
+import { formatBytes, speedAndRoute } from '../lib/bytes'
 import type { DeviceKind } from '../lib/nearby/identity'
 import type { NearbyPeer } from '../lib/nearby/lobby'
 import type { OutgoingView } from '../pages/useNearby'
@@ -226,7 +226,7 @@ function describe(peer: NearbyPeer, status?: OutgoingView): string {
         return status.isText ? 'Sending, code' : 'Waiting for them to accept, code'
       case 'sending': {
         const pct = status.total ? Math.floor((status.confirmed / status.total) * 100) : 100
-        return `Sending ${pct}%, ${formatBytes(status.confirmed)} of ${formatBytes(status.total)}`
+        return `Sending ${pct}%, ${formatBytes(status.confirmed)} of ${formatBytes(status.total)}${speedAndRoute(status.rate, status.route)}`
       }
       case 'delivered':
         return status.isText ? 'Message delivered' : 'Sent'

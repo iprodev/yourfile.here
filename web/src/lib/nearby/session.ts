@@ -1,5 +1,5 @@
 import type { Bytes } from '../bytes'
-import { PeerLink, fingerprintOf } from '../rtc'
+import { PeerLink, type Route, fingerprintOf, routeOf } from '../rtc'
 import { SerialQueue, type SignalData } from '../signaling'
 import { plainCodec, sendOn, wireFor } from '../transfer/channel'
 import { Incoming, type IncomingError } from '../transfer/incoming'
@@ -15,6 +15,8 @@ interface Common {
   sid: string
   iceServers: RTCIceServer[]
   signal(data: NearbySignal): void
+  /** How the data travels, once the two are connected. */
+  onRoute?(route: Route): void
 }
 
 interface SenderOptions extends Common {
@@ -173,6 +175,7 @@ export class NearbySession {
   private async verified(code: string): Promise<void> {
     const dc = this.dc!
     const opts = this.opts
+    void routeOf(this.link.pc).then((route) => route && opts.onRoute?.(route))
     if (opts.role === 'sender') {
       opts.onCode(code)
       this.outgoing = new Outgoing({

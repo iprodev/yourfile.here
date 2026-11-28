@@ -3,6 +3,7 @@ import { type Pairing, deviceKind, loadName, loadPairings, saveName, savePairing
 import { LobbyClient, type LobbyStatus, type NearbyPeer } from '../lib/nearby/lobby'
 import { type OfflineLink, offlineIceServers } from '../lib/nearby/offline'
 import { type NearbySignal, NearbySession, type SessionError } from '../lib/nearby/session'
+import type { Route } from '../lib/rtc'
 import { type SignalData, loadIceServers } from '../lib/signaling'
 import type { OutgoingPhase } from '../lib/transfer/outgoing'
 import { type Offer, totalSize } from '../lib/transfer/protocol'
@@ -16,6 +17,9 @@ export interface OutgoingView {
   code?: string
   isText: boolean
   error?: SessionError
+  route?: Route
+  /** Bytes per second, lately. */
+  rate?: number
 }
 
 export interface IncomingView {
@@ -27,6 +31,8 @@ export interface IncomingView {
   received: number
   mode?: Sink['mode']
   error?: SessionError
+  route?: Route
+  rate?: number
 }
 
 export interface PairCode {
@@ -35,6 +41,18 @@ export interface PairCode {
 }
 
 const MAX_WAITING_REQUESTS = 3
+
+/** Bytes per second over the last few seconds of a transfer. */
+function speedometer() {
+  const samples: { t: number; bytes: number }[] = []
+  return (bytes: number): number | undefined => {
+    const t = performance.now()
+    samples.push({ t, bytes })
+    while (samples.length > 2 && t - samples[0].t > 3000) samples.shift()
+    const first = samples[0]
+    return t - first.t > 500 ? ((bytes - first.bytes) * 1000) / (t - first.t) : undefined
+  }
+}
 
 function randomId(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')
@@ -137,11 +155,13 @@ export function useNearby() {
       sessions.current.set(sid, entry)
       void iceFor(from).then((iceServers) => {
         const fromName = peersRef.current.find((p) => p.id === from)?.name ?? 'A nearby device'
+        const speed = speedometer()
         const session = new NearbySession({
           role: 'receiver',
           sid,
           iceServers,
           signal: (d) => route(from, d),
+          onRoute: (r) => patchRequest(sid, { route: r }),
           onRequest: (code, offer) => {
             setRequests((prev) =>
               prev.filter((r) => r.phase === 'asking' || r.phase === 'saving' || r.phase === 'message').length >=
@@ -153,7 +173,7 @@ export function useNearby() {
                   ],
             )
           },
-          onProgress: (bytes) => patchRequest(sid, { received: bytes }),
+          onProgress: (bytes) => patchRequest(sid, { received: bytes, rate: speed(bytes) }),
           onDone: () => {
             setRequests((prev) => prev.map((r) => (r.sid === sid && r.phase !== 'message' ? { ...r, phase: 'done' } : r)))
             forget(sid, 2000)
@@ -257,6 +277,7 @@ export function useNearby() {
         forget(sid, 2000)
         setTimeout(() => setOutgoing((prev) => (prev[peerId]?.sid === sid ? omit(prev, peerId) : prev)), 6000)
       }
+      const speed = speedometer()
       const session = new NearbySession({
         role: 'sender',
         sid,
@@ -265,9 +286,10 @@ export function useNearby() {
         iceServers: await iceFor(peerId),
         signal: (d) => route(peerId, d),
         onCode: (code) => patchOutgoing(peerId, sid, { code }),
+        onRoute: (r) => patchOutgoing(peerId, sid, { route: r }),
         onProgress: (p) => {
           if (p.phase === 'delivered' || p.phase === 'declined' || p.phase === 'failed') finish({ ...p })
-          else patchOutgoing(peerId, sid, { ...p })
+          else patchOutgoing(peerId, sid, { ...p, rate: p.phase === 'sending' ? speed(p.confirmed) : undefined })
         },
         onError: (kind) => finish({ phase: 'failed', error: kind }),
       })

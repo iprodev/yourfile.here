@@ -12,6 +12,21 @@ export function formatBytes(n: number): string {
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[i]}`
 }
 
+/** "2.1 MB/s", for a transfer's speed. */
+export function formatRate(bytesPerSecond: number): string {
+  return `${formatBytes(Math.max(0, Math.round(bytesPerSecond)))}/s`
+}
+
+/** How a transfer's data travels, in words. */
+export function describeRoute(route: 'local' | 'internet' | 'relay'): string {
+  return route === 'local' ? 'on your network' : route === 'internet' ? 'over the internet' : 'through the relay'
+}
+
+/** ", 2.1 MB/s, on your network", or less when either isn't known yet. */
+export function speedAndRoute(rate?: number, route?: 'local' | 'internet' | 'relay'): string {
+  return `${rate !== undefined ? `, ${formatRate(rate)}` : ''}${route ? `, ${describeRoute(route)}` : ''}`
+}
+
 export function toBase64Url(bytes: Uint8Array): string {
   let bin = ''
   for (const b of bytes) bin += String.fromCharCode(b)

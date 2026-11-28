@@ -140,6 +140,39 @@ export class PeerLink {
   }
 }
 
+/** How a connection's data travels: within the local network, across the internet, or through the relay. */
+export type Route = 'local' | 'internet' | 'relay'
+
+const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd]|fe80:)/i
+
+/** The route of a connection's selected address pair, or null if there isn't one yet. */
+export async function routeOf(pc: RTCPeerConnection): Promise<Route | null> {
+  try {
+    const stats = await pc.getStats()
+    const byId = new Map<string, Record<string, unknown>>()
+    stats.forEach((s: Record<string, unknown>) => byId.set(s.id as string, s))
+    let pair: Record<string, unknown> | undefined
+    byId.forEach((s) => {
+      if (s.type === 'transport' && s.selectedCandidatePairId) pair = byId.get(s.selectedCandidatePairId as string)
+    })
+    if (!pair) {
+      byId.forEach((s) => {
+        if (s.type === 'candidate-pair' && s.state === 'succeeded' && (s.nominated || s.selected)) pair ??= s
+      })
+    }
+    if (!pair) return null
+    const ends = [byId.get(pair.localCandidateId as string), byId.get(pair.remoteCandidateId as string)]
+    if (ends.some((c) => c?.candidateType === 'relay')) return 'relay'
+    if (ends.some((c) => c?.candidateType === 'srflx')) return 'internet'
+    const addresses = ends.map((c) => (c?.address ?? c?.ip) as string | undefined)
+    // Safari leaves addresses out: two host or peer-reflexive ends are as close as it says.
+    if (addresses.some((a) => a && !a.endsWith('.local') && !PRIVATE.test(a))) return 'internet'
+    return 'local'
+  } catch {
+    return null
+  }
+}
+
 /** The DTLS certificate fingerprint from an SDP, e.g. "sha-256 AB:CD:…". */
 export function fingerprintOf(sdp: string | undefined): string {
   const match = sdp?.match(/^a=fingerprint:(\S+) (\S+)/im)

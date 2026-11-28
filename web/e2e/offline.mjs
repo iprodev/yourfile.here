@@ -165,7 +165,8 @@ try {
   await (await (await tile(alpha, 'Beta Owl')).$('input[type=file]')).uploadFile(big.path)
   await beta.waitForSelector('dialog.incoming[open]', { timeout: 30_000 })
   await clickText(beta, 'Save file', 'dialog.incoming[open]')
-  await waitStatus(alpha, 'Beta Owl', /^Sending/)
+  // The sender sees how fast it goes and which way the data travels.
+  await waitStatus(alpha, 'Beta Owl', /^Sending \d+%, .* (KB|MB)\/s, (on your network|over the internet|through the relay)$/)
   server.kill('SIGKILL')
   await alpha.waitForSelector('.chip__dot--offline', { timeout: 15_000 })
   assert.deepEqual(await tiles(alpha), ['Beta Owl'])
