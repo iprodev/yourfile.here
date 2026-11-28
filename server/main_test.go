@@ -45,3 +45,19 @@ func TestAppHandlerCaching(t *testing.T) {
 		}
 	}
 }
+
+func TestSecurityHeaders(t *testing.T) {
+	h := securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	policy := rec.Header().Get("Permissions-Policy")
+	// Connect offline scans a QR code with the camera; nothing else is allowed.
+	for _, want := range []string{"camera=(self)", "microphone=()", "geolocation=()"} {
+		if !strings.Contains(policy, want) {
+			t.Errorf("Permissions-Policy %q lacks %q", policy, want)
+		}
+	}
+	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") {
+		t.Errorf("Content-Security-Policy %q", csp)
+	}
+}

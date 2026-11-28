@@ -79,6 +79,13 @@ function WhatPage({ onOpen }: PageProps) {
         once with a six-digit code, or meet in a temporary room.
       </p>
 
+      <h3>No internet? Connect offline</h3>
+      <p>
+        Two devices on the same Wi-Fi or a phone’s hotspot can connect without the internet: one shows a QR code, the
+        other scans it, then the other way round. Files then go straight across your network, and our server isn’t
+        involved at all.
+      </p>
+
       <h3>What the server does</h3>
       <p>
         It only introduces the two devices, so they can connect directly. When a direct connection isn’t possible, the
@@ -170,6 +177,13 @@ function PrivacyPage({ onOpen }: PageProps) {
           own privacy policy
         </a>
         .
+      </p>
+
+      <h3>Connect offline</h3>
+      <p>
+        Connecting offline uses your camera only to read the other device’s QR code, and only while the scanner is
+        open. The picture is read on your device and never recorded or sent anywhere. The codes contain what a direct
+        connection needs (local network addresses and one-time connection keys) and pass only between the two devices.
       </p>
 
       <h3>On your device</h3>

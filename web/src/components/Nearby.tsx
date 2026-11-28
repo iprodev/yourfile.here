@@ -238,7 +238,9 @@ function describe(peer: NearbyPeer, status?: OutgoingView): string {
           : 'Couldn’t connect. Try again.'
     }
   }
-  const via = peer.via.map((v) => (v === 'network' ? 'On this network' : v === 'paired' ? 'Paired' : `Room ${peer.room}`))
+  const via = peer.via.map((v) =>
+    v === 'network' ? 'On this network' : v === 'paired' ? 'Paired' : v === 'offline' ? 'Connected offline' : `Room ${peer.room}`,
+  )
   return via.join(', ')
 }
 

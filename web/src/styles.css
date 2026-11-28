@@ -2558,6 +2558,198 @@ a {
   }
 }
 
+/* Connect offline ------------------------------------------------------------------- */
+
+.chip__dot--offline {
+  background: #e9a23b;
+}
+
+.choices {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.875rem;
+  width: 100%;
+  padding: 0.75rem;
+  border: 0;
+  border-radius: 1.25rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.choice .row__icon {
+  background: var(--gradient);
+  color: var(--on-gradient);
+}
+
+.choice .row__sub {
+  color: var(--ink-soft);
+}
+
+@media (hover: hover) {
+  .choice:hover {
+    background: var(--surface-2);
+  }
+}
+
+.choice:active {
+  transform: scale(0.99);
+}
+
+.choice:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.choice--card {
+  margin-top: 0.25rem;
+}
+
+/* The way forward when there's no internet. */
+.choice--lead,
+.choice--lead:hover {
+  background: var(--gradient);
+  color: var(--on-gradient);
+}
+
+.choice--lead .row__icon {
+  background: var(--on-gradient);
+  color: var(--row-icon-ink);
+}
+
+.choice--lead .row__sub {
+  color: var(--on-gradient-soft);
+}
+
+.offline__center {
+  text-align: center;
+}
+
+.offline__small {
+  font-size: 0.8125rem;
+}
+
+.modal .offline__small {
+  margin-top: 0.75rem;
+}
+
+/* Always dark on white with a quiet zone: what every camera reads best. */
+.qr {
+  width: min(17rem, 100%);
+  margin: 0.25rem auto 0;
+  padding: 1rem;
+  border-radius: 1.25rem;
+  background: #ffffff;
+}
+
+.qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  fill: #000000;
+}
+
+.scanner {
+  position: relative;
+  width: min(17rem, 100%);
+  aspect-ratio: 1;
+  margin: 0.25rem auto 0;
+  border-radius: 1.25rem;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.scanner video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.scanner--live video {
+  opacity: 1;
+}
+
+/* Corner marks to aim with. */
+.scanner__frame {
+  position: absolute;
+  inset: 14%;
+  border-radius: 0.75rem;
+  background:
+    linear-gradient(var(--green), var(--green)) top left / 1.75rem 3px,
+    linear-gradient(var(--green), var(--green)) top left / 3px 1.75rem,
+    linear-gradient(var(--green), var(--green)) top right / 1.75rem 3px,
+    linear-gradient(var(--green), var(--green)) top right / 3px 1.75rem,
+    linear-gradient(var(--green), var(--green)) bottom left / 1.75rem 3px,
+    linear-gradient(var(--green), var(--green)) bottom left / 3px 1.75rem,
+    linear-gradient(var(--green), var(--green)) bottom right / 1.75rem 3px,
+    linear-gradient(var(--green), var(--green)) bottom right / 3px 1.75rem;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
+.scanner--off {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.75rem;
+  aspect-ratio: auto;
+  min-height: 11rem;
+  padding: 1.25rem;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.scanner--off p {
+  margin: 0;
+}
+
+.scanner--off .icon {
+  width: 2rem;
+  height: 2rem;
+  color: var(--ink);
+}
+
+.offline__paste {
+  margin-top: 0.875rem;
+  font-size: 0.875rem;
+}
+
+.offline__paste summary {
+  width: fit-content;
+  margin: 0 auto;
+  color: var(--ink-soft);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.offline__paste form {
+  margin-top: 0.75rem;
+  justify-items: stretch;
+}
+
+.offline__field {
+  min-height: 5.5rem;
+  font-size: 0.8125rem;
+  word-break: break-all;
+}
+
+.offline__wait {
+  padding: 1.5rem 0 0.5rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

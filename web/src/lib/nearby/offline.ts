@@ -1,0 +1,284 @@
+import type { DeviceKind } from './identity'
+import type { NearbySignal } from './session'
+
+/**
+ * Connect offline: two devices on the same Wi-Fi or hotspot connect without
+ * the server by showing each other a QR code.
+ *
+ * The inviting device shows an offer (its ICE credentials, DTLS certificate
+ * fingerprint and local addresses); the other scans it and shows its answer;
+ * the inviter scans that. The result is a direct WebRTC connection with a
+ * small control channel, which then does the server's job for this pair:
+ * names, and the setup messages for each transfer. Transfers run exactly as
+ * with the server (same verification code, same encryption).
+ *
+ * Only what a connection needs goes into a code, so it stays small enough to
+ * scan easily (about 200 characters); the full session description is
+ * rebuilt from it on the other side.
+ */
+
+const PREFIX = 'YF1'
+const GATHER_MS = 3_000
+const MAX_CANDIDATES = 4
+const KINDS: DeviceKind[] = ['desktop', 'mobile', 'tablet']
+
+export type OfflineCodeProblem = 'not-ours' | 'is-invite' | 'is-answer'
+
+export class OfflineCodeError extends Error {
+  constructor(readonly problem: OfflineCodeProblem) {
+    super(problem)
+  }
+}
+
+export interface OfflineHello {
+  name: string
+  device: DeviceKind
+}
+
+type Control = { t: 'hello'; name: string; device: DeviceKind } | { t: 'signal'; data: NearbySignal } | { t: 'bye' }
+
+interface Handlers {
+  open(): void
+  hello(hello: OfflineHello): void
+  signal(data: NearbySignal): void
+  closed(): void
+}
+
+export class OfflineLink {
+  readonly id = `offline-${hex(crypto.getRandomValues(new Uint8Array(6)))}`
+  readonly pc = new RTCPeerConnection({ iceServers: [] })
+  private control: RTCDataChannel | null = null
+  private listeners: Partial<Handlers>[] = []
+  private ended = false
+
+  private constructor(role: 'invite' | 'join') {
+    this.pc.onconnectionstatechange = () => {
+      if (this.pc.connectionState === 'failed' || this.pc.connectionState === 'closed') this.end()
+    }
+    if (role === 'invite') this.attach(this.pc.createDataChannel('yourfile-offline', { ordered: true }))
+    else this.pc.ondatachannel = (e) => this.attach(e.channel)
+  }
+
+  /** The device that goes first: makes the code to show. */
+  static async invite(): Promise<{ link: OfflineLink; code: string }> {
+    const link = new OfflineLink('invite')
+    try {
+      await link.pc.setLocalDescription(await link.pc.createOffer())
+      await gathered(link.pc)
+      return { link, code: pack('o', link.pc.localDescription?.sdp ?? '') }
+    } catch (err) {
+      link.close()
+      throw err
+    }
+  }
+
+  /** The device that scanned an invitation: makes the code to show back. */
+  static async join(invitation: string): Promise<{ link: OfflineLink; code: string }> {
+    const sdp = unpack(invitation, 'o')
+    const link = new OfflineLink('join')
+    try {
+      await link.pc.setRemoteDescription({ type: 'offer', sdp })
+      await link.pc.setLocalDescription(await link.pc.createAnswer())
+      await gathered(link.pc)
+      return { link, code: pack('a', link.pc.localDescription?.sdp ?? '') }
+    } catch (err) {
+      link.close()
+      throw err
+    }
+  }
+
+  /** The inviter, after scanning the answer. */
+  async accept(answer: string): Promise<void> {
+    await this.pc.setRemoteDescription({ type: 'answer', sdp: unpack(answer, 'a') })
+  }
+
+  /** Adds listeners; returns a function that removes them. */
+  on(handlers: Partial<Handlers>): () => void {
+    this.listeners.push(handlers)
+    if (this.control?.readyState === 'open') handlers.open?.()
+    else if (this.ended) handlers.closed?.()
+    return () => {
+      this.listeners = this.listeners.filter((h) => h !== handlers)
+    }
+  }
+
+  get isOpen(): boolean {
+    return this.control?.readyState === 'open'
+  }
+
+  sendHello(hello: OfflineHello): void {
+    this.send({ t: 'hello', name: hello.name, device: hello.device })
+  }
+
+  sendSignal(data: NearbySignal): void {
+    this.send({ t: 'signal', data })
+  }
+
+  close(): void {
+    this.send({ t: 'bye' })
+    this.end()
+  }
+
+  private send(message: Control): void {
+    if (this.control?.readyState === 'open') this.control.send(JSON.stringify(message))
+  }
+
+  private attach(dc: RTCDataChannel): void {
+    this.control = dc
+    dc.onopen = () => this.emit('open')
+    dc.onclose = () => this.end()
+    dc.onmessage = (e) => {
+      let message: Control
+      try {
+        message = JSON.parse(typeof e.data === 'string' ? e.data : '')
+      } catch {
+        return
+      }
+      if (message.t === 'hello' && typeof message.name === 'string') {
+        const name = message.name.trim().slice(0, 40) || 'A nearby device'
+        const device = KINDS.includes(message.device) ? message.device : 'desktop'
+        this.emit('hello', { name, device })
+      } else if (message.t === 'signal' && message.data && typeof message.data.sid === 'string') {
+        this.emit('signal', message.data)
+      } else if (message.t === 'bye') {
+        this.end()
+      }
+    }
+  }
+
+  private end(): void {
+    if (this.ended) return
+    this.ended = true
+    this.control?.close()
+    this.pc.close()
+    this.emit('closed')
+  }
+
+  private emit<K extends keyof Handlers>(name: K, ...args: Parameters<Handlers[K]>): void {
+    for (const h of [...this.listeners]) (h[name] as ((...a: Parameters<Handlers[K]>) => void) | undefined)?.(...args)
+  }
+}
+
+/** What a scanned code is, if it is one of ours. */
+export function codeKind(code: string): 'invite' | 'answer' | null {
+  const [prefix, kind] = code.trim().split('|')
+  if (prefix !== PREFIX) return null
+  return kind === 'o' ? 'invite' : kind === 'a' ? 'answer' : null
+}
+
+// Code <-> session description ------------------------------------------------
+
+const SETUP = { actpass: 'p', active: 'a', passive: 's' } as const
+const SETUP_BACK: Record<string, string> = { p: 'actpass', a: 'active', s: 'passive' }
+
+function pack(kind: 'o' | 'a', sdp: string): string {
+  const ufrag = line(sdp, /^a=ice-ufrag:(\S+)/m)
+  const pwd = line(sdp, /^a=ice-pwd:(\S+)/m)
+  const fingerprint = line(sdp, /^a=fingerprint:sha-256 (\S+)/im)
+  const setup = SETUP[line(sdp, /^a=setup:(\w+)/m) as keyof typeof SETUP]
+  const mid = line(sdp, /^a=mid:(\S+)/m)
+  const candidates: string[] = []
+  for (const m of sdp.matchAll(/^a=candidate:\S+ 1 udp \d+ (\S+) (\d+) typ (host|srflx)/gim)) {
+    const entry = `${m[1]} ${m[2]}`
+    if (!candidates.includes(entry)) candidates.push(entry)
+  }
+  if (!setup || candidates.length === 0) throw new Error('nothing to connect to')
+  const fp = new Uint8Array(fingerprint.split(':').map((h) => parseInt(h, 16)))
+  return [PREFIX, kind, ufrag, pwd, base64url(fp), setup, mid, candidates.slice(0, MAX_CANDIDATES).join(',')].join('|')
+}
+
+/** Rebuilds a session description from a code. Everything is checked: a code is something anyone can show. */
+function unpack(code: string, expect: 'o' | 'a'): string {
+  const parts = code.trim().split('|')
+  if (parts.length !== 8 || parts[0] !== PREFIX) throw new OfflineCodeError('not-ours')
+  const [, kind, ufrag, pwd, fp64, setupChar, mid, candidateList] = parts
+  if (kind !== expect) {
+    if (kind === 'o') throw new OfflineCodeError('is-invite')
+    if (kind === 'a') throw new OfflineCodeError('is-answer')
+    throw new OfflineCodeError('not-ours')
+  }
+  const fp = fromBase64url(fp64)
+  const setup = SETUP_BACK[setupChar]
+  const ice = /^[A-Za-z0-9+/]{4,256}$/
+  const candidates = candidateList.split(',').map((c) => c.split(' '))
+  const valid =
+    ice.test(ufrag) &&
+    ice.test(pwd) &&
+    fp?.length === 32 &&
+    setup !== undefined &&
+    /^[A-Za-z0-9_-]{1,16}$/.test(mid) &&
+    candidates.length > 0 &&
+    candidates.length <= MAX_CANDIDATES &&
+    candidates.every(
+      ([address, port, extra]) =>
+        extra === undefined && /^[A-Za-z0-9.:-]{2,64}$/.test(address ?? '') && /^\d{1,5}$/.test(port ?? '') && +port > 0 && +port < 65536,
+    )
+  if (!valid || !fp) throw new OfflineCodeError('not-ours')
+
+  const fingerprint = Array.from(fp, (b) => b.toString(16).padStart(2, '0').toUpperCase()).join(':')
+  return [
+    'v=0',
+    'o=- 4611731400430051336 2 IN IP4 127.0.0.1',
+    's=-',
+    't=0 0',
+    `a=group:BUNDLE ${mid}`,
+    'a=msid-semantic: WMS',
+    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+    'c=IN IP4 0.0.0.0',
+    `a=ice-ufrag:${ufrag}`,
+    `a=ice-pwd:${pwd}`,
+    'a=ice-options:trickle',
+    `a=fingerprint:sha-256 ${fingerprint}`,
+    `a=setup:${setup}`,
+    `a=mid:${mid}`,
+    'a=sctp-port:5000',
+    'a=max-message-size:262144',
+    ...candidates.map(([address, port], i) => `a=candidate:${i + 1} 1 udp ${2122260223 - i} ${address} ${port} typ host generation 0`),
+    'a=end-of-candidates',
+    '',
+  ].join('\r\n')
+}
+
+function line(sdp: string, re: RegExp): string {
+  const m = sdp.match(re)
+  if (!m) throw new Error(`missing ${re.source}`)
+  return m[1]
+}
+
+/** Resolves once every local address is in the description (or after a few seconds). */
+function gathered(pc: RTCPeerConnection): Promise<void> {
+  if (pc.iceGatheringState === 'complete') return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(done, GATHER_MS)
+    function done() {
+      window.clearTimeout(timer)
+      pc.removeEventListener('icegatheringstatechange', check)
+      resolve()
+    }
+    function check() {
+      if (pc.iceGatheringState === 'complete') done()
+    }
+    pc.addEventListener('icegatheringstatechange', check)
+  })
+}
+
+function hex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function base64url(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
+}
+
+function fromBase64url(text: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(text)) return null
+  try {
+    const raw = atob(text.replace(/-/g, '+').replace(/_/g, '/') + '=')
+    return Uint8Array.from(raw, (c) => c.charCodeAt(0))
+  } catch {
+    return null
+  }
+}

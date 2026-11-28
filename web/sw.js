@@ -39,6 +39,28 @@ self.addEventListener('activate', (event) => {
   )
 })
 
+// Wi-Fi with no way out can leave a request hanging for a long time; after
+// this long, open the saved copy (Connect offline works without the server).
+const PAGE_WAIT_MS = 3500
+
+async function page(request) {
+  const network = fetch(request)
+  const saved = await caches.match('/', { cacheName: SHELL })
+  if (!saved) return network
+  network.catch(() => {}) // a late failure after the saved copy was used
+  let timer
+  const slow = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(saved), PAGE_WAIT_MS)
+  })
+  try {
+    return await Promise.race([network, slow])
+  } catch {
+    return saved
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event
   const url = new URL(request.url)
@@ -55,7 +77,7 @@ self.addEventListener('fetch', (event) => {
   // Pages: the network first, so an online visit always gets the newest
   // version; the saved copy of this version when offline.
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(() => caches.match('/', { cacheName: SHELL })))
+    event.respondWith(page(request))
     return
   }
 

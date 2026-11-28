@@ -4,7 +4,7 @@ export interface NearbyPeer {
   id: string
   name: string
   device: DeviceKind
-  via: ('network' | 'paired' | 'room')[]
+  via: ('network' | 'paired' | 'room' | 'offline')[]
   room?: string
 }
 
@@ -33,14 +33,26 @@ interface Handlers {
   onStatus(status: LobbyStatus): void
 }
 
+// A network that has Wi-Fi but no way out can leave a socket hanging for
+// minutes; give up sooner, so the page can say it's offline.
+const OPEN_TIMEOUT_MS = 8_000
+
 /** The nearby-mode socket. Reconnects with backoff while the page is open. */
 export class LobbyClient {
   private ws: WebSocket | null = null
   private retry = 0
   private timer = 0
   private closed = false
+  private readonly onOnline = () => {
+    // The network is back: try now instead of waiting out the backoff.
+    if (this.ws?.readyState === WebSocket.OPEN || this.closed) return
+    clearTimeout(this.timer)
+    this.retry = 0
+    this.connect()
+  }
 
   constructor(private readonly handlers: Handlers) {
+    window.addEventListener('online', this.onOnline)
     this.connect()
   }
 
@@ -51,15 +63,23 @@ export class LobbyClient {
   close(): void {
     this.closed = true
     clearTimeout(this.timer)
+    window.removeEventListener('online', this.onOnline)
     this.ws?.close()
   }
 
   private connect(): void {
     this.handlers.onStatus('connecting')
     const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const old = this.ws
+    if (old) {
+      old.onclose = null
+      old.close()
+    }
     const ws = new WebSocket(`${scheme}//${location.host}/ws/nearby`)
     this.ws = ws
+    const giveUp = window.setTimeout(() => ws.close(), OPEN_TIMEOUT_MS)
     ws.onopen = () => {
+      clearTimeout(giveUp)
       this.retry = 0
       ws.send(JSON.stringify({ type: 'hello', ...this.handlers.hello() }))
       this.handlers.onStatus('online')
@@ -72,6 +92,7 @@ export class LobbyClient {
       }
     }
     ws.onclose = () => {
+      clearTimeout(giveUp)
       if (this.ws !== ws || this.closed) return
       this.handlers.onStatus('offline')
       const delay = Math.min(30_000, 1000 * 2 ** this.retry++)

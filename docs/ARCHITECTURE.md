@@ -54,6 +54,21 @@ Signaling is relayed only between devices that can see each other. Wrong pairing
 
 There is no key in a link here, so nearby transfers rely on WebRTC's DTLS encryption, and both screens show a six-digit code to compare. The code is computed from both DTLS certificate fingerprints and a random nonce from each side, so a signaling server that swapped connection details would make the codes differ. Each side commits to its nonce (sends its SHA-256) before seeing the other's, so a man in the middle can't grind certificates or nonces until the codes collide: it gets one one-in-a-million guess per connection.
 
+### Connect offline
+
+Without the server, two devices can't find each other or swap connection details, so the people do it with their cameras (`web/src/lib/nearby/offline.ts`):
+
+1. The first device makes a WebRTC offer with no ICE servers (only local addresses, often as mDNS `.local` names), waits for gathering to finish (at most 3 s) and shows it as a QR code.
+2. The second device scans it, answers, and shows its answer as a QR code. The first scans that. The data channel opens directly over the local network.
+
+A code carries only what a connection needs: `YF1|o or a|ice-ufrag|ice-pwd|DTLS fingerprint (base64url)|setup|mid|up to 4 address port pairs`, about 100 to 200 characters, so the QR code stays small enough to read from a phone screen. The other side rebuilds a full session description from a fixed data-channel template. Every field is validated, since anyone can show a code.
+
+The connection is then a small control channel that does the server's job for this pair: the two devices swap names (`hello`) and relay the setup messages of each transfer (`signal`), and `bye` ends it. Each transfer is an ordinary nearby session on its own peer connection, so it gets the same verification code. Scanning is the trust step here: the scanned codes pin both DTLS certificates of the control channel, and everything after it travels inside that channel.
+
+QR codes are drawn as SVG (`uqr`). Scanning uses the browser's `BarcodeDetector` where it supports QR codes, otherwise `jsQR`, loaded only when needed. The camera runs only while the scanner is open, frames are read in memory and dropped, and the server's `Permissions-Policy` allows the camera for the site itself and nothing else.
+
+A device connected offline that's also listed by the server is shown once, as the direct connection. If the connection to the server drops, a device that a transfer is still going to stays in the list until that transfer ends, and the lobby socket gives up connecting after 8 seconds (Wi-Fi without internet can leave it hanging) and retries as soon as the browser reports it's online again.
+
 On mobile networks, many unrelated people can share one public IPv4 address (carrier-grade NAT), so strangers may see each other's device names. Nothing is sent without the recipient accepting, and pairing or rooms avoid the problem. A device on IPv4 and one on IPv6 don't group automatically even on the same Wi-Fi.
 
 ## Both modes
@@ -68,7 +83,7 @@ On mobile networks, many unrelated people can share one public IPv4 address (car
 
 The web app is a Progressive Web App: a manifest, icons, and a service worker (built from `web/sw.js`).
 
-- The service worker keeps one complete copy of the app per build, so the installed app opens without a network. Page loads go to the network first, so an online visit always gets the newest build; built assets have content hashes and are served from the saved copy. It never touches `/ws`, `/api/`, `/healthz` or `/version.json`.
+- The service worker keeps one complete copy of the app per build, so the installed app opens without a network. Page loads go to the network first, so an online visit always gets the newest build, but after 3.5 seconds without an answer the saved copy opens instead; built assets have content hashes and are served from the saved copy. It never touches `/ws`, `/api/`, `/healthz` or `/version.json`.
 - **Versions and updates.** Every build has an id: a hash of everything that goes into it (sources, `VERSION`, lockfile). The build writes it into the app, into `/sw.js` (with the list of files to keep) and into `/version.json`, which the server sends with `Cache-Control: no-cache`, like `/sw.js` and `index.html`. The app (`web/src/lib/update.ts`) fetches `/version.json` two seconds after it starts, every 30 minutes, when it comes back on screen (at most every 5 minutes) and when the device comes online. When the id differs, it has the browser install the new service worker, which downloads the whole new build but doesn't take over by itself. The app then tells it to take over and reloads, but only when that interrupts nothing: not while a link is live, a transfer is running, a dialog is open or a text field has focus. Otherwise it shows a banner with **Restart now** and reloads once it is idle and hidden. It reloads at most once per build, so a stale cache somewhere can't cause a loop. Rebuilding unchanged sources gives the same id, so `./yourfile update` without changes never reloads anyone.
 - **Share target**: on Android and in desktop Chrome and Edge, the installed app appears in the system share menu. The service worker receives the shared files at `POST /share-target`, parks them in Cache Storage and opens `/?shared=1`, where the app picks them up and makes a link. Shared text opens the Nearby tab ready to send as a message. If the service worker isn't running, the server answers `POST /share-target` with a redirect to the app.
 - iOS can add the app to the home screen but doesn't support share targets for web apps.
@@ -146,7 +161,7 @@ web/
   src/components/    app shell, tabs, slot, dialogs, device tiles
   src/lib/transfer/  protocol, flow control, save targets, ZIP writer
   src/lib/link/      link mode sender and receiver
-  src/lib/nearby/    lobby client, sessions with verification codes, names
+  src/lib/nearby/    lobby client, sessions with verification codes, names, offline links
   src/pages/         the app (Send, Nearby, This device, About) and the receive screen
   src/lib/update.ts  finds new versions and reloads into them when nothing would be cut off
   e2e/               end-to-end tests in real browsers
@@ -164,6 +179,6 @@ The release workflow checks that the tag matches `VERSION`, builds the web app a
 
 ## Roadmap
 
-- QR codes for share links, pairing codes and rooms
+- QR codes for share links, pairing codes and rooms (Connect offline already has them)
 - Streaming downloads in Firefox and Safari through a service worker
 - Localization, including right-to-left languages

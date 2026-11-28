@@ -6,6 +6,7 @@ import { DevicePanel } from '../components/DevicePanel'
 import { Icon, type IconName } from '../components/Icon'
 import { droppedFiles, NearbyStrip, Radar } from '../components/Nearby'
 import { IncomingDialog, MessageComposer } from '../components/NearbyDialogs'
+import { OfflineConnect } from '../components/OfflineConnect'
 import { Pip } from '../components/Pip'
 import type { NearbyPeer } from '../lib/nearby/lobby'
 import { takeShared, useInstall } from '../lib/pwa'
@@ -276,7 +277,9 @@ function NearbyTab({
   onMessage(peer: NearbyPeer): void
   onOpenDevice(): void
 }) {
+  const [offlineOpen, setOfflineOpen] = useState(false)
   const count = nearby.peers.length
+  const offline = nearby.status === 'offline'
   return (
     <div className="tab">
       {draft && <p className="banner">Your shared text is ready. Choose a device and tap Message.</p>}
@@ -284,13 +287,23 @@ function NearbyTab({
         <h1 className="tab__title">Around you</h1>
         <p className="count-pill">
           <span className={`chip__dot chip__dot--${nearby.status}`} aria-hidden="true" />
-          {nearby.status === 'online' ? `${count} nearby` : 'Connecting…'}
+          {count > 0 || nearby.status === 'online' ? `${count} nearby` : offline ? 'Offline' : 'Connecting…'}
         </p>
       </header>
       <div className="nearby-layout">
         <Radar peers={nearby.peers} outgoing={nearby.outgoing} onFiles={nearby.sendFiles} />
         <section className="sheet-card" aria-labelledby="devices-title">
-          {count === 0 ? (
+          {count === 0 && offline ? (
+            <>
+              <h2 className="sheet-card__title" id="devices-title">
+                You’re offline
+              </h2>
+              <p className="sheet-card__text">
+                Without the internet, devices can’t find each other by themselves. Two devices on the same Wi-Fi or
+                hotspot can still connect by scanning each other’s code.
+              </p>
+            </>
+          ) : count === 0 ? (
             <>
               <h2 className="sheet-card__title" id="devices-title">
                 Nobody here yet
@@ -330,7 +343,17 @@ function NearbyTab({
               </p>
             </>
           )}
+          <button className={`choice choice--card${offline && count === 0 ? ' choice--lead' : ''}`} onClick={() => setOfflineOpen(true)}>
+            <span className="row__icon">
+              <Icon name="qr" />
+            </span>
+            <span className="row__text">
+              <span className="row__title">Connect offline</span>
+              <span className="row__sub">Same Wi-Fi or hotspot, no internet needed</span>
+            </span>
+          </button>
         </section>
+        <OfflineConnect open={offlineOpen} onClose={() => setOfflineOpen(false)} nearby={nearby} />
       </div>
     </div>
   )

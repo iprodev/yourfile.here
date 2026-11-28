@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type Pairing, deviceKind, loadName, loadPairings, saveName, savePairings } from '../lib/nearby/identity'
 import { LobbyClient, type LobbyStatus, type NearbyPeer } from '../lib/nearby/lobby'
+import type { OfflineLink } from '../lib/nearby/offline'
 import { type NearbySignal, NearbySession, type SessionError } from '../lib/nearby/session'
 import { type SignalData, loadIceServers } from '../lib/signaling'
 import type { OutgoingPhase } from '../lib/transfer/outgoing'
@@ -39,11 +40,16 @@ function randomId(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-/** Nearby mode: presence, pairing, rooms, and transfers to and from nearby devices. */
+/**
+ * Nearby mode: presence, pairing, rooms, and transfers to and from nearby
+ * devices. Devices come from the server (same network, paired, rooms) and
+ * from offline links (two devices that scanned each other's code).
+ */
 export function useNearby() {
   const [status, setStatus] = useState<LobbyStatus>('connecting')
   const [myName, setMyName] = useState(loadName)
-  const [peers, setPeers] = useState<NearbyPeer[]>([])
+  const [lobbyPeers, setLobbyPeers] = useState<NearbyPeer[]>([])
+  const [offlinePeers, setOfflinePeers] = useState<NearbyPeer[]>([])
   const [outgoing, setOutgoing] = useState<Record<string, OutgoingView>>({})
   const [requests, setRequests] = useState<IncomingView[]>([])
   const [pairings, setPairings] = useState<Pairing[]>(loadPairings)
@@ -54,12 +60,37 @@ export function useNearby() {
   const [roomError, setRoomError] = useState<string | null>(null)
 
   const lobby = useRef<LobbyClient | null>(null)
+  const links = useRef(new Map<string, OfflineLink>())
   const sessions = useRef(new Map<string, { session: NearbySession | null; pending: SignalData[] }>())
+  // The last details the server gave for each device, so a device we're
+  // sending to stays on screen if the connection to the server drops.
+  const lastSeen = useRef(new Map<string, NearbyPeer>())
   const nameRef = useRef(myName)
   const pairingsRef = useRef(pairings)
-  const peersRef = useRef(peers)
+  const outgoingRef = useRef(outgoing)
   nameRef.current = myName
   pairingsRef.current = pairings
+  outgoingRef.current = outgoing
+
+  const peers = useMemo(() => {
+    const list = [...lobbyPeers]
+    // Still sending to a device the server no longer lists (it went offline,
+    // or this device did): keep it, in place of the entry it may have come
+    // back as, until the transfer ends.
+    for (const id of Object.keys(outgoing)) {
+      const seen = lastSeen.current.get(id)
+      if (!seen || list.some((p) => p.id === id)) continue
+      const twin = list.findIndex((p) => p.name === seen.name && p.device === seen.device)
+      if (twin >= 0) list.splice(twin, 1, seen)
+      else list.push(seen)
+    }
+    // A device connected offline is reached directly, so it replaces its
+    // entry from the server rather than showing twice.
+    const direct = list.filter((p) => !offlinePeers.some((o) => o.name === p.name && o.device === p.device))
+    return [...direct, ...offlinePeers]
+  }, [lobbyPeers, offlinePeers, outgoing])
+
+  const peersRef = useRef(peers)
   peersRef.current = peers
 
   const patchOutgoing = useCallback((peerId: string, sid: string, patch: Partial<OutgoingView>) => {
@@ -74,21 +105,98 @@ export function useNearby() {
     setTimeout(() => sessions.current.delete(sid), delay)
   }, [])
 
+  /** A transfer's setup messages go over the offline link to that device, otherwise through the server. */
+  const route = useCallback((to: string, data: NearbySignal) => {
+    const link = links.current.get(to)
+    if (link) link.sendSignal(data)
+    else lobby.current?.send({ type: 'signal', to, data })
+  }, [])
+
+  // Offline devices are on the same network with no way out: they only need
+  // their local addresses.
+  const iceFor = useCallback(
+    (peerId: string): Promise<RTCIceServer[]> => (links.current.has(peerId) ? Promise.resolve([]) : loadIceServers()),
+    [],
+  )
+
+  const onSignal = useCallback(
+    (from: string, data: unknown) => {
+      const msg = data as Partial<NearbySignal> | null
+      if (!msg || typeof msg.sid !== 'string') return
+      const { sid, ...signal } = msg as NearbySignal
+      const known = sessions.current.get(sid)
+      if (known) {
+        if (known.session) known.session.handleSignal(signal)
+        else known.pending.push(signal)
+        return
+      }
+      if (!('sdp' in signal) || signal.sdp?.type !== 'offer') return
+      if (sessions.current.size >= MAX_WAITING_REQUESTS * 2) return
+
+      const entry = { session: null as NearbySession | null, pending: [signal] as SignalData[] }
+      sessions.current.set(sid, entry)
+      void iceFor(from).then((iceServers) => {
+        const fromName = peersRef.current.find((p) => p.id === from)?.name ?? 'A nearby device'
+        const session = new NearbySession({
+          role: 'receiver',
+          sid,
+          iceServers,
+          signal: (d) => route(from, d),
+          onRequest: (code, offer) => {
+            setRequests((prev) =>
+              prev.filter((r) => r.phase === 'asking' || r.phase === 'saving' || r.phase === 'message').length >=
+              MAX_WAITING_REQUESTS
+                ? prev
+                : [
+                    ...prev,
+                    { sid, from: fromName, code, offer, phase: offer.files.length ? 'asking' : 'message', received: 0 },
+                  ],
+            )
+          },
+          onProgress: (bytes) => patchRequest(sid, { received: bytes }),
+          onDone: () => {
+            setRequests((prev) => prev.map((r) => (r.sid === sid && r.phase !== 'message' ? { ...r, phase: 'done' } : r)))
+            forget(sid, 2000)
+          },
+          onError: (kind) => {
+            setRequests((prev) =>
+              prev.flatMap((r) =>
+                r.sid !== sid ? [r] : r.phase === 'asking' ? [] : [{ ...r, phase: 'failed' as const, error: kind }],
+              ),
+            )
+            forget(sid)
+          },
+        })
+        entry.session = session
+        entry.pending.splice(0).forEach((s) => session.handleSignal(s))
+      })
+    },
+    [forget, iceFor, patchRequest, route],
+  )
+
   useEffect(() => {
     const client = new LobbyClient({
       hello: () => ({ name: nameRef.current, device: deviceKind(), pairKeys: pairingsRef.current.map((p) => p.key) }),
       onStatus: (s) => {
-        setStatus(s)
+        // Retrying after a failure is still offline as far as anyone can tell.
+        setStatus((prev) => (s === 'connecting' && prev === 'offline' ? prev : s))
         if (s !== 'online') {
-          setPeers([])
+          setLobbyPeers([])
           setRoom('')
         }
       },
       onEvent: (event) => {
         switch (event.type) {
-          case 'peers':
-            setPeers(event.peers)
+          case 'peers': {
+            const seen = new Map(event.peers.map((p) => [p.id, p]))
+            for (const id of Object.keys(outgoingRef.current)) {
+              const kept = lastSeen.current.get(id)
+              if (kept && !seen.has(id)) seen.set(id, kept)
+            }
+            lastSeen.current = seen
+            setLobbyPeers(event.peers)
             break
+          }
           case 'pair-code':
             setPairCode({ code: event.code, expiresAt: Date.now() + event.expiresIn * 1000 })
             setPairError(null)
@@ -124,69 +232,19 @@ export function useNearby() {
     })
     lobby.current = client
 
-    function onSignal(from: string, data: unknown) {
-      const msg = data as Partial<NearbySignal> | null
-      if (!msg || typeof msg.sid !== 'string') return
-      const { sid, ...signal } = msg as NearbySignal
-      const known = sessions.current.get(sid)
-      if (known) {
-        if (known.session) known.session.handleSignal(signal)
-        else known.pending.push(signal)
-        return
-      }
-      if (!('sdp' in signal) || signal.sdp?.type !== 'offer') return
-      if (sessions.current.size >= MAX_WAITING_REQUESTS * 2) return
-
-      const entry = { session: null as NearbySession | null, pending: [signal] as SignalData[] }
-      sessions.current.set(sid, entry)
-      void loadIceServers().then((iceServers) => {
-        const fromName = peersRef.current.find((p) => p.id === from)?.name ?? 'A nearby device'
-        const session = new NearbySession({
-          role: 'receiver',
-          sid,
-          iceServers,
-          signal: (d) => client.send({ type: 'signal', to: from, data: d }),
-          onRequest: (code, offer) => {
-            setRequests((prev) =>
-              prev.filter((r) => r.phase === 'asking' || r.phase === 'saving' || r.phase === 'message').length >=
-              MAX_WAITING_REQUESTS
-                ? prev
-                : [
-                    ...prev,
-                    { sid, from: fromName, code, offer, phase: offer.files.length ? 'asking' : 'message', received: 0 },
-                  ],
-            )
-          },
-          onProgress: (bytes) => patchRequest(sid, { received: bytes }),
-          onDone: () => {
-            setRequests((prev) => prev.map((r) => (r.sid === sid && r.phase !== 'message' ? { ...r, phase: 'done' } : r)))
-            forget(sid, 2000)
-          },
-          onError: (kind) => {
-            setRequests((prev) =>
-              prev.flatMap((r) =>
-                r.sid !== sid ? [r] : r.phase === 'asking' ? [] : [{ ...r, phase: 'failed' as const, error: kind }],
-              ),
-            )
-            forget(sid)
-          },
-        })
-        entry.session = session
-        entry.pending.splice(0).forEach((s) => session.handleSignal(s))
-      })
-    }
-
+    const offline = links.current
     return () => {
       client.close()
+      offline.forEach((link) => link.close())
+      offline.clear()
       sessions.current.forEach((s) => s.session?.close())
       sessions.current.clear()
     }
-  }, [forget, patchRequest])
+  }, [onSignal])
 
   const sendTo = useCallback(
     async (peerId: string, files: File[], text?: string) => {
-      const client = lobby.current
-      if (!client || (files.length === 0 && text === undefined)) return
+      if (files.length === 0 && text === undefined) return
       const sid = randomId()
       setOutgoing((prev) => ({
         ...prev,
@@ -204,8 +262,8 @@ export function useNearby() {
         sid,
         files,
         text,
-        iceServers: await loadIceServers(),
-        signal: (d) => client.send({ type: 'signal', to: peerId, data: d }),
+        iceServers: await iceFor(peerId),
+        signal: (d) => route(peerId, d),
         onCode: (code) => patchOutgoing(peerId, sid, { code }),
         onProgress: (p) => {
           if (p.phase === 'delivered' || p.phase === 'declined' || p.phase === 'failed') finish({ ...p })
@@ -217,7 +275,33 @@ export function useNearby() {
       entry.pending.splice(0).forEach((s) => session.handleSignal(s))
       await session.start().catch(() => finish({ phase: 'failed' }))
     },
-    [forget, patchOutgoing],
+    [forget, iceFor, patchOutgoing, route],
+  )
+
+  /**
+   * Takes over a link from Connect offline as soon as it exists: once it opens,
+   * the two devices swap names and the other one shows up with the rest.
+   */
+  const adoptOffline = useCallback(
+    (link: OfflineLink) => {
+      links.current.set(link.id, link)
+      link.on({
+        open: () => link.sendHello({ name: nameRef.current, device: deviceKind() }),
+        hello: ({ name, device }) =>
+          setOfflinePeers((prev) => {
+            const peer: NearbyPeer = { id: link.id, name, device, via: ['offline'] }
+            return prev.some((p) => p.id === link.id)
+              ? prev.map((p) => (p.id === link.id ? peer : p))
+              : [...prev, peer]
+          }),
+        signal: (data) => onSignal(link.id, data),
+        closed: () => {
+          links.current.delete(link.id)
+          setOfflinePeers((prev) => prev.filter((p) => p.id !== link.id))
+        },
+      })
+    },
+    [onSignal],
   )
 
   const current = requests[0] ?? null
@@ -239,6 +323,7 @@ export function useNearby() {
       const saved = saveName(name)
       setMyName(saved)
       lobby.current?.send({ type: 'rename', name: saved })
+      links.current.forEach((link) => link.sendHello({ name: saved, device: deviceKind() }))
     },
     sendFiles: (peerId: string, files: File[]) => sendTo(peerId, files),
     sendText: (peerId: string, text: string) => sendTo(peerId, [], text),
@@ -296,6 +381,11 @@ export function useNearby() {
     },
     leaveRoom() {
       lobby.current?.send({ type: 'room-leave' })
+    },
+
+    adoptOffline,
+    disconnectOffline(peerId: string) {
+      links.current.get(peerId)?.close()
     },
   }
 }

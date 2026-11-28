@@ -7,12 +7,14 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "e2e": "node e2e/link.mjs && node e2e/nearby.mjs && node e2e/app.mjs"
+    "e2e": "node e2e/link.mjs && node e2e/nearby.mjs && node e2e/app.mjs && node e2e/offline.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.3.0",
+    "jsqr": "^1.4.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "uqr": "^0.1.3"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",

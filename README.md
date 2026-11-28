@@ -26,7 +26,7 @@
 yourfile.here is an app that opens in any modern browser and can be installed like a normal app on phones and computers. It has four tabs:
 
 - **Send**: pick files and get a link. Whoever opens the link gets the files straight from your device. The link stops working when you close the app.
-- **Nearby**: every device with the app open on the same Wi-Fi shows up on its own. Tap one to send files or a text message. Devices elsewhere can join with a six-digit pairing code or a temporary room.
+- **Nearby**: every device with the app open on the same Wi-Fi shows up on its own. Tap one to send files or a text message. Devices elsewhere can join with a six-digit pairing code or a temporary room. With no internet, two devices on the same Wi-Fi or hotspot can still connect by scanning each other's QR code.
 - **This device**: your device's name, light or dark look, pairing, rooms, and the button to install the app.
 - **About**: what yourfile.here is, Privacy and Terms of use (each opens as a sheet), and the version.
 
@@ -253,6 +253,11 @@ For devices that aren't on the same network:
 - **Pair a device** (in **This device**): one shows a six-digit code, the other types it in. Paired devices find each other from then on, on any network.
 - **Temporary room** (in **This device**): one device creates a room and gets a five-letter code; everyone who enters it sees each other until they leave.
 
+With no internet (Wi-Fi without a connection, or a phone's hotspot), devices can't find each other by themselves, but they can still connect:
+
+- **Connect offline** (in **Nearby**): on one device choose **Show my code**; on the other choose **Scan a code** and point the camera at it. That device then shows a code of its own, which the first one scans with **Scan their code**. The two are connected, and each appears in the other's list as *Connected offline*, for as long as the app stays open on both. Transfers work exactly as usual, without the server. The app has to have been opened once before (online), so it's saved on the device.
+- A transfer that's under way when the internet drops keeps going if the two devices are on the same network, and the device stays in the list until it finishes.
+
 ### Install it as an app
 
 - **Android (Chrome)**: menu ⋮ → **Install app**. It then also appears in the **Share** menu of other apps, so you can share photos straight into it.
@@ -274,6 +279,7 @@ The app follows your device: light when your device is light, dark when it's dar
 - Files, file names and messages go directly between devices, encrypted. The server never sees them and stores nothing.
 - A share link contains its own key after the `#`. Browsers never send that part to the server.
 - Nearby transfers need the recipient's OK, and both screens show a code that would differ if anyone interfered.
+- Connect offline uses the camera only to read the other device's QR code, on the device. Nothing goes through the server.
 - No accounts, no tracking, no cookies, no analytics. The web server keeps no access log.
 
 The full text is in the app under **About → Privacy** and **About → Terms of use**.

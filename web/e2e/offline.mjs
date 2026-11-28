@@ -1,0 +1,201 @@
+// Losing the server: a transfer under way finishes and its device stays on
+// screen, and two devices connect offline by scanning each other's QR code
+// (through a fake camera that shows whatever code we draw into it).
+//
+// Runs its own server (bin/yourfile-here, built by `make build`) so it can
+// stop it halfway through.
+//
+//   node e2e/offline.mjs
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { existsSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import puppeteer from 'puppeteer-core'
+import { encode } from 'uqr'
+import { clickText, makeFile, newPage, ok, savedBytes, scratchDir, sha256 } from './helpers.mjs'
+
+const BIN = fileURLToPath(new URL('../../bin/yourfile-here', import.meta.url))
+const ADDR = '127.0.0.1:18091'
+const BASE = `http://${ADDR}`
+const CHROME = process.env.CHROME_PATH ?? '/usr/bin/google-chrome'
+
+console.log('offline')
+if (!existsSync(BIN)) {
+  console.log('  --  skipped: build the server first (make build)')
+  process.exit(0)
+}
+
+const tile = (page, name) =>
+  page.waitForSelector(`.device ::-p-text(${name})`, { timeout: 15_000 }).then((el) =>
+    el.evaluateHandle((n) => n.closest('.device')),
+  )
+
+async function waitStatus(page, name, pattern, timeout = 60_000) {
+  await page.waitForFunction(
+    (n, source) => {
+      const t = [...document.querySelectorAll('.device')].find((d) => d.querySelector('.device__name')?.textContent === n)
+      return t && new RegExp(source).test(t.querySelector('.device__status').textContent)
+    },
+    { timeout },
+    name,
+    pattern.source,
+  )
+}
+
+const tiles = (page) => page.$$eval('.device__name', (els) => els.map((e) => e.textContent))
+
+/** Draws a QR code into the fake camera's video file (a still YUV 4:2:0 frame). */
+function showToCamera(file, text) {
+  const W = 640
+  const H = 480
+  const qr = encode(text, { ecc: 'M', border: 4 })
+  const px = Math.floor(400 / qr.size)
+  const x0 = Math.floor((W - qr.size * px) / 2)
+  const y0 = Math.floor((H - qr.size * px) / 2)
+  const y = Buffer.alloc(W * H, 200)
+  for (let r = 0; r < qr.size; r++) {
+    for (let c = 0; c < qr.size; c++) {
+      const v = qr.data[r][c] ? 16 : 235
+      for (let dy = 0; dy < px; dy++) y.fill(v, (y0 + r * px + dy) * W + x0 + c * px, (y0 + r * px + dy) * W + x0 + (c + 1) * px)
+    }
+  }
+  const chroma = Buffer.alloc((W / 2) * (H / 2) * 2, 128)
+  const frame = Buffer.concat([Buffer.from('FRAME\n'), y, chroma])
+  writeFileSync(file, Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420jpeg\n`), frame, frame]))
+}
+
+function startServer() {
+  const proc = spawn(BIN, [], { env: { ...process.env, ADDR, ICE_SERVERS: '[]' }, stdio: 'ignore' })
+  return proc
+}
+
+async function waitHealthy() {
+  for (let i = 0; i < 50; i++) {
+    try {
+      if ((await fetch(`${BASE}/healthz`)).ok) return
+    } catch {
+      // not up yet
+    }
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  throw new Error('server did not start')
+}
+
+const { dir, cleanup } = scratchDir()
+const camera = join(dir, 'camera.y4m')
+showToCamera(camera, 'nothing yet')
+let server = startServer()
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: true,
+  args: [
+    '--no-sandbox',
+    '--disable-features=WebRtcHideLocalIpsWithMdns',
+    '--use-fake-ui-for-media-stream',
+    '--use-fake-device-for-media-stream',
+    `--use-file-for-fake-video-capture=${camera}`,
+  ],
+})
+
+try {
+  await waitHealthy()
+  const alpha = await newPage(await browser.createBrowserContext(), { name: 'Alpha Fox' })
+  const beta = await newPage(await browser.createBrowserContext(), { name: 'Beta Owl' })
+  await alpha.goto(`${BASE}/#nearby`)
+  await beta.goto(`${BASE}/#nearby`)
+  await tile(alpha, 'Beta Owl')
+  await tile(beta, 'Alpha Fox')
+
+  // 1. The server goes away in the middle of a transfer.
+  const big = makeFile(dir, 'big.bin', 40_000_000)
+  await (await (await tile(alpha, 'Beta Owl')).$('input[type=file]')).uploadFile(big.path)
+  await beta.waitForSelector('dialog.incoming[open]', { timeout: 30_000 })
+  await clickText(beta, 'Save file', 'dialog.incoming[open]')
+  await waitStatus(alpha, 'Beta Owl', /^Sending/)
+  server.kill('SIGKILL')
+  await alpha.waitForSelector('.chip__dot--offline', { timeout: 15_000 })
+  assert.deepEqual(await tiles(alpha), ['Beta Owl'])
+  ok('with the server gone, the device being sent to stays on screen')
+  await waitStatus(alpha, 'Beta Owl', /^Sent$/, 120_000)
+  const got = await beta.evaluate(async () => {
+    const blob = window.__saved[0]
+    const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
+    return { size: blob.size, sha: Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('') }
+  })
+  assert.deepEqual(got, { size: big.size, sha: big.sha })
+  ok('and the transfer finished intact')
+  await clickText(beta, 'Close', 'dialog.incoming[open]')
+  // Once it's done, a device the server can't vouch for any more goes.
+  await alpha.waitForFunction(() => document.querySelectorAll('.device').length === 0, { timeout: 15_000 })
+  await alpha.waitForSelector('::-p-text(You’re offline)')
+  ok('then it leaves, and the page says it’s offline')
+
+  // 2. Connect offline: Alpha shows a code, Beta scans it and shows its reply, Alpha scans that.
+  await alpha.click('.choice--card')
+  await clickText(alpha, 'Show my code', 'dialog.offline[open]')
+  await alpha.waitForSelector('dialog.offline[open] .qr svg', { timeout: 10_000 })
+  const invite = await alpha.$eval('dialog.offline[open] .qr svg', (el) => el.dataset.code)
+  assert.match(invite, /^YF1\|o\|/)
+  assert.ok(invite.length < 220, `invitation is ${invite.length} characters`)
+
+  showToCamera(camera, invite)
+  await beta.click('.choice--card')
+  await clickText(beta, 'Scan a code', 'dialog.offline[open]')
+  await beta.waitForSelector('dialog.offline[open] .qr svg', { timeout: 20_000 })
+  const answer = await beta.$eval('dialog.offline[open] .qr svg', (el) => el.dataset.code)
+  assert.match(answer, /^YF1\|a\|/)
+  ok(`the second device scanned the code with its camera (${invite.length} characters)`)
+
+  showToCamera(camera, answer)
+  await clickText(alpha, 'Scan their code', 'dialog.offline[open]')
+  await alpha.waitForSelector('dialog.offline[open] ::-p-text(Connected to Beta Owl)', { timeout: 20_000 })
+  await beta.waitForSelector('dialog.offline[open] ::-p-text(Connected to Alpha Fox)', { timeout: 20_000 })
+  ok('and the first scanned the reply: connected, with no server')
+  await clickText(alpha, 'Done', 'dialog.offline[open]')
+  await clickText(beta, 'Done', 'dialog.offline[open]')
+
+  const onAlpha = await tile(alpha, 'Beta Owl')
+  assert.equal(await onAlpha.$eval('.device__status', (el) => el.textContent), 'Connected offline')
+
+  // 3. A transfer over the offline link: same request, same matching code.
+  const small = makeFile(dir, 'notes.txt', 300_000)
+  await (await onAlpha.$('input[type=file]')).uploadFile(small.path)
+  await beta.waitForSelector('dialog.incoming[open]', { timeout: 30_000 })
+  assert.equal(
+    await beta.$eval('dialog.incoming[open] .modal__title', (el) => el.textContent),
+    'Alpha Fox wants to send you a file',
+  )
+  const betaCode = await beta.$eval('dialog.incoming[open] .code', (el) => el.textContent)
+  await waitStatus(alpha, 'Beta Owl', /code \d{3} \d{3}/)
+  const alphaCode = (await (await tile(alpha, 'Beta Owl')).$eval('.device__status', (el) => el.textContent)).match(
+    /\d{3} \d{3}/,
+  )[0]
+  assert.equal(alphaCode, betaCode)
+  await clickText(beta, 'Save file', 'dialog.incoming[open]')
+  assert.equal(sha256(await savedBytes(beta, 1)), small.sha)
+  await waitStatus(alpha, 'Beta Owl', /^Sent$/)
+  ok(`a file went across the offline link intact, both screens showing ${betaCode}`)
+  await clickText(beta, 'Close', 'dialog.incoming[open]')
+
+  // 4. The server comes back: still one entry per device, the direct one.
+  server = startServer()
+  await waitHealthy()
+  await alpha.waitForSelector('.chip__dot--online', { timeout: 15_000 })
+  await new Promise((r) => setTimeout(r, 1500))
+  assert.deepEqual(await tiles(alpha), ['Beta Owl'])
+  assert.equal(
+    await (await tile(alpha, 'Beta Owl')).$eval('.device__status', (el) => el.textContent),
+    'Connected offline',
+  )
+  ok('when the server is back, the device is listed once')
+
+  // 5. Leaving ends it on the other side.
+  await beta.close()
+  await alpha.waitForFunction(() => document.querySelectorAll('.device').length === 0, { timeout: 45_000 })
+  ok('closing the app on one device removes it from the other')
+} finally {
+  await browser.close()
+  server.kill('SIGKILL')
+  cleanup()
+}
