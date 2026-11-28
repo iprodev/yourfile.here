@@ -1,14 +1,26 @@
 #!/bin/bash
 #
-# Starts coturn with one extra rule: relaying to this container's own address
-# is allowed.
+# Starts coturn. docker-compose.yml runs this as root, with NET_ADMIN, only to
+# set up a queue on this container's own network interface; coturn itself
+# then runs as nobody, with no capabilities.
 #
-# When both browsers use the relay, each one's peer is the other's relay
-# address on this server. coturn maps that public address back to the
+# Bandwidth. Everything the relay sends leaves through this container's
+# interface. A queue there holds it to TURN_BANDWIDTH Mbit/s and shares that
+# fairly between connections (fq_codel), so a fast connection gets its full
+# speed when the relay isn't busy, and the relay never takes more than its
+# share of the server's connection. Packets wait in the queue instead of being
+# dropped: coturn's own limits drop them, and a transfer then slows to about
+# half the limit. If the queue can't be set up, coturn's own limits are used
+# instead. TURN_MAX_BPS caps one relay session (bytes per second).
+#
+# Peers. When both browsers use the relay, each one's peer is the other's
+# relay address on this server. coturn maps that public address back to the
 # container's private address (172.x), which turnserver.conf denies along with
-# all other private ranges, so relay-to-relay transfers failed. Allowing just
-# this one address fixes that; nothing else runs on the TURN container's
-# network, so it opens no way into anything else.
+# all other private ranges. Allowing just this one address makes those
+# transfers work; nothing else runs on the TURN container's network, so it
+# opens no way into anything else.
+
+set -u
 
 usable() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ && "$1" != 127.* ]]; }
 
@@ -21,9 +33,51 @@ if ! usable "$self"; then
     if [[ "$name" == "$HOSTNAME" ]]; then self=$ip; break; fi
   done </etc/hosts
 fi
-
+peers=()
 if usable "$self"; then
-  exec turnserver "$@" --allowed-peer-ip="$self"
+  peers=(--allowed-peer-ip="$self")
+else
+  echo "turn-entrypoint: couldn't find this container's address; transfers where both sides need the relay will fail" >&2
 fi
-echo "turn-entrypoint: couldn't find this container's address; transfers where both sides need the relay will fail" >&2
-exec turnserver "$@"
+
+# shape RATE: queue everything leaving through the default route's interface
+# to RATE Mbit/s, shared between connections by fq_codel (or sfq, on a kernel
+# without it). Prints what it set up.
+shape() {
+  local dev fair
+  [[ $EUID -eq 0 ]] && command -v tc >/dev/null || return 1
+  dev=$(ip -o route show default 2>/dev/null | awk '{print $5; exit}')
+  [[ -n "$dev" ]] || return 1
+  if ! tc qdisc replace dev "$dev" root handle 1: htb default 10 ||
+    ! tc class replace dev "$dev" parent 1: classid 1:10 htb rate "$1mbit" ceil "$1mbit" burst 1mb cburst 1mb quantum 60000; then
+    tc qdisc del dev "$dev" root 2>/dev/null
+    return 1
+  fi
+  for fair in fq_codel sfq; do
+    if tc qdisc replace dev "$dev" parent 1:10 handle 10: "$fair" 2>/dev/null; then
+      echo "$dev, shared by $fair"
+      return 0
+    fi
+  done
+  echo "$dev, first come first served (this kernel has neither fq_codel nor sfq)"
+}
+
+rate=${TURN_BANDWIDTH:-800}
+session=${TURN_MAX_BPS:-25000000}
+[[ "$rate" =~ ^[0-9]+$ ]] || rate=800
+[[ "$session" =~ ^[0-9]+$ ]] || session=25000000
+limits=(--max-bps="$session")
+if ((rate > 0)); then
+  if dev=$(shape "$rate" 2>/dev/null); then
+    echo "turn-entrypoint: relay traffic queued to $rate Mbit/s on $dev"
+  else
+    # Each session reserves its share of the total when it starts.
+    limits=(--max-bps=5000000 --bps-capacity=$((rate * 125000)))
+    echo "turn-entrypoint: couldn't set up the queue; using coturn's own limits instead (5 MB/s per session, $rate Mbit/s in total)" >&2
+  fi
+fi
+
+if [[ $EUID -eq 0 ]]; then
+  exec setpriv --reuid=nobody --regid=nogroup --clear-groups turnserver "$@" "${limits[@]}" "${peers[@]}"
+fi
+exec turnserver "$@" "${limits[@]}" "${peers[@]}"

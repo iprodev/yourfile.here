@@ -24,7 +24,7 @@ Follow the manual phases only if the installer can't be used, and get the owner'
 
 This project owns only:
 
-- the Docker Compose project `yourfile-here` (services `app` and `turn`, the `yourfile-here:latest` image and the `yourfile-here_*` networks)
+- the Docker Compose project `yourfile-here` (services `app` and `turn`, the `yourfile-here:latest` and `yourfile-here-turn:latest` images and the `yourfile-here_*` networks)
 - one nginx site file for `yourfile.here` (and its `sites-enabled` symlink)
 - firewall allow rules for the TURN ports, if a firewall is active
 - this repository directory and its `.env`

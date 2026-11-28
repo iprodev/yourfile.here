@@ -28,6 +28,7 @@ TLS_DIR="/etc/ssl/yourfile-here"
 CF_API_BASE="${CF_API_BASE:-https://api.cloudflare.com/client/v4}"
 PROJECT="yourfile-here"
 IMAGE="yourfile-here:latest"
+TURN_IMAGE="yourfile-here-turn:latest"
 ASSUME_YES=0
 PURGE=0
 
@@ -841,7 +842,7 @@ cmd_uninstall() {
 
   step "Removing"
   compose down --remove-orphans || true
-  docker image rm "$IMAGE" >/dev/null 2>&1 || true
+  docker image rm "$IMAGE" "$TURN_IMAGE" >/dev/null 2>&1 || true
   ok "Containers removed"
 
   if [[ -n "$site" && -f "$site" ]]; then

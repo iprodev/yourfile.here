@@ -98,7 +98,7 @@ A public relay is an attractive tool for attacks, and a hosting company sees att
 
 - **No STUN.** coturn answers TURN requests only (`no-stun`). Unauthenticated STUN requests with a forged sender address are how a server gets used for reflection attacks. Browsers learn their public address from Cloudflare's STUN server and from the relay's own answers. (Chrome also sends STUN requests to TURN servers; coturn ignores them.)
 - **UDP relays only** (`no-tcp-relay`): browsers never ask for anything else, and TCP relays would let a credential connect to any host.
-- **Bandwidth.** Each relay session is held to `TURN_MAX_BPS` (5 MB/s by default) and all of them together to `TURN_BPS_CAPACITY` (60 MB/s, about 480 Mbit/s), so the relay can never flood anyone or take the server's whole connection from its other apps. Each session reserves its share when it starts, which allows 12 at once by default (a connection relayed at both ends uses two); past that new sessions are refused and those connections stay direct-only.
+- **Bandwidth.** Everything the relay sends leaves through the TURN container's own network interface, and a queue there (`tc`: HTB, shared between connections by `fq_codel`) holds it to `TURN_BANDWIDTH` (800 Mbit/s by default). So the relay can never flood anyone or take the server's whole connection from its other apps, and one fast connection still gets the full speed when the relay isn't busy. Packets wait in the queue rather than being dropped: coturn's own limits drop them, and a transfer then slows to well under the limit (in tests, 3.5 MB/s against a 5 MB/s limit, and 4.4 MB/s with the queue). `TURN_MAX_BPS` (25 MB/s, 200 Mbit/s) caps one session. The container's entrypoint (`deploy/turn-entrypoint.sh`) sets up the queue as root with `NET_ADMIN`, which only reaches the container's own network namespace, and then runs coturn as `nobody` with no capabilities. If the queue can't be set up, it falls back to coturn's own limits: 5 MB/s per session, with each session reserving its share of `TURN_BANDWIDTH`.
 - **Quotas.** At most 12 sessions per credential and 200 in all; the relay port range (41 ports by default) is a further limit.
 - **Credentials per network.** `/api/config` hands out TURN credentials to one IPv4 address or IPv6 /64 in a burst of 60, then one a second. Past that it still answers, without TURN, so a crowded shared address falls back to direct connections instead of failing.
 - coturn doesn't name its software or version in answers (`no-software-attribute`).
@@ -130,7 +130,7 @@ Built-in limits: 10,000 open links per server, 20 per IP address, 16 recipients 
 `docker-compose.yml` runs two services, each read-only, without Linux capabilities, with memory and process limits, on its own network:
 
 - `app`: published only on `127.0.0.1:${APP_PORT}`.
-- `turn`: coturn with `deploy/turnserver.conf`; the secret, public IP, realm, relay ports and bandwidth limits (`TURN_MAX_BPS`, `TURN_BPS_CAPACITY`, bytes per second) come from `.env`.
+- `turn`: `yourfile-here-turn:latest`, which is `coturn/coturn:4.19` plus `tc` (`deploy/turn.Dockerfile`), with `deploy/turnserver.conf`; the secret, public IP, realm, relay ports and bandwidth (`TURN_BANDWIDTH` in Mbit/s, `TURN_MAX_BPS` in bytes per second) come from `.env`. It starts as root with `NET_ADMIN`, `SETUID` and `SETGID` only to set up its bandwidth queue, then drops to `nobody`.
 
 ## Installing without the installer
 
