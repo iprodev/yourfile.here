@@ -59,6 +59,8 @@ export interface OfflineDiagnostics {
   sent: string[]
   received: string[]
   states: string[]
+  /** Each address pair tried: from where to where, and how the checks went. */
+  pairs: string[]
 }
 
 interface Handlers {
@@ -78,17 +80,26 @@ export class OfflineLink {
   private me: OfflineHello | null = null
   private heard = false
   private greeter = 0
-  private readonly diagnostics: OfflineDiagnostics = { sent: [], received: [], states: [] }
+  private readonly diagnostics: OfflineDiagnostics = { sent: [], received: [], states: [], pairs: [] }
+  private watching = 0
 
   private constructor(role: 'invite' | 'join') {
     const note = (state: string) => {
       const states = this.diagnostics.states
       if (states[states.length - 1] !== state) states.push(state)
     }
-    this.pc.oniceconnectionstatechange = () => note(`ice ${this.pc.iceConnectionState}`)
+    this.pc.oniceconnectionstatechange = () => {
+      note(`ice ${this.pc.iceConnectionState}`)
+      // While the two try each other's addresses, keep a picture of how it goes.
+      if (this.pc.iceConnectionState === 'checking' && !this.watching) {
+        this.watching = window.setInterval(() => void this.snapshot(), 1500)
+      }
+    }
     this.pc.onconnectionstatechange = () => {
       note(this.pc.connectionState)
-      if (this.pc.connectionState === 'failed' || this.pc.connectionState === 'closed') this.end()
+      if (this.pc.connectionState === 'connected') window.clearInterval(this.watching)
+      if (this.pc.connectionState === 'failed') void this.snapshot().finally(() => this.end())
+      else if (this.pc.connectionState === 'closed') this.end()
     }
     if (role === 'invite') this.attach(this.pc.createDataChannel('yourfile-offline', { ordered: true }))
     else this.pc.ondatachannel = (e) => this.attach(e.channel)
@@ -136,7 +147,39 @@ export class OfflineLink {
 
   /** The addresses each code carried and the states the connection went through. */
   report(): OfflineDiagnostics {
-    return { sent: [...this.diagnostics.sent], received: [...this.diagnostics.received], states: [...this.diagnostics.states] }
+    const d = this.diagnostics
+    return { sent: [...d.sent], received: [...d.received], states: [...d.states], pairs: [...d.pairs] }
+  }
+
+  /** Each address pair the browser tried, e.g. "192.168.1.20 → 192.168.1.31: failed, 9 sent, 0 answered, 0 came in". */
+  private async snapshot(): Promise<void> {
+    if (this.ended) return
+    try {
+      const stats = await this.pc.getStats()
+      const byId = new Map<string, Record<string, unknown>>()
+      stats.forEach((s: Record<string, unknown>) => byId.set(s.id as string, s))
+      const lines: string[] = []
+      byId.forEach((s) => {
+        if (s.type !== 'candidate-pair') return
+        const sent = Number(s.requestsSent ?? 0)
+        const came = Number(s.requestsReceived ?? 0)
+        if (!sent && !came) return
+        const local = byId.get(s.localCandidateId as string)
+        const remote = byId.get(s.remoteCandidateId as string)
+        const where = (c?: Record<string, unknown>) => {
+          const address = String(c?.address ?? c?.ip ?? '?')
+          const kind = c?.candidateType === 'prflx' ? ' (seen)' : c?.candidateType === 'srflx' ? ' (public)' : ''
+          const net = c?.networkType && c.networkType !== 'unknown' ? ` (${c.networkType})` : ''
+          return `${mask(address)}${kind}${net}`
+        }
+        lines.push(
+          `${where(local)} → ${where(remote)}: ${s.state ?? '?'}, ${sent} sent, ${Number(s.responsesReceived ?? 0)} answered, ${came} came in`,
+        )
+      })
+      if (lines.length) this.diagnostics.pairs = lines.slice(0, 8)
+    } catch {
+      // Stats aren't essential.
+    }
   }
 
   /** Adds listeners; returns a function that removes them. */
@@ -229,6 +272,7 @@ export class OfflineLink {
     if (this.ended) return
     this.ended = true
     window.clearTimeout(this.greeter)
+    window.clearInterval(this.watching)
     this.control?.close()
     this.pc.close()
     this.emit('closed')
@@ -284,18 +328,30 @@ function pickCandidates(sdp: string): string[] {
   return found.slice(0, MAX_CANDIDATES).map((f) => f.entry)
 }
 
-/** The kinds of address in a code, e.g. ["IPv4 (local)", "name (mDNS)"]. */
+/** The addresses in a code, local ones in full and public ones partly hidden. */
 function describe(code: string): string[] {
   return (code.trim().split('|')[7] ?? '')
     .split(',')
     .filter(Boolean)
     .map((candidate) => {
       const address = candidate.split(' ')[0]
-      if (address.endsWith('.local')) return 'name (mDNS)'
-      if (address.includes(':')) return 'IPv6'
-      const local = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(address)
-      return local ? 'IPv4 (local)' : 'IPv4 (public)'
+      if (address.endsWith('.local')) return 'a name (mDNS)'
+      return mask(address)
     })
+}
+
+const LOCAL_V4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.)/
+
+/** A local address as it is; a public one with its middle hidden, since screenshots of this get shared. */
+function mask(address: string): string {
+  if (address.endsWith('.local')) return 'a name (mDNS)'
+  if (address.includes(':')) {
+    const parts = address.split(':')
+    return /^f[cd]|^fe80/i.test(address) ? `IPv6 ${address}` : `IPv6 ${parts[0]}:…:${parts[parts.length - 1]}`
+  }
+  if (LOCAL_V4.test(address)) return address
+  const parts = address.split('.')
+  return parts.length === 4 ? `${parts[0]}.x.x.${parts[3]}` : address
 }
 
 /** Rebuilds a session description from a code. Everything is checked: a code is something anyone can show. */

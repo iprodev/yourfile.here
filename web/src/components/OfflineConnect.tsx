@@ -343,6 +343,14 @@ function Details({ report }: { report: OfflineDiagnostics }) {
         <dd>{list(report.received)}</dd>
         <dt>Connection</dt>
         <dd>{report.states.length ? report.states.join(' → ') : 'never started'}</dd>
+        {report.pairs.length > 0 && (
+          <>
+            <dt>Addresses tried</dt>
+            {report.pairs.map((pair) => (
+              <dd key={pair}>{pair}</dd>
+            ))}
+          </>
+        )}
       </dl>
     </details>
   )
