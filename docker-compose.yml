@@ -45,6 +45,11 @@ services:
 
   turn:
     <<: *hardening
+    # The image's turnserver binary carries the file capability
+    # NET_BIND_SERVICE, and Linux refuses to start a binary whose file
+    # capabilities the container doesn't allow ("Operation not permitted").
+    # coturn only uses ports above 1024 here, so this grants nothing it uses.
+    cap_add: [NET_BIND_SERVICE]
     image: coturn/coturn:4.19
     command:
       - -c

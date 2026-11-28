@@ -404,6 +404,64 @@ tls_switch() { # tls_switch DOMAIN
   info "    Open port 443 (TCP) in your hosting company's firewall, then run: sudo ./yourfile https"
 }
 
+service_up() { # service_up NAME -> its container is running, not restarting
+  local id state
+  id=$(compose ps -q "$1" 2>/dev/null || true)
+  [[ -n "$id" ]] || return 1
+  state=$(docker inspect -f '{{.State.Status}} {{.State.Restarting}}' "$id" 2>/dev/null || true)
+  [[ "$state" == "running false" ]]
+}
+
+restart_count() { # restart_count NAME -> how often Docker has restarted it
+  local id; id=$(compose ps -q "$1" 2>/dev/null || true)
+  [[ -n "$id" ]] && docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null || echo 0
+}
+
+turn_answers() { # a STUN request to 127.0.0.1:3478 gets an answer (2: can't check)
+  command -v python3 >/dev/null || return 2
+  python3 - 2>/dev/null <<'PY'
+import os, socket, struct, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.settimeout(2)
+tid = os.urandom(12)
+for _ in range(3):
+    s.sendto(struct.pack("!HHI", 1, 0, 0x2112A442) + tid, ("127.0.0.1", 3478))
+    try:
+        data, _ = s.recvfrom(2048)
+    except OSError:
+        continue
+    sys.exit(0 if data[:2] == b"\x01\x01" and data[8:20] == tid else 1)
+sys.exit(1)
+PY
+}
+
+# A container that keeps crashing still "exists", so this watches TURN for a
+# few seconds and asks it for an answer. Says what's wrong and returns 1 if
+# it isn't working.
+wait_turn() {
+  local i before rc=0
+  for ((i = 0; i < 15; i++)); do service_up turn && break; sleep 1; done
+  before=$(restart_count turn)
+  sleep 5
+  if ! service_up turn || [[ "$(restart_count turn)" != "$before" ]]; then
+    warn "The TURN server keeps stopping. Its last log lines:"
+    compose logs --tail 12 turn 2>&1 | sed 's/^/      /' || true
+    return 1
+  fi
+  turn_answers || rc=$?
+  case $rc in
+    0) ok "TURN server is running and answers on port 3478" ;;
+    2) ok "TURN server is running" ;;
+    *) warn "The TURN server is running but doesn't answer on port 3478."; return 1 ;;
+  esac
+}
+
+install_failed() { # install_failed MESSAGE: stop the containers this install started, then stop
+  compose down --remove-orphans >/dev/null 2>&1 || true
+  die "$1
+The containers were stopped again and nginx wasn't changed. Once it's fixed, run: sudo ./yourfile install"
+}
+
 check_docker() {
   if ! command -v docker >/dev/null; then
     warn "Docker is not installed."
@@ -440,7 +498,10 @@ cmd_install() {
   info "It checks your server first and asks before changing anything."
 
   if app_running; then
-    die "yourfile.here is already installed and running. To get a newer version, run: sudo ./yourfile update"
+    [[ -n "$(env_get NGINX_SITE)" ]] &&
+      die "yourfile.here is already installed and running. To get a newer version, run: sudo ./yourfile update"
+    die "An earlier install didn't finish, and its containers are still running. Clean up with: sudo ./yourfile uninstall
+Then run the install again."
   fi
 
   step "1/6  Checking this server"
@@ -570,8 +631,10 @@ cmd_install() {
 
   info "Building and starting the containers. The first build takes a few minutes…"
   compose up -d --build
-  wait_healthy "$app_port" 90 || die "The app didn't come up. See what happened with: sudo ./yourfile logs"
+  wait_healthy "$app_port" 90 || install_failed "The app didn't come up. Its last log lines:
+$(compose logs --tail 12 app 2>&1 | sed 's/^/    /')"
   ok "App is running"
+  wait_turn || install_failed "The TURN server isn't working."
 
   local crt="" key=""
   if ((tls)); then
@@ -587,7 +650,7 @@ cmd_install() {
       info "    $SITE_ERROR"
       tls=0
       ;;
-    *) die "nginx rejected the new site, so it was removed again and nginx was not reloaded:
+    *) install_failed "nginx rejected the new site, so it was removed again:
 $SITE_ERROR" ;;
   esac
   env_set NGINX_SITE "$SITE_FILE"
@@ -688,6 +751,7 @@ cmd_update() {
   compose up -d --build
   wait_healthy "$port" 90 || die "The new version didn't come up. See: sudo ./yourfile logs"
   ok "App is running"
+  wait_turn || die "The TURN server isn't working after the update. See: sudo ./yourfile logs"
 
   SITE_FILE=$(env_get NGINX_SITE) SITE_LINK=$(env_get NGINX_LINK)
   if [[ -n "$SITE_FILE" && -f "$SITE_FILE" ]]; then
@@ -847,7 +911,17 @@ cmd_doctor() {
   else
     problem "The app isn't answering." "sudo ./yourfile logs   (then: cd $ROOT && sudo docker compose up -d)"
   fi
-  if [[ -n "$(compose ps -q turn 2>/dev/null)" ]]; then ok "TURN server is running"; else problem "The TURN server isn't running." "cd $ROOT && sudo docker compose up -d"; fi
+  if ! service_up turn; then
+    problem "The TURN server isn't running (or keeps restarting)." "sudo ./yourfile logs   (then: sudo ./yourfile update)"
+  else
+    local rc=0
+    turn_answers || rc=$?
+    case $rc in
+      0) ok "TURN server is running and answers on port 3478" ;;
+      2) ok "TURN server is running" ;;
+      *) problem "The TURN server runs but doesn't answer on port 3478." "sudo ./yourfile logs" ;;
+    esac
+  fi
   if [[ -f "$site" ]]; then ok "nginx site is in place ($site)"; else problem "The nginx site is missing." "sudo ./yourfile update"; fi
   if nginx -t >/dev/null 2>&1; then ok "nginx configuration is valid"; else problem "nginx's configuration has an error." "sudo nginx -t   (it names the file and line)"; fi
   if curl --noproxy '*' -fsS --max-time 5 -H "Host: $domain" http://127.0.0.1/healthz >/dev/null 2>&1; then
