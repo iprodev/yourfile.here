@@ -182,12 +182,10 @@ try {
   server = startServer()
   await waitHealthy()
   await alpha.waitForSelector('.chip__dot--online', { timeout: 15_000 })
+  // "Sent" shows for a few seconds after a transfer, then the usual status.
+  await waitStatus(alpha, 'Beta Owl', /^Connected offline$/, 15_000)
   await new Promise((r) => setTimeout(r, 1500))
   assert.deepEqual(await tiles(alpha), ['Beta Owl'])
-  assert.equal(
-    await (await tile(alpha, 'Beta Owl')).$eval('.device__status', (el) => el.textContent),
-    'Connected offline',
-  )
   ok('when the server is back, the device is listed once')
 
   // 5. Leaving ends it on the other side.
