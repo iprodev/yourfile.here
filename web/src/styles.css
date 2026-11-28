@@ -304,6 +304,16 @@ a {
   opacity: 0.7;
 }
 
+/* The phone's status bar is painted in --bg (the theme colour): fade the aura
+   into it, so there's no hard edge under the clock. */
+.aura::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(env(safe-area-inset-top) + 5rem);
+  background: linear-gradient(var(--bg), transparent);
+}
+
 .aura__grain {
   position: absolute;
   inset: 0;
@@ -523,8 +533,10 @@ a {
     color 150ms ease;
 }
 
-.app-nav__item:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .app-nav__item:hover {
+    color: var(--ink);
+  }
 }
 
 .app-nav__item[aria-current='page'] {
@@ -1115,9 +1127,11 @@ a {
     transform 100ms ease;
 }
 
-.button:hover {
-  border-color: var(--primary-hover);
-  background: var(--primary-hover);
+@media (hover: hover) {
+  .button:hover {
+    border-color: var(--primary-hover);
+    background: var(--primary-hover);
+  }
 }
 
 .button:active {
@@ -1131,9 +1145,11 @@ a {
   font-weight: 500;
 }
 
-.button--quiet:hover {
-  border-color: var(--quiet-border);
-  background: var(--quiet-hover);
+@media (hover: hover) {
+  .button--quiet:hover {
+    border-color: var(--quiet-border);
+    background: var(--quiet-hover);
+  }
 }
 
 .button--primary {
@@ -1180,8 +1196,10 @@ a {
   cursor: pointer;
 }
 
-.chip:hover {
-  background: var(--glass-strong);
+@media (hover: hover) {
+  .chip:hover {
+    background: var(--glass-strong);
+  }
 }
 
 .chip__dot {
@@ -1350,8 +1368,10 @@ a {
     transform 150ms ease;
 }
 
-.device:hover {
-  transform: translateY(-2px);
+@media (hover: hover) {
+  .device:hover {
+    transform: translateY(-2px);
+  }
 }
 
 .device--over {
@@ -1467,8 +1487,10 @@ a {
   cursor: pointer;
 }
 
-.device__message:hover {
-  background: var(--quiet-hover);
+@media (hover: hover) {
+  .device__message:hover {
+    background: var(--quiet-hover);
+  }
 }
 
 .device__message:disabled {
@@ -1512,6 +1534,12 @@ a {
 
 .modal__grabber {
   display: none;
+}
+
+/* Focus starts on the sheet itself (see Modal.tsx); no ring for that. */
+.modal:focus-visible,
+.modal__body:focus-visible {
+  outline: none;
 }
 
 .modal__icon {
@@ -1769,13 +1797,17 @@ a {
   border-top: 1px solid var(--line);
 }
 
-.menu__item:hover {
-  background: var(--quiet-hover);
+@media (hover: hover) {
+  .menu__item:hover {
+    background: var(--quiet-hover);
+  }
 }
 
-.menu__item:hover::before,
-.menu__item:hover + .menu__item::before {
-  border-color: transparent;
+@media (hover: hover) {
+  .menu__item:hover::before,
+  .menu__item:hover + .menu__item::before {
+    border-color: transparent;
+  }
 }
 
 .menu__icon {
@@ -1873,8 +1905,10 @@ a {
   cursor: pointer;
 }
 
-.modal__done:hover {
-  background: var(--primary-hover);
+@media (hover: hover) {
+  .modal__done:hover {
+    background: var(--primary-hover);
+  }
 }
 
 .modal__body {
@@ -2042,9 +2076,11 @@ a {
   cursor: pointer;
 }
 
-.legal__link:hover {
-  color: var(--ink);
-  text-decoration: underline;
+@media (hover: hover) {
+  .legal__link:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
 }
 
 /* Receiving a link ----------------------------------------------------------------- */

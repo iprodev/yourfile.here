@@ -1,5 +1,15 @@
 import { type ReactNode, useEffect, useRef } from 'react'
 
+// Longer than the opening animation (380 ms in styles.css).
+const SETTLE_MS = 700
+
+// Whether the last thing the person did was a tap or click (rather than a key).
+let pointerLast = false
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', () => (pointerLast = true), true)
+  window.addEventListener('keydown', () => (pointerLast = false), true)
+}
+
 interface Props {
   open: boolean
   title: string
@@ -21,18 +31,38 @@ interface Props {
  */
 export function Modal({ open, title, onClose, className = '', icon, variant = 'dialog', children }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
-    if (open && !dialog.open) dialog.showModal()
-    if (!open && dialog.open) dialog.close()
+    if (open && !dialog.open) {
+      dialog.style.animation = ''
+      dialog.showModal()
+      // Start on the sheet itself rather than its first button: screen
+      // readers begin at the top, and touch screens show no stray focus ring.
+      ;(bodyRef.current ?? dialog).focus({ preventScroll: true })
+      // Safari sometimes never starts the opening animation, or leaves the
+      // sheet where the animation began even after it has ended, so it hangs
+      // below the screen. Once it should be over, drop it for good.
+      const timer = window.setTimeout(() => {
+        dialog.style.animation = 'none'
+      }, SETTLE_MS)
+      return () => window.clearTimeout(timer)
+    }
+    if (!open && dialog.open) {
+      dialog.close()
+      // Closing puts focus back on what opened the dialog. That helps keyboard
+      // users; after a tap, Safari would draw a focus ring around it.
+      if (pointerLast && document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    }
   }, [open])
 
   if (variant === 'page') {
     return (
       <dialog
         ref={ref}
+        tabIndex={-1}
         className={`modal modal--page ${className}`}
         aria-label={title}
         onCancel={(e) => {
@@ -51,7 +81,9 @@ export function Modal({ open, title, onClose, className = '', icon, variant = 'd
             Done
           </button>
         </div>
-        <div className="modal__body">{children}</div>
+        <div className="modal__body" ref={bodyRef} tabIndex={-1}>
+          {children}
+        </div>
       </dialog>
     )
   }
@@ -59,6 +91,7 @@ export function Modal({ open, title, onClose, className = '', icon, variant = 'd
   return (
     <dialog
       ref={ref}
+      tabIndex={-1}
       className={`modal ${className}`}
       aria-label={title}
       onCancel={(e) => {
