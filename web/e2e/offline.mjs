@@ -141,6 +141,16 @@ const browser = await puppeteer.launch({
 try {
   await waitHealthy()
   const alpha = await newPage(await browser.createBrowserContext(), { name: 'Alpha Fox' })
+  // Counts the connections the page makes.
+  await alpha.evaluateOnNewDocument(() => {
+    const Native = window.RTCPeerConnection
+    window.__connections = 0
+    window.RTCPeerConnection = function (config) {
+      window.__connections++
+      return new Native(config)
+    }
+    window.RTCPeerConnection.prototype = Native.prototype
+  })
   const beta = await newPage(await browser.createBrowserContext(), { name: 'Beta Owl' })
   // What can happen on phones: the first messages a device sends as the link
   // opens get lost. The link has to recover by itself.
@@ -217,7 +227,9 @@ try {
   const onAlpha = await tile(alpha, 'Beta Owl')
   assert.equal(await onAlpha.$eval('.device__status', (el) => el.textContent), 'Connected offline')
 
-  // 3. A transfer over the offline link: same request, same matching code.
+  // 3. A transfer over the offline link: same request, same matching code,
+  // on a new channel of the link's own connection rather than a new one.
+  const connections = await alpha.evaluate(() => window.__connections)
   const small = makeFile(dir, 'notes.txt', 300_000)
   await (await onAlpha.$('input[type=file]')).uploadFile(small.path)
   await beta.waitForSelector('dialog.incoming[open]', { timeout: 30_000 })
@@ -236,6 +248,17 @@ try {
   await waitStatus(alpha, 'Beta Owl', /^Sent$/)
   ok(`a file went across the offline link intact, both screens showing ${betaCode}`)
   await clickText(beta, 'Close', 'dialog.incoming[open]')
+
+  // And a second transfer, a message, on another channel of the same connection.
+  await waitStatus(alpha, 'Beta Owl', /^Connected offline/, 15_000)
+  await (await (await tile(alpha, 'Beta Owl')).$('.device__message')).click()
+  await alpha.waitForSelector('dialog[open] textarea')
+  await alpha.type('dialog[open] textarea', 'over the same connection')
+  await clickText(alpha, 'Send', 'dialog[open]')
+  await beta.waitForSelector('dialog.incoming[open] ::-p-text(over the same connection)', { timeout: 30_000 })
+  await clickText(beta, 'Close', 'dialog.incoming[open]')
+  assert.equal(await alpha.evaluate(() => window.__connections), connections)
+  ok('both went over the offline connection itself: no new connection was made')
 
   // 4. The server comes back: still one entry per device, the direct one.
   server = startServer()

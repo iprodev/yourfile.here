@@ -7,7 +7,12 @@ import { OfferTooLargeError, Outgoing, type OutgoingProgress } from '../transfer
 import { Frame, type Offer, frame } from '../transfer/protocol'
 import type { Sink } from '../transfer/sinks'
 
-export type NearbySignal = SignalData & { sid: string }
+/**
+ * Setup messages for one transfer. Over a connection of its own: the usual
+ * offer, answer and candidates. Over an existing connection (devices
+ * connected offline): which channel to open, and that it's ready.
+ */
+export type NearbySignal = (SignalData | { open: number } | { ready: true }) & { sid: string }
 
 export type SessionError = IncomingError | 'tampered' | 'too-large'
 
@@ -15,6 +20,12 @@ interface Common {
   sid: string
   iceServers: RTCIceServer[]
   signal(data: NearbySignal): void
+  /**
+   * Run on this existing connection instead of making a new one: both sides
+   * open the agreed channel on it. For devices connected offline, whose own
+   * connection already found the best way between them.
+   */
+  over?: { pc: RTCPeerConnection; channel: number }
   /** How the data travels, once the two are connected. */
   onRoute?(route: Route): void
 }
@@ -51,11 +62,13 @@ const VERIFY_TIMEOUT_MS = 30_000
  * guess per connection.
  */
 export class NearbySession {
-  private readonly link: PeerLink
+  private readonly link: PeerLink | null
+  private readonly pc: RTCPeerConnection
   private readonly inbox = new SerialQueue()
   private readonly nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES))
   private dc: RTCDataChannel | null = null
   private commitSent = false
+  private theyAreReady = false
   private theirCommit: Bytes | null = null
   private code: string | null = null
   private outgoing: Outgoing | null = null
@@ -64,24 +77,50 @@ export class NearbySession {
   private readonly timer: number
 
   constructor(private readonly opts: SenderOptions | ReceiverOptions) {
-    this.link = new PeerLink(opts.iceServers, (data) => opts.signal({ ...data, sid: opts.sid }), () => this.fail('failed'))
-    if (opts.role === 'sender') {
-      this.attach(this.link.pc.createDataChannel('nearby', { ordered: true }))
+    if (opts.over) {
+      this.link = null
+      this.pc = opts.over.pc
+      // A channel both sides open with the same number: nothing to negotiate.
+      const dc = this.pc.createDataChannel('nearby', { negotiated: true, id: opts.over.channel, ordered: true })
+      this.attach(dc)
+      // Once the receiver's end is open, the sender may begin.
+      if (opts.role === 'receiver') {
+        let told = false
+        const ready = () => {
+          if (told) return
+          told = true
+          opts.signal({ sid: opts.sid, ready: true })
+        }
+        dc.addEventListener('open', ready)
+        if (dc.readyState === 'open') ready()
+      }
     } else {
-      this.link.pc.ondatachannel = (e) => this.attach(e.channel)
+      this.link = new PeerLink(opts.iceServers, (data) => opts.signal({ ...data, sid: opts.sid }), () => this.fail('failed'))
+      this.pc = this.link.pc
+      if (opts.role === 'sender') {
+        this.attach(this.pc.createDataChannel('nearby', { ordered: true }))
+      } else {
+        this.pc.ondatachannel = (e) => this.attach(e.channel)
+      }
     }
     this.timer = window.setTimeout(() => {
       if (!this.code) this.fail('failed')
     }, VERIFY_TIMEOUT_MS)
   }
 
-  /** Sender only: make the WebRTC offer. */
-  start(): Promise<void> {
-    return this.link.offer()
+  /** Sender only: make the WebRTC offer, or ask the other side to open the agreed channel. */
+  async start(): Promise<void> {
+    if (this.link) return this.link.offer()
+    this.opts.signal({ sid: this.opts.sid, open: this.opts.over!.channel })
   }
 
-  handleSignal(data: SignalData): void {
-    this.link.handle(data)
+  handleSignal(data: SignalData | { open: number } | { ready: true }): void {
+    if ('ready' in data) {
+      this.theyAreReady = true
+      this.beginOnShared()
+    } else if ('sdp' in data || 'candidate' in data) {
+      this.link?.handle(data)
+    }
   }
 
   /** Receiver only. */
@@ -102,7 +141,8 @@ export class NearbySession {
     this.outgoing?.stop()
     this.incoming?.abort()
     this.dc?.close()
-    this.link.close()
+    // A shared connection stays; only this transfer's channel closes.
+    this.link?.close()
   }
 
   private attach(dc: RTCDataChannel): void {
@@ -111,15 +151,24 @@ export class NearbySession {
     // Only the sender speaks first. Chrome can drop a message the receiver sends
     // the moment its channel appears, before the sender's end is open, so the
     // receiver sends its commitment in reply to the sender's (see receive()).
+    // Over a shared connection the sender also waits for the receiver's "ready".
     if (this.opts.role === 'sender') {
-      dc.onopen = () => this.inbox.push(() => this.sendCommit())
-      if (dc.readyState === 'open') this.inbox.push(() => this.sendCommit())
+      const begin = () => (this.opts.over ? this.beginOnShared() : this.inbox.push(() => this.sendCommit()))
+      dc.onopen = begin
+      if (dc.readyState === 'open') begin()
     }
     dc.onmessage = (e) => this.inbox.push(() => this.receive(e.data))
     dc.onclose = () => {
       const finished =
         (this.outgoing && ['delivered', 'declined'].includes(this.outgoing.phase)) || this.incoming?.done
       if (!finished) this.fail('failed')
+    }
+  }
+
+  /** Sender on a shared connection: begin once both ends of the channel are open. */
+  private beginOnShared(): void {
+    if (this.opts.role === 'sender' && this.theyAreReady && this.dc?.readyState === 'open') {
+      this.inbox.push(() => this.sendCommit())
     }
   }
 
@@ -156,8 +205,8 @@ export class NearbySession {
   }
 
   private async shortCode(theirNonce: Bytes): Promise<string> {
-    const local = fingerprintOf(this.link.pc.localDescription?.sdp)
-    const remote = fingerprintOf(this.link.pc.remoteDescription?.sdp)
+    const local = fingerprintOf(this.pc.localDescription?.sdp)
+    const remote = fingerprintOf(this.pc.remoteDescription?.sdp)
     const sender = this.opts.role === 'sender'
     const [fpOfferer, fpAnswerer] = sender ? [local, remote] : [remote, local]
     const [nOfferer, nAnswerer] = sender ? [this.nonce, theirNonce] : [theirNonce, this.nonce]
@@ -175,11 +224,11 @@ export class NearbySession {
   private async verified(code: string): Promise<void> {
     const dc = this.dc!
     const opts = this.opts
-    void routeOf(this.link.pc).then((route) => route && opts.onRoute?.(route))
+    void routeOf(this.pc).then((route) => route && opts.onRoute?.(route))
     if (opts.role === 'sender') {
       opts.onCode(code)
       this.outgoing = new Outgoing({
-        wire: wireFor(dc, this.link.pc),
+        wire: wireFor(dc, this.pc),
         codec: plainCodec,
         files: opts.files,
         text: opts.text,

@@ -42,6 +42,8 @@ export interface PairCode {
 
 const MAX_WAITING_REQUESTS = 3
 
+type SessionSignal = SignalData | { open: number } | { ready: true }
+
 /** Bytes per second over the last few seconds of a transfer. */
 function speedometer() {
   const samples: { t: number; bytes: number }[] = []
@@ -79,7 +81,7 @@ export function useNearby() {
 
   const lobby = useRef<LobbyClient | null>(null)
   const links = useRef(new Map<string, OfflineLink>())
-  const sessions = useRef(new Map<string, { session: NearbySession | null; pending: SignalData[] }>())
+  const sessions = useRef(new Map<string, { session: NearbySession | null; pending: SessionSignal[] }>())
   // The last details the server gave for each device, so a device we're
   // sending to stays on screen if the connection to the server drops.
   const lastSeen = useRef(new Map<string, NearbyPeer>())
@@ -148,10 +150,14 @@ export function useNearby() {
         else known.pending.push(signal)
         return
       }
-      if (!('sdp' in signal) || signal.sdp?.type !== 'offer') return
+      // A new transfer: an offer for a connection of its own, or, from a
+      // device connected offline, the channel to open on the existing one.
+      const link = links.current.get(from)
+      const channel = 'open' in signal && link && Number.isInteger(signal.open) ? signal.open : null
+      if (channel === null && !('sdp' in signal && signal.sdp?.type === 'offer')) return
       if (sessions.current.size >= MAX_WAITING_REQUESTS * 2) return
 
-      const entry = { session: null as NearbySession | null, pending: [signal] as SignalData[] }
+      const entry = { session: null as NearbySession | null, pending: channel === null ? [signal] : [] }
       sessions.current.set(sid, entry)
       void iceFor(from).then((iceServers) => {
         const fromName = peersRef.current.find((p) => p.id === from)?.name ?? 'A nearby device'
@@ -160,6 +166,7 @@ export function useNearby() {
           role: 'receiver',
           sid,
           iceServers,
+          over: channel !== null && link ? { pc: link.pc, channel } : undefined,
           signal: (d) => route(from, d),
           onRoute: (r) => patchRequest(sid, { route: r }),
           onRequest: (code, offer) => {
@@ -270,8 +277,12 @@ export function useNearby() {
         ...prev,
         [peerId]: { sid, phase: 'connecting', confirmed: 0, total: totalSize(files), isText: files.length === 0 },
       }))
-      const entry = { session: null as NearbySession | null, pending: [] as SignalData[] }
+      const entry = { session: null as NearbySession | null, pending: [] as SessionSignal[] }
       sessions.current.set(sid, entry)
+      // A device connected offline: a new channel on that connection, if its
+      // version takes them.
+      const link = links.current.get(peerId)
+      const shared = link?.takesChannels ? link : undefined
       const finish = (patch: Partial<OutgoingView>) => {
         patchOutgoing(peerId, sid, patch)
         forget(sid, 2000)
@@ -284,6 +295,7 @@ export function useNearby() {
         files,
         text,
         iceServers: await iceFor(peerId),
+        over: shared ? { pc: shared.pc, channel: shared.nextChannel() } : undefined,
         signal: (d) => route(peerId, d),
         onCode: (code) => patchOutgoing(peerId, sid, { code }),
         onRoute: (r) => patchOutgoing(peerId, sid, { route: r }),

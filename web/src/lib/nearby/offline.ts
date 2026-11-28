@@ -40,7 +40,9 @@ export interface OfflineHello {
 }
 
 type Control =
-  | { t: 'hello'; name: string; device: DeviceKind; ask?: boolean }
+  // "channels": this version can take transfers on channels of this
+  // connection (older ones make a new connection for each).
+  | { t: 'hello'; name: string; device: DeviceKind; ask?: boolean; channels?: boolean }
   | { t: 'signal'; data: NearbySignal }
   | { t: 'bye' }
 
@@ -82,8 +84,13 @@ export class OfflineLink {
   private greeter = 0
   private readonly diagnostics: OfflineDiagnostics = { sent: [], received: [], states: [], pairs: [] }
   private watching = 0
+  // Channel numbers for transfers on this connection: even on the inviting
+  // side, odd on the other, so the two never pick the same one.
+  private channel: number
+  private theyTakeChannels = false
 
   private constructor(role: 'invite' | 'join') {
+    this.channel = role === 'invite' ? 62 : 63
     const note = (state: string) => {
       const states = this.diagnostics.states
       if (states[states.length - 1] !== state) states.push(state)
@@ -195,6 +202,19 @@ export class OfflineLink {
     }
   }
 
+  /** Whether the other side takes transfers on channels of this connection. */
+  get takesChannels(): boolean {
+    return this.theyTakeChannels
+  }
+
+  /** A channel number for the next transfer on this connection. */
+  nextChannel(): number {
+    this.channel += 2
+    // Browsers allow about a thousand; numbers of finished transfers come free again.
+    if (this.channel > 1000) this.channel -= 936
+    return this.channel
+  }
+
   get isOpen(): boolean {
     return this.control?.readyState === 'open'
   }
@@ -223,7 +243,7 @@ export class OfflineLink {
   }
 
   private greet(ask: boolean): void {
-    if (this.me) this.send({ t: 'hello', name: this.me.name, device: this.me.device, ask })
+    if (this.me) this.send({ t: 'hello', name: this.me.name, device: this.me.device, ask, channels: true })
   }
 
   private onOpen(): void {
@@ -260,6 +280,7 @@ export class OfflineLink {
         const device = KINDS.includes(message.device) ? message.device : 'desktop'
         if (!this.heard) this.diagnostics.states.push('hello received')
         this.heard = true
+        this.theyTakeChannels = message.channels === true
         window.clearTimeout(this.greeter)
         if (message.ask) this.greet(false)
         this.emit('hello', { name, device })
