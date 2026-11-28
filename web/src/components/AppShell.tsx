@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { Aura } from './Aura'
+import { PipMark } from './Pip'
 
 export type Tab = 'send' | 'nearby' | 'device'
 
@@ -15,10 +17,13 @@ interface Props {
 export function AppShell({ live = false, actions, nav, children }: Props) {
   return (
     <div className={`app ${nav ? 'app--tabs' : 'app--bare'}`}>
+      <Aura />
       <header className="appbar">
         <a className="wordmark" href="/">
-          <AppMark />
-          yourfile.here
+          <span className="wordmark__tile">
+            <PipMark className="wordmark__mark" />
+          </span>
+          <span className="wordmark__text">yourfile.here</span>
         </a>
         <div className="appbar__actions">
           {live && (
@@ -35,15 +40,6 @@ export function AppShell({ live = false, actions, nav, children }: Props) {
         <div className="app-main__inner">{children}</div>
       </main>
     </div>
-  )
-}
-
-export function AppMark() {
-  return (
-    <svg className="wordmark__mark" viewBox="0 0 32 32" aria-hidden="true">
-      <rect x="3" y="3" width="26" height="26" rx="4" className="wordmark__frame" />
-      <path d="M9 9l14 14M23 9L9 23" className="wordmark__cross" />
-    </svg>
   )
 }
 

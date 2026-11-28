@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
+import { Pip } from '../components/Pip'
 import { FilesCard, Placeholder, Slot } from '../components/Slot'
 import { formatBytes } from '../lib/bytes'
 import { decodeLinkKey } from '../lib/crypto'
@@ -147,11 +148,16 @@ export function Receive({ code }: { code: string }) {
       <section className="stage">
         <Slot state={showFile ? 'filled' : phase === 'connecting' ? 'empty' : 'void'}>
           {showFile ? (
-            <FilesCard files={offer!.files} />
+            <>
+              <span className="pip-float">
+                <Pip mood={phase === 'done' ? 'happy' : phase === 'saving' ? 'look' : 'wave'} size={84} />
+              </span>
+              <FilesCard files={offer!.files} />
+            </>
           ) : phase === 'connecting' ? (
-            <Placeholder text="your file here" hint="Connecting to the sender…" />
+            <Placeholder mood="look" text="Your file. Here." hint="Connecting to the sender…" />
           ) : (
-            <Placeholder text="nowhere" />
+            <Placeholder mood="sad" text={STAGE[phase] ?? 'Then nowhere.'} />
           )}
         </Slot>
       </section>
@@ -186,6 +192,13 @@ export function Receive({ code }: { code: string }) {
       </section>
     </AppShell>
   )
+}
+
+const STAGE: Partial<Record<Phase, string>> = {
+  'no-key': 'Locked',
+  'bad-key': 'Locked',
+  full: 'Busy',
+  failed: 'No connection',
 }
 
 const TITLES: Record<Phase, string> = {

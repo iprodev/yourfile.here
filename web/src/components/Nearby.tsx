@@ -26,7 +26,7 @@ interface StripProps {
 export function NearbyStrip({ peers, outgoing, onFiles, onMessage }: StripProps) {
   return (
     <section className="nearby" aria-labelledby="nearby-title">
-      <h2 id="nearby-title" className="nearby__title">
+      <h2 id="nearby-title" className="visually-hidden">
         Devices you can send to
       </h2>
       <ul className="devices">
@@ -87,7 +87,9 @@ function DeviceTile({ peer, status, onFiles, onMessage }: TileProps) {
             if (files.length) onFiles(files)
           }}
         />
-        <DeviceGlyph kind={peer.device} />
+        <span className={`device__avatar device__avatar--${hue(peer.id)}`}>
+          <DeviceGlyph kind={peer.device} />
+        </span>
         <span className="device__name">{peer.name}</span>
         <span className="device__status">
           {describe(peer, status)}
@@ -107,6 +109,13 @@ function DeviceTile({ peer, status, onFiles, onMessage }: TileProps) {
       </button>
     </li>
   )
+}
+
+/** A stable colour (1-4) per device, so a device keeps its colour while you use it. */
+function hue(id: string): number {
+  let h = 0
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0
+  return (h % 4) + 1
 }
 
 function describe(peer: NearbyPeer, status?: OutgoingView): string {

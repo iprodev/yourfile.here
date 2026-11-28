@@ -5,18 +5,20 @@ import { MAX_TEXT_CHARS, totalSize } from '../lib/transfer/protocol'
 import { canStreamToDisk } from '../lib/transfer/sinks'
 import type { IncomingView, Nearby } from '../pages/useNearby'
 import { Modal } from './Modal'
+import { Pip } from './Pip'
 
 const LISTED = 5
 const MEMORY_WARNING_BYTES = 2 * 1024 ** 3
 
 function CodeLine({ code, other }: { code: string; other: string }) {
   return (
-    <p className="code-line">
-      <span className="code" aria-label={`Code ${code}`}>
+    <div className="code-line">
+      <p className="code-line__label">Does {other}’s screen show the same code?</p>
+      <p className="code" aria-label={`Code ${code}`}>
         {code}
-      </span>
-      <span>This should match the code on {other}’s screen. If it doesn’t, decline.</span>
-    </p>
+      </p>
+      <p className="code-line__label">If the codes differ, decline.</p>
+    </div>
   )
 }
 
@@ -31,7 +33,13 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
 
   if (phase === 'message') {
     return (
-      <Modal open title={`Message from ${from}`} onClose={nearby.dismiss} className="incoming">
+      <Modal
+        open
+        title={`Message from ${from}`}
+        onClose={nearby.dismiss}
+        className="incoming"
+        icon={<Pip mood="happy" size={58} />}
+      >
         <pre className="message">{offer.text}</pre>
         <CodeLine code={request.code} other={from} />
         <div className="modal__actions">
@@ -60,7 +68,13 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
         : `${from} wants to send you ${files.length === 1 ? 'a file' : `${files.length} files`}`
 
   return (
-    <Modal open title={title} onClose={phase === 'asking' ? nearby.decline : nearby.dismiss} className="incoming">
+    <Modal
+      open
+      title={title}
+      onClose={phase === 'asking' ? nearby.decline : nearby.dismiss}
+      className="incoming"
+      icon={<Pip mood={phase === 'failed' ? 'sad' : phase === 'done' ? 'happy' : 'wave'} size={58} />}
+    >
       <ul className="file-list">
         {files.slice(0, LISTED).map((f, i) => (
           <li key={i}>

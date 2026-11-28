@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { formatBytes } from '../lib/bytes'
 import { type FileEntry, totalSize } from '../lib/transfer/protocol'
+import { Pip, type PipMood } from './Pip'
 
 export type SlotState = 'empty' | 'over' | 'filled' | 'void'
 
@@ -9,10 +10,7 @@ interface Props {
   children: ReactNode
 }
 
-/**
- * The placeholder box from every layout mockup: a frame with a cross through
- * it, waiting for content. It is the drop zone, the logo and the status display.
- */
+/** The glass stage at the top of a screen: where your file is, or will be. */
 export function Slot({ state, children }: Props) {
   return (
     <div className={`slot slot--${state}`}>
@@ -21,9 +19,12 @@ export function Slot({ state, children }: Props) {
   )
 }
 
-export function Placeholder({ text, hint }: { text: string; hint?: string }) {
+export function Placeholder({ text, hint, mood = 'wave' }: { text: string; hint?: string; mood?: PipMood }) {
   return (
     <>
+      <span className="pip-float">
+        <Pip mood={mood} size={96} />
+      </span>
       <span className="slot__placeholder">{text}</span>
       {hint && <span className="slot__hint">{hint}</span>}
     </>
@@ -33,28 +34,35 @@ export function Placeholder({ text, hint }: { text: string; hint?: string }) {
 const LISTED = 4
 
 export function FilesCard({ files }: { files: FileEntry[] }) {
-  if (files.length === 1) {
-    const [file] = files
-    return (
-      <>
-        <span className="slot__name">{file.name}</span>
-        <span className="slot__meta">
-          {formatBytes(file.size)}
-          {file.type ? `, ${file.type}` : ''}
-        </span>
-      </>
-    )
-  }
+  const single = files.length === 1
   return (
-    <>
-      <span className="slot__name">{files.length} files</span>
-      <span className="slot__meta">{formatBytes(totalSize(files))} in total</span>
-      <ul className="slot__list">
-        {files.slice(0, LISTED).map((f, i) => (
-          <li key={i}>{f.name}</li>
-        ))}
-        {files.length > LISTED && <li>and {files.length - LISTED} more</li>}
-      </ul>
-    </>
+    <div className="files-card">
+      <span className="files-card__icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+          <path d="M14 3v5h5" />
+        </svg>
+        {!single && <span className="files-card__count">{files.length}</span>}
+      </span>
+      <span className="files-card__text">
+        <span className="slot__name">{single ? files[0].name : `${files.length} files`}</span>
+        <span className="slot__meta">
+          {single
+            ? `${formatBytes(files[0].size)}${files[0].type ? `, ${files[0].type}` : ''}`
+            : `${formatBytes(totalSize(files))} in total`}
+        </span>
+      </span>
+      {!single && (
+        <ul className="slot__list">
+          {files.slice(0, LISTED).map((f, i) => (
+            <li key={i}>
+              <span>{f.name}</span>
+              <span>{formatBytes(f.size)}</span>
+            </li>
+          ))}
+          {files.length > LISTED && <li>and {files.length - LISTED} more</li>}
+        </ul>
+      )}
+    </div>
   )
 }

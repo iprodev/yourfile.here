@@ -26,6 +26,9 @@ export async function launch() {
  */
 export async function newPage(context, { name } = {}) {
   const page = await context.newPage()
+  // Desktop width: the side rail instead of the floating tab bar, which would
+  // sit over whatever a test clicks near the bottom of a short window.
+  await page.setViewport({ width: 1280, height: 900 })
   if (process.env.E2E_DEBUG) {
     const tag = name ?? 'page'
     page.on('console', (m) => console.log(`  [${tag}] ${m.type()}: ${m.text()}`))

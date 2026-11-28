@@ -3,6 +3,7 @@ import { AppShell, type Tab, TabBar } from '../components/AppShell'
 import { DevicePanel } from '../components/DevicePanel'
 import { droppedFiles, NearbyStrip } from '../components/Nearby'
 import { IncomingDialog, MessageComposer } from '../components/NearbyDialogs'
+import { Pip } from '../components/Pip'
 import { FilesCard, Placeholder, Slot } from '../components/Slot'
 import type { NearbyPeer } from '../lib/nearby/lobby'
 import { takeShared, useInstall } from '../lib/pwa'
@@ -125,7 +126,7 @@ function SendTab({
   return (
     <div className="tab tab--fill">
       <label
-        className="dropzone"
+        className={`dropzone hero${dragging ? ' hero--over' : ''}`}
         onDragEnter={(e) => {
           e.preventDefault()
           setDragging(true)
@@ -151,17 +152,34 @@ function SendTab({
             if (picked.length) onFiles(picked)
           }}
         />
-        <Slot state={dragging ? 'over' : 'empty'}>
-          <Placeholder
-            text="your file here"
-            hint={dragging ? 'Let go to make a link' : 'Tap to choose files, or drop them here. You get a link to send.'}
-          />
-        </Slot>
+        <span className="hero__corner hero__corner--tl">Send by link</span>
+        <span className="hero__corner hero__corner--tr">
+          Any file,
+          <br />
+          any size
+        </span>
+        <span className="hero__body">
+          <span className="pip-float">
+            <Pip mood="wave" size={104} />
+          </span>
+          <span className="hero__title">
+            <span className="hero__thin">Your file.</span>
+            <span className="hero__bold">Here.</span>
+          </span>
+          <span className="hero__pill">{dragging ? 'Let go to make a link' : 'Choose files'}</span>
+          <span className="hero__hint">or drop them anywhere</span>
+        </span>
+        <span className="hero__corner hero__corner--bl">
+          Straight to their
+          <br />
+          device, encrypted
+        </span>
+        <span className="hero__corner hero__corner--br">
+          Ends when you
+          <br />
+          close the app
+        </span>
       </label>
-      <p className="tab__note">
-        Files go straight from this device to whoever opens the link, encrypted. The link stops working when you close
-        the app.
-      </p>
     </div>
   )
 }
@@ -187,7 +205,8 @@ function NearbyTab({
         {banner}
         <Slot state="void">
           <Placeholder
-            text="nobody here yet"
+            mood="look"
+            text="Nobody here yet"
             hint={
               nearby.status === 'online'
                 ? `Open yourfile.here on another device on this network and it shows up here. This one appears as ${nearby.myName}.`
@@ -210,6 +229,14 @@ function NearbyTab({
   return (
     <div className="tab">
       {banner}
+      <header className="tab__head">
+        <h1 className="tab__title">
+          <span className="hero__thin">Around</span> <span className="hero__bold">you</span>
+        </h1>
+        <p className="muted">
+          {nearby.peers.length === 1 ? '1 device' : `${nearby.peers.length} devices`} you can send to
+        </p>
+      </header>
       <NearbyStrip peers={nearby.peers} outgoing={nearby.outgoing} onFiles={nearby.sendFiles} onMessage={onMessage} />
       <p className="tab__note">
         Tap a device to send it files, or drop files on it. They’re asked before anything arrives, and both screens show

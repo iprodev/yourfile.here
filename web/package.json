@@ -10,7 +10,7 @@
     "e2e": "node e2e/link.mjs && node e2e/nearby.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "@fontsource-variable/geist": "^5.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

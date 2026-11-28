@@ -14,7 +14,7 @@ export function SharePanel({ share, onStop }: Props) {
 
   if (error) {
     return (
-      <section className="panel">
+      <section className="panel card">
         <p className="notice notice--alert">{error}</p>
         <button className="button" onClick={onStop}>
           Choose a file again
@@ -25,7 +25,7 @@ export function SharePanel({ share, onStop }: Props) {
 
   if (!url) {
     return (
-      <section className="panel">
+      <section className="panel card">
         <p className="notice">Creating your link…</p>
       </section>
     )
@@ -42,7 +42,10 @@ export function SharePanel({ share, onStop }: Props) {
   }
 
   return (
-    <section className="panel">
+    <section className="panel card">
+      <h2 className="panel__title">
+        <span className="hero__thin">Your link is</span> <span className="hero__bold">live</span>
+      </h2>
       <div className="link-row">
         <input
           className="link-field"
@@ -60,9 +63,15 @@ export function SharePanel({ share, onStop }: Props) {
           </button>
         )}
       </div>
-      <p className="notice">Anyone with this link can download the files while yourfile.here stays open on this device.</p>
+      <p className="notice notice--icon">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v5l3 2" />
+        </svg>
+        Anyone with this link can download the files while yourfile.here stays open on this device.
+      </p>
 
-      <h2 className="panel__heading">Recipients</h2>
+      <h3 className="panel__heading">Recipients</h3>
       {peers.length === 0 ? (
         <p className="muted">No one has opened the link yet.</p>
       ) : (
@@ -94,6 +103,9 @@ function Recipient({ peer }: { peer: PeerState }) {
   const percent = peer.total > 0 ? Math.floor((peer.confirmed / peer.total) * 100) : 100
   return (
     <li className={`recipient recipient--${peer.phase}`}>
+      <span className="recipient__avatar" aria-hidden="true">
+        {number}
+      </span>
       <span className="recipient__name">Recipient {number}</span>
       <span className="recipient__status">
         {LABELS[peer.phase]}

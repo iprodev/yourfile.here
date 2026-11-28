@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useInstall } from '../lib/pwa'
+import { type ThemePref, useThemePref } from '../lib/theme'
 import type { Nearby } from '../pages/useNearby'
 
 function useCountdown(until: number | null): string {
@@ -15,13 +16,20 @@ function useCountdown(until: number | null): string {
   return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
 }
 
-/** The "This device" tab: name, install, pairing, rooms and about. */
+const THEMES: [ThemePref, string][] = [
+  ['system', 'Automatic'],
+  ['light', 'Light'],
+  ['dark', 'Dark'],
+]
+
+/** The "This device" tab: name, appearance, pairing, rooms, install and about. */
 export function DevicePanel({ nearby }: { nearby: Nearby }) {
   const [name, setName] = useState(nearby.myName)
   const [pairInput, setPairInput] = useState('')
   const [roomInput, setRoomInput] = useState('')
   const countdown = useCountdown(nearby.pairCode?.expiresAt ?? null)
   const { state: installState, install } = useInstall()
+  const [theme, setTheme] = useThemePref()
 
   useEffect(() => setName(nearby.myName), [nearby.myName])
 
@@ -44,6 +52,28 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
             Save
           </button>
         </form>
+      </section>
+
+      <section className="panel-section">
+        <h2 className="panel-section__title" id="appearance-title">
+          Appearance
+        </h2>
+        <div className="segmented" role="radiogroup" aria-labelledby="appearance-title">
+          {THEMES.map(([value, label]) => (
+            <label key={value} className="segmented__option">
+              <input
+                className="visually-hidden"
+                type="radio"
+                name="theme"
+                value={value}
+                checked={theme === value}
+                onChange={() => setTheme(value)}
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+        <p className="muted">Automatic follows your device: light during the day, dark at night if it’s set that way.</p>
       </section>
 
       <section className="panel-section">

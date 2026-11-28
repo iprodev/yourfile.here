@@ -12,9 +12,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/send-phone.png" width="240" alt="The Send tab on a phone: a large drop area that says your file here">
+  <img src="docs/screenshots/send-phone.png" width="240" alt="The Send tab on a phone in light mode: Pip, a smiling file, above the words Your file. Here. and a Choose files button">
   &nbsp;
-  <img src="docs/screenshots/incoming-phone.png" width="240" alt="A phone asking whether to save 2 files from Amber Heron, showing the verification code 438 402">
+  <img src="docs/screenshots/incoming-phone.png" width="240" alt="A phone in dark mode asking whether to save 2 files from Amber Heron, showing the verification code 513 443">
 </p>
 
 ---
@@ -27,12 +27,12 @@ yourfile.here is an app that opens in any modern browser and can be installed li
 
 - **Send**: pick files and get a link. Whoever opens the link gets the files straight from your device. The link stops working when you close the app.
 - **Nearby**: every device with the app open on the same Wi-Fi shows up on its own. Tap one to send files or a text message. Devices elsewhere can join with a six-digit pairing code or a temporary room.
-- **This device**: your device's name, pairing, rooms, and the button to install the app.
+- **This device**: your device's name, light or dark look, pairing, rooms, and the button to install the app.
 
 Files never touch the server. The server only introduces the two devices to each other; the files travel directly between them, encrypted. When a direct connection is impossible, they travel encrypted through a relay (the "TURN server") that can't read them.
 
 <p align="center">
-  <img src="docs/screenshots/nearby-desktop.png" width="720" alt="The Nearby tab on a computer, showing three devices on the same network">
+  <img src="docs/screenshots/nearby-desktop.png" width="720" alt="The Nearby tab on a computer in dark mode, showing three devices on the same network">
 </p>
 
 ## Install on your server
@@ -259,6 +259,10 @@ For devices that aren't on the same network:
 - **Computer (Chrome or Edge)**: the install icon at the right of the address bar, or **This device → Install yourfile.here**.
 
 The installed app opens in its own window, like any other app.
+
+### Light and dark
+
+The app follows your device: light when your device is light, dark when it's dark. To choose one yourself, open **This device → Appearance** and pick **Light** or **Dark**; **Automatic** goes back to following the device. The choice is kept on that device only.
 
 ## Privacy
 
