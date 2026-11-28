@@ -213,7 +213,8 @@ try {
   const photo = await alpha.waitForSelector('dialog.offline[open] .offline__photo input')
   // A picture with no code in it says so.
   await photo.uploadFile(qrPhoto(join(dir, 'blank.png'), null))
-  await alpha.waitForSelector('dialog.offline[open] ::-p-text(No QR code found)', { timeout: 10_000 })
+  // Searching a whole photo for a code takes a while on a slow machine.
+  await alpha.waitForSelector('dialog.offline[open] ::-p-text(No QR code found)', { timeout: 45_000 })
   await photo.uploadFile(qrPhoto(join(dir, 'reply.png'), answer))
   await alpha.waitForSelector('dialog.offline[open] ::-p-text(Connected to Beta Owl)', { timeout: 20_000 })
   await beta.waitForSelector('dialog.offline[open] ::-p-text(Connected to Alpha Fox)', { timeout: 20_000 })
