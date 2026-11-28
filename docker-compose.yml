@@ -51,6 +51,8 @@ services:
     # coturn only uses ports above 1024 here, so this grants nothing it uses.
     cap_add: [NET_BIND_SERVICE]
     image: coturn/coturn:4.19
+    # Runs turnserver with one extra rule; see deploy/turn-entrypoint.sh.
+    entrypoint: ["/bin/bash", "/etc/coturn/entrypoint.sh"]
     command:
       - -c
       - /etc/coturn/turnserver.conf
@@ -61,6 +63,7 @@ services:
       - --max-port=${TURN_MAX_PORT:-49200}
     volumes:
       - ./deploy/turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - ./deploy/turn-entrypoint.sh:/etc/coturn/entrypoint.sh:ro
     tmpfs:
       - /var/lib/coturn
       - /tmp
