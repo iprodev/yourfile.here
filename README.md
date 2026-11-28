@@ -14,7 +14,7 @@
 <p align="center">
   <img src="docs/screenshots/send-phone.png" width="240" alt="The Send tab on a phone in light mode: Pip, a smiling file, above the words Your file. Here. and a Choose files button">
   &nbsp;
-  <img src="docs/screenshots/incoming-phone.png" width="240" alt="A phone in dark mode asking whether to save 2 files from Amber Heron, showing the verification code 513 443">
+  <img src="docs/screenshots/incoming-phone.png" width="240" alt="A phone in dark mode asking whether to save 2 files from Amber Heron, showing the verification code 523 197">
 </p>
 
 ---
@@ -23,11 +23,12 @@
 
 ## What it does
 
-yourfile.here is an app that opens in any modern browser and can be installed like a normal app on phones and computers. It has three tabs:
+yourfile.here is an app that opens in any modern browser and can be installed like a normal app on phones and computers. It has four tabs:
 
 - **Send**: pick files and get a link. Whoever opens the link gets the files straight from your device. The link stops working when you close the app.
 - **Nearby**: every device with the app open on the same Wi-Fi shows up on its own. Tap one to send files or a text message. Devices elsewhere can join with a six-digit pairing code or a temporary room.
 - **This device**: your device's name, light or dark look, pairing, rooms, and the button to install the app.
+- **About**: what yourfile.here is, Privacy and Terms of use (each opens as a sheet), and the version.
 
 Files never touch the server. The server only introduces the two devices to each other; the files travel directly between them, encrypted. When a direct connection is impossible, they travel encrypted through a relay (the "TURN server") that can't read them.
 
@@ -199,7 +200,7 @@ Run these from the app's folder: `cd /opt/yourfile.here`
 | `sudo ./yourfile status` | Is it running? |
 | `sudo ./yourfile doctor` | Finds problems and tells you how to fix each one |
 | `sudo ./yourfile https` | Switches an install that uses Flexible to Full (strict). Asks for the API token from Step 1b. |
-| `sudo ./yourfile update` | Gets the newest version and restarts only this app. Links that are open at that moment stop working, so update when nobody is sending. |
+| `sudo ./yourfile update` | Gets the newest version and restarts only this app. Links that are open at that moment stop working, so update when nobody is sending. Open and installed apps then switch to the new version by themselves (see [Updates](#updates)). |
 | `sudo ./yourfile logs` | Shows what the app is doing. Press **Ctrl+C** to stop watching. |
 | `sudo ./yourfile uninstall` | Removes the app, its nginx site and its firewall rules. Your settings are kept in case you reinstall. |
 | `sudo ./yourfile uninstall --purge` | The same, and also deletes the settings |
@@ -260,6 +261,10 @@ For devices that aren't on the same network:
 
 The installed app opens in its own window, like any other app.
 
+### Updates
+
+The app updates itself. After `sudo ./yourfile update`, every open or installed copy notices the new version within half an hour (or right away when it's opened or brought back to the screen), downloads it in the background and reloads into it. It never does that in the middle of something: while a link is live, a file is on its way, a dialog is open or someone is typing, it waits and shows **Version … is ready** with a **Restart now** button, and reloads once the app is idle and out of sight. **About** shows the version and has **Check for updates**.
+
 ### Light and dark
 
 The app follows your device: light when your device is light, dark when it's dark. To choose one yourself, open **This device → Appearance** and pick **Light** or **Dark**; **Automatic** goes back to following the device. The choice is kept on that device only.
@@ -269,7 +274,9 @@ The app follows your device: light when your device is light, dark when it's dar
 - Files, file names and messages go directly between devices, encrypted. The server never sees them and stores nothing.
 - A share link contains its own key after the `#`. Browsers never send that part to the server.
 - Nearby transfers need the recipient's OK, and both screens show a code that would differ if anyone interfered.
-- No accounts, no tracking, no cookies, no analytics.
+- No accounts, no tracking, no cookies, no analytics. The web server keeps no access log.
+
+The full text is in the app under **About → Privacy** and **About → Terms of use**.
 
 How this works in detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -286,7 +293,7 @@ make e2e        # end-to-end tests in Chrome
 
 For hot reload, run `npm --prefix web run dev` next to `make run`.
 
-To release: change `VERSION`, commit, then `git tag v0.2.0 && git push origin v0.2.0` (or publish a release with the new tag `v0.2.0` on GitHub's Releases page). GitHub builds the release with Linux binaries and checksums; servers install it with `sudo ./yourfile update`. Details, configuration options and a manual install guide are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+To release: change `VERSION` (it's the version people see in **About**), commit, then `git tag v0.2.0 && git push origin v0.2.0` (or publish a release with the new tag `v0.2.0` on GitHub's Releases page). GitHub builds the release with Linux binaries and checksums; servers install it with `sudo ./yourfile update`. Details, configuration options and a manual install guide are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 

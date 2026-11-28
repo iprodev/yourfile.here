@@ -1,0 +1,139 @@
+// The app around the transfers: the About tab and its pages, versioning and
+// updates.
+//
+//   BASE_URL=http://127.0.0.1:8080 CHROME_PATH=/usr/bin/google-chrome node e2e/app.mjs
+import assert from 'node:assert/strict'
+import { BASE, launch, makeFile, newPage, ok, scratchDir } from './helpers.mjs'
+
+const openSheet = (page) => page.$eval('dialog[open]', (d) => d.getAttribute('aria-label')).catch(() => null)
+const waitSheet = (page, title) =>
+  page.waitForFunction((t) => document.querySelector('dialog[open]')?.getAttribute('aria-label') === t, {}, title)
+const waitNoSheet = (page) => page.waitForFunction(() => !document.querySelector('dialog[open]'))
+
+/** Makes the server seem to run a newer build, for this page only. */
+async function pretendNewVersion(page, version) {
+  await page.setBypassServiceWorker(true)
+  await page.setRequestInterception(true)
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/version.json') {
+      request.respond({ contentType: 'application/json', body: JSON.stringify({ version, build: 'next-build' }) })
+    } else {
+      request.continue()
+    }
+  })
+}
+
+const reloaded = (page) => page.evaluate(() => window.__mark !== 1)
+const mark = (page) => page.evaluate(() => (window.__mark = 1))
+
+console.log('app')
+const browser = await launch()
+const { dir, cleanup } = scratchDir()
+
+try {
+  const live = await (await fetch(`${BASE}/version.json`, { cache: 'no-store' })).json()
+  assert.match(live.version, /^\d+\.\d+\.\d+/)
+  assert.match(live.build, /^[0-9a-f]{12}$/)
+  const sw = await (await fetch(`${BASE}/sw.js`)).text()
+  assert.ok(sw.includes(`const BUILD = "${live.build}"`), 'sw.js carries the live build')
+  assert.match(sw, /"\/assets\/index-[\w-]+\.js"/)
+  ok(`version ${live.version}, build ${live.build}, and sw.js keeps the same build's files`)
+
+  // About tab and its pages.
+  const page = await newPage(browser)
+  await page.goto(`${BASE}/#about`)
+  await page.waitForSelector('.about')
+  assert.equal(await page.$eval('.version .panel-section__title', (el) => el.textContent), `Version ${live.version}`)
+  await page.waitForFunction(() => document.querySelector('.version .muted')?.textContent.includes('newest version'))
+  ok('the About tab shows the version and that it is the newest')
+
+  await page.click('a[href="#about/privacy"]')
+  await waitSheet(page, 'Privacy')
+  assert.equal(await page.evaluate(() => location.hash), '#about/privacy')
+  await page.click('dialog[open] .prose ::-p-text(Terms of use)')
+  await waitSheet(page, 'Terms of use')
+  await page.click('dialog[open] .modal__done')
+  await waitNoSheet(page)
+  assert.equal(await page.evaluate(() => location.hash), '#about')
+  ok('Privacy opens in a sheet, links on to Terms of use, and Done closes it')
+
+  await page.click('a[href="#about/what"]')
+  await waitSheet(page, 'What’s yourfile.here')
+  await page.goBack()
+  await waitNoSheet(page)
+  assert.equal(await page.evaluate(() => location.hash), '#about')
+  ok('Back closes a sheet')
+
+  await page.goto('about:blank')
+  await page.goto(`${BASE}/#about/terms`)
+  await waitSheet(page, 'Terms of use')
+  await page.keyboard.press('Escape')
+  await waitNoSheet(page)
+  assert.equal(await page.evaluate(() => location.hash), '#about')
+  ok('a link straight to a page opens it, and Escape closes it')
+
+  // Someone who got a link can read the pages without losing the key.
+  const recipient = await newPage(browser)
+  const link = `${BASE}/zzzz#AAAAAAAAAAAAAAAAAAAAAA`
+  await recipient.goto(link)
+  await recipient.click('.legal__link ::-p-text(Privacy)')
+  await waitSheet(recipient, 'Privacy')
+  assert.equal(await recipient.evaluate(() => location.href), link)
+  ok('the share-link page opens Privacy in a sheet and keeps the key in its address')
+
+  // The service worker takes over and keeps this build's files.
+  const installed = await newPage(browser)
+  await installed.goto(BASE)
+  await installed.waitForFunction(() => navigator.serviceWorker?.controller || navigator.serviceWorker?.ready, { timeout: 20_000 })
+  await installed.waitForFunction(
+    async (build) => (await caches.keys()).includes(`yourfile-shell-${build}`),
+    { timeout: 20_000 },
+    live.build,
+  )
+  ok('the service worker saved this build for offline use')
+
+  // A newer build while idle: the app reloads into it by itself, once.
+  const idle = await newPage(await browser.createBrowserContext())
+  await pretendNewVersion(idle, '99.0.0')
+  await idle.goto(`${BASE}/#about`)
+  await mark(idle)
+  await idle.waitForFunction(() => window.__mark !== 1, { timeout: 15_000 })
+  await idle.waitForFunction(() => document.querySelector('.version .muted')?.textContent.includes('99.0.0 is ready'))
+  await new Promise((r) => setTimeout(r, 3_000))
+  assert.equal(await idle.evaluate(() => sessionStorage.getItem('yourfile.reloadedFor')), 'next-build')
+  await mark(idle)
+  await idle.evaluate(() => window.dispatchEvent(new Event('online')))
+  await new Promise((r) => setTimeout(r, 2_000))
+  assert.equal(await reloaded(idle), false, 'reloads only once for the same build')
+  ok('an idle app reloads into a new version by itself, and only once')
+
+  // A newer build while a link is live: no reload, a banner instead.
+  const busy = await newPage(await browser.createBrowserContext())
+  const file = makeFile(dir, 'keep.bin', 1024)
+  await busy.goto(BASE)
+  await (await busy.$('.dropzone input[type=file]')).uploadFile(file.path)
+  await busy.waitForFunction(() => document.querySelector('.link-field')?.value.includes('#'))
+  await pretendNewVersion(busy, '99.0.0')
+  await mark(busy)
+  await busy.evaluate(() => window.dispatchEvent(new Event('online')))
+  await busy.waitForSelector('.update-banner', { visible: true, timeout: 15_000 })
+  await new Promise((r) => setTimeout(r, 2_000))
+  assert.equal(await reloaded(busy), false, 'a live link is never cut off')
+  assert.ok(await busy.$('.link-field'))
+  // Leaving still asks first, since that ends the link.
+  let asked = false
+  busy.on('dialog', (dialog) => {
+    asked = dialog.type() === 'beforeunload'
+    void dialog.accept()
+  })
+  await busy.evaluate(() => document.querySelector('.update-banner__button').click())
+  await busy.waitForFunction(() => window.__mark !== 1, { timeout: 15_000 })
+  assert.ok(asked, 'the browser asked before ending the link')
+  ok('with a live link it waits and shows a banner; Restart now asks, then reloads')
+
+  assert.equal(await openSheet(page), null)
+  console.log('  all app checks passed')
+} finally {
+  cleanup()
+  await browser.close()
+}

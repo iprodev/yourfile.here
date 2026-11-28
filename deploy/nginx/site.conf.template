@@ -63,6 +63,9 @@ server {
     # Files never pass through here; requests are tiny.
     client_max_body_size 64k;
 
+    # No access log: the privacy page promises it. Errors are still logged.
+    access_log off;
+
     # proxy_set_header is not inherited into a location that sets its own,
     # so each location lists all of its headers.
 

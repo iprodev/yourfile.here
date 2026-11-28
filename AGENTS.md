@@ -137,5 +137,7 @@ sudo ufw delete allow 3478/tcp; sudo ufw delete allow 3478/udp; sudo ufw delete 
 ## Changing the code
 
 - Run `make test` (Go vet and tests, TypeScript check) and `make e2e` before pushing.
+- The service worker is built from `web/sw.js`; don't add one to `web/public/`. Installed apps reload into every new build by themselves (`web/src/lib/update.ts`), so anything that must not be interrupted by an update (a new kind of transfer, say) has to call `useBusy`.
+- Bump `VERSION` for a release; it's what people see in About. The privacy text (`web/src/components/AboutPages.tsx`) describes what the server, the relay and nginx log: update it when that changes.
 - Commit as the repository owner, iProDev `<1952944+iprodev@users.noreply.github.com>`.
 - Do not add AI or tool attribution anywhere: no `Co-Authored-By` lines, session links or "generated with" footers in commits or pull requests, and no assistant or tool names in code or docs.

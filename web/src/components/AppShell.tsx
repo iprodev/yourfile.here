@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
 import { Aura } from './Aura'
 import { PipMark } from './Pip'
+import { UpdateBanner } from './UpdateBanner'
 
-export type Tab = 'send' | 'nearby' | 'device'
+export type Tab = 'send' | 'nearby' | 'device' | 'about'
 
 interface Props {
   live?: boolean
@@ -39,6 +40,7 @@ export function AppShell({ live = false, actions, nav, children }: Props) {
       <main className="app-main">
         <div className="app-main__inner">{children}</div>
       </main>
+      <UpdateBanner />
     </div>
   )
 }
@@ -53,6 +55,7 @@ const ITEMS: { id: Tab; label: string }[] = [
   { id: 'send', label: 'Send' },
   { id: 'nearby', label: 'Nearby' },
   { id: 'device', label: 'This device' },
+  { id: 'about', label: 'About' },
 ]
 
 export function TabBar({ tab, nearbyCount, onChange }: NavProps) {
@@ -102,6 +105,13 @@ function TabIcon({ id }: { id: Tab }) {
         <>
           <rect x="7" y="3" width="10" height="18" rx="2.2" />
           <path d="M10.5 17.5h3" />
+        </>
+      )}
+      {id === 'about' && (
+        <>
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M12 11v5.5" />
+          <path d="M12 7.6v.2" />
         </>
       )}
     </svg>

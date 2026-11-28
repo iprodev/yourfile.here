@@ -1,0 +1,110 @@
+import { applyUpdate, checkForUpdate, type UpdateState, useUpdate } from '../lib/update'
+import { ABOUT_PAGES, type AboutPage, OPERATOR } from './AboutPages'
+import { Pip } from './Pip'
+
+const ROWS: { page: AboutPage; hint: string }[] = [
+  { page: 'what', hint: 'How it works, in a minute' },
+  { page: 'privacy', hint: 'What we can and can’t see' },
+  { page: 'terms', hint: 'The rules for using it' },
+]
+
+/** The About tab: what the app is, its pages and its version. Each page opens in a sheet. */
+export function AboutTab() {
+  const update = useUpdate()
+  return (
+    <div className="tab about">
+      <header className="about__head">
+        <span className="pip-float">
+          <Pip mood="happy" size={88} />
+        </span>
+        <h1 className="tab__title">
+          <span className="hero__thin">yourfile</span>
+          <span className="hero__bold">.here</span>
+        </h1>
+        <p className="muted">Files straight from one device to another, encrypted, with nothing stored on a server.</p>
+      </header>
+
+      <nav className="menu card" aria-label="About">
+        {ROWS.map(({ page, hint }) => (
+          <a key={page} className="menu__item" href={`#about/${page}`}>
+            <span className={`menu__icon menu__icon--${page}`} aria-hidden="true">
+              <PageIcon page={page} />
+            </span>
+            <span className="menu__text">
+              <span className="menu__label">{ABOUT_PAGES[page]}</span>
+              <span className="menu__hint">{hint}</span>
+            </span>
+            <svg className="menu__chevron" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m9.5 6 6 6-6 6" />
+            </svg>
+          </a>
+        ))}
+      </nav>
+
+      <section className="panel-section version" aria-live="polite">
+        <h2 className="panel-section__title">Version {__APP_VERSION__}</h2>
+        <p className="muted">{describe(update)}</p>
+        {update.status === 'ready' ? (
+          <button className="button button--primary" onClick={applyUpdate}>
+            Restart to update
+          </button>
+        ) : (
+          <button
+            className="button button--quiet"
+            disabled={update.status === 'checking' || update.status === 'downloading'}
+            onClick={() => void checkForUpdate()}
+          >
+            Check for updates
+          </button>
+        )}
+      </section>
+
+      <p className="colophon">
+        © {new Date().getFullYear()} {OPERATOR}
+      </p>
+    </div>
+  )
+}
+
+function describe({ status, latest, waiting }: UpdateState): string {
+  switch (status) {
+    case 'unknown':
+    case 'checking':
+      return 'Checking for a newer version…'
+    case 'current':
+      return 'This is the newest version. It updates itself when a new one comes out.'
+    case 'downloading':
+      return `Getting version ${latest}…`
+    case 'ready':
+      return waiting
+        ? `Version ${latest} is ready. It loads by itself once nothing is being sent.`
+        : `Version ${latest} is ready.`
+    case 'offline':
+      return 'Couldn’t check for a newer version. Are you online?'
+  }
+}
+
+function PageIcon({ page }: { page: AboutPage }) {
+  return (
+    <svg viewBox="0 0 24 24">
+      {page === 'what' && (
+        <>
+          <path d="M7.5 3.5h6.5l4.5 4.5v10.5a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z" />
+          <path d="M10 11.4v.4M14 11.4v.4M9.9 14.7q2.1 1.8 4.2 0" />
+        </>
+      )}
+      {page === 'privacy' && (
+        <>
+          <path d="M12 3.5 5 6.2v5.3c0 4.3 2.9 7.6 7 9 4.1-1.4 7-4.7 7-9V6.2Z" />
+          <path d="m9 12 2.2 2.2L15.2 10" />
+        </>
+      )}
+      {page === 'terms' && (
+        <>
+          <path d="M7 3.5h7l4 4v11.5a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5Z" />
+          <path d="M14 3.5V8h4M8.5 12.5h7M8.5 16h5" />
+        </>
+      )}
+    </svg>
+  )
+}

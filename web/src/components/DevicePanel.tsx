@@ -22,7 +22,7 @@ const THEMES: [ThemePref, string][] = [
   ['dark', 'Dark'],
 ]
 
-/** The "This device" tab: name, appearance, pairing, rooms, install and about. */
+/** The "This device" tab: name, appearance, pairing, rooms and install. */
 export function DevicePanel({ nearby }: { nearby: Nearby }) {
   const [name, setName] = useState(nearby.myName)
   const [pairInput, setPairInput] = useState('')
@@ -203,29 +203,6 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
         {installState === 'unsupported' && (
           <p className="muted">This browser can’t install apps. Chrome, Edge and Safari can.</p>
         )}
-      </section>
-
-      <section className="panel-section about">
-        <h2 className="statement statement--small">
-          <span>Your file.</span> <span>Here.</span> <span>Then nowhere.</span>
-        </h2>
-        <dl className="facts">
-          <div>
-            <dt>No size limit</dt>
-            <dd>Files stream in pieces straight to the other browser, so more data only takes longer.</dd>
-          </div>
-          <div>
-            <dt>Encrypted end to end</dt>
-            <dd>Links carry their key after the #, which never reaches the server. Nearby transfers show a code to compare.</dd>
-          </div>
-          <div>
-            <dt>Gone when you go</dt>
-            <dd>A link works while the app is open. Close it and the link stops working for good.</dd>
-          </div>
-        </dl>
-        <p className="colophon">
-          Version {__APP_VERSION__}. © {new Date().getFullYear()} Hemin Chawroka Yekshava
-        </p>
       </section>
     </div>
   )

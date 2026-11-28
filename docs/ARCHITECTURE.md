@@ -66,9 +66,10 @@ On mobile networks, many unrelated people can share one public IPv4 address (car
 
 ## The installable app
 
-The web app is a Progressive Web App: a manifest, icons, and a service worker (`web/public/sw.js`).
+The web app is a Progressive Web App: a manifest, icons, and a service worker (built from `web/sw.js`).
 
-- The service worker caches the app shell so the installed app opens without a network. Page loads go to the network first, so updates arrive right away; built assets have content hashes and are served from the cache. It never touches `/ws`, `/api/` or `/healthz`.
+- The service worker keeps one complete copy of the app per build, so the installed app opens without a network. Page loads go to the network first, so an online visit always gets the newest build; built assets have content hashes and are served from the saved copy. It never touches `/ws`, `/api/`, `/healthz` or `/version.json`.
+- **Versions and updates.** Every build has an id: a hash of everything that goes into it (sources, `VERSION`, lockfile). The build writes it into the app, into `/sw.js` (with the list of files to keep) and into `/version.json`, which the server sends with `Cache-Control: no-cache`, like `/sw.js` and `index.html`. The app (`web/src/lib/update.ts`) fetches `/version.json` two seconds after it starts, every 30 minutes, when it comes back on screen (at most every 5 minutes) and when the device comes online. When the id differs, it has the browser install the new service worker, which downloads the whole new build but doesn't take over by itself. The app then tells it to take over and reloads, but only when that interrupts nothing: not while a link is live, a transfer is running, a dialog is open or a text field has focus. Otherwise it shows a banner with **Restart now** and reloads once it is idle and hidden. It reloads at most once per build, so a stale cache somewhere can't cause a loop. Rebuilding unchanged sources gives the same id, so `./yourfile update` without changes never reloads anyone.
 - **Share target**: on Android and in desktop Chrome and Edge, the installed app appears in the system share menu. The service worker receives the shared files at `POST /share-target`, parks them in Cache Storage and opens `/?shared=1`, where the app picks them up and makes a link. Shared text opens the Nearby tab ready to send as a message. If the service worker isn't running, the server answers `POST /share-target` with a redirect to the app.
 - iOS can add the app to the home screen but doesn't support share targets for web apps.
 
@@ -140,12 +141,14 @@ server/              Go server: signaling, static files, security headers
   ice.go             ICE config and short-lived TURN credentials
   public/            build output of web/ (embedded, not committed)
 web/
-  public/            manifest, service worker, icons
+  sw.js              service worker template (the build fills in version and files)
+  public/            manifest, icons
   src/components/    app shell, tabs, slot, dialogs, device tiles
   src/lib/transfer/  protocol, flow control, save targets, ZIP writer
   src/lib/link/      link mode sender and receiver
   src/lib/nearby/    lobby client, sessions with verification codes, names
-  src/pages/         the app (Send, Nearby, This device) and the receive screen
+  src/pages/         the app (Send, Nearby, This device, About) and the receive screen
+  src/lib/update.ts  finds new versions and reloads into them when nothing would be cut off
   e2e/               end-to-end tests in real browsers
 deploy/              coturn config and the nginx site template
 docker-compose.yml   app + coturn, hardened and isolated
@@ -154,8 +157,8 @@ docker-compose.yml   app + coturn, hardened and isolated
 
 ## Releasing
 
-1. Change `VERSION` (for example to `0.2.0`) and commit.
-2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`. Or, on GitHub, open **Releases → Draft a new release**, type `v0.2.0` as a new tag on `main`, and publish.
+1. Change `VERSION` (for example to `0.3.0`) and commit. It's the version shown in **About** and by `./yourfile version`.
+2. Tag and push: `git tag v0.3.0 && git push origin v0.3.0`. Or, on GitHub, open **Releases → Draft a new release**, type `v0.3.0` as a new tag on `main`, and publish.
 
 The release workflow checks that the tag matches `VERSION`, builds the web app and Linux binaries (amd64 and arm64), bundles the source with the installer, and publishes a GitHub Release with checksums. Servers pick it up with `sudo ./yourfile update`.
 

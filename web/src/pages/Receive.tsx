@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ABOUT_PAGES, AboutSheet, type AboutPage } from '../components/AboutPages'
 import { AppShell } from '../components/AppShell'
 import { Pip } from '../components/Pip'
 import { FilesCard, Placeholder, Slot } from '../components/Slot'
@@ -8,6 +9,7 @@ import { LinkReceiver } from '../lib/link/receiver'
 import { Signaling, loadIceServers } from '../lib/signaling'
 import { type Offer, totalSize } from '../lib/transfer/protocol'
 import { canStreamToDisk, chooseSink } from '../lib/transfer/sinks'
+import { useBusy } from '../lib/update'
 
 type Phase =
   | 'connecting'
@@ -30,9 +32,12 @@ export function Receive({ code }: { code: string }) {
   const [offer, setOffer] = useState<Offer | null>(null)
   const [received, setReceived] = useState(0)
   const [speed, setSpeed] = useState(0)
+  const [page, setPage] = useState<AboutPage | null>(null)
   const transferRef = useRef<LinkReceiver | null>(null)
   const phaseRef = useRef(phase)
   phaseRef.current = phase
+  // An update must not reload the page while the file is on its way.
+  useBusy('receive', phase === 'connecting' || phase === 'ready' || phase === 'saving')
 
   useEffect(() => {
     if (!linkKey) return
@@ -190,6 +195,16 @@ export function Receive({ code }: { code: string }) {
           </div>
         )}
       </section>
+
+      {/* Not links: the part of this address after the # is the file's key. */}
+      <footer className="legal">
+        {(Object.keys(ABOUT_PAGES) as AboutPage[]).map((p) => (
+          <button key={p} className="legal__link" onClick={() => setPage(p)}>
+            {ABOUT_PAGES[p]}
+          </button>
+        ))}
+      </footer>
+      <AboutSheet page={page} onClose={() => setPage(null)} onOpen={setPage} />
     </AppShell>
   )
 }

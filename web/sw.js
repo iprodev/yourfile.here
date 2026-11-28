@@ -1,19 +1,33 @@
 // Service worker: lets the app install, open without a network, and receive
 // files from the system share menu. It never touches signaling (/ws), the
-// API or health checks, so transfers always talk to the live server.
+// API, health checks or version.json, so those always reach the live server.
+//
+// This file is a template: the build (vite.config.ts) fills in the version,
+// a build id and the list of files to keep, and writes the result as /sw.js.
+// Every build with different files gets a different sw.js, which is how
+// browsers notice a new version.
 
-const SHELL = 'yourfile-shell-v1'
+const VERSION = __VERSION__
+const BUILD = __BUILD__
+const PRECACHE = __PRECACHE__
+
+const SHELL = `yourfile-shell-${BUILD}`
 const SHARE = 'yourfile-share'
 
+// Download the whole new version before it can take over. It doesn't take
+// over by itself: the open page decides when (src/lib/update.ts), so a
+// transfer in progress is never cut off by an update.
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(SHELL)
-      .then((cache) => cache.addAll(['/', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png']))
-      .then(() => self.skipWaiting()),
-  )
+  event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(PRECACHE)))
 })
 
+self.addEventListener('message', (event) => {
+  const type = event.data && event.data.type
+  if (type === 'activate') self.skipWaiting()
+  if (type === 'version' && event.ports[0]) event.ports[0].postMessage({ version: VERSION, build: BUILD })
+})
+
+// Drop the files of older versions.
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
@@ -35,26 +49,17 @@ self.addEventListener('fetch', (event) => {
     return
   }
   if (request.method !== 'GET') return
-  if (url.pathname.startsWith('/ws') || url.pathname.startsWith('/api/') || url.pathname === '/healthz') return
+  if (url.pathname.startsWith('/ws') || url.pathname.startsWith('/api/')) return
+  if (url.pathname === '/healthz' || url.pathname === '/version.json') return
 
-  // Pages: always try the network first so updates arrive; fall back to the
-  // cached app shell when offline.
+  // Pages: the network first, so an online visit always gets the newest
+  // version; the saved copy of this version when offline.
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok && url.pathname === '/') {
-            const copy = response.clone()
-            caches.open(SHELL).then((cache) => cache.put('/', copy))
-          }
-          return response
-        })
-        .catch(() => caches.match('/')),
-    )
+    event.respondWith(fetch(request).catch(() => caches.match('/', { cacheName: SHELL })))
     return
   }
 
-  // Built assets have content hashes in their names, so a cached copy is
+  // Built assets have content hashes in their names, so a saved copy is
   // always correct.
   if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/')) {
     event.respondWith(

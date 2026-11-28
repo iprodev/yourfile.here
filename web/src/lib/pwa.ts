@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { startUpdates } from './update'
 
 interface InstallPromptEvent extends Event {
   prompt(): Promise<void>
@@ -12,9 +13,14 @@ const notify = () => listeners.forEach((l) => l())
 export function registerServiceWorker(): void {
   if ('serviceWorker' in navigator && window.isSecureContext) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {
-        // The app works without it; it just can't be installed or open offline.
-      })
+      navigator.serviceWorker
+        .register('/sw.js', { updateViaCache: 'none' })
+        .then(startUpdates)
+        .catch(() => {
+          // The app works without it; it just can't be installed or open
+          // offline. It still notices new versions.
+          startUpdates(null)
+        })
     })
   }
   window.addEventListener('beforeinstallprompt', (e) => {

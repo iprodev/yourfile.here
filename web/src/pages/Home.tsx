@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AboutSheet, type AboutPage, isAboutPage } from '../components/AboutPages'
+import { AboutTab } from '../components/AboutTab'
 import { AppShell, type Tab, TabBar } from '../components/AppShell'
 import { DevicePanel } from '../components/DevicePanel'
 import { droppedFiles, NearbyStrip } from '../components/Nearby'
@@ -8,19 +10,25 @@ import { FilesCard, Placeholder, Slot } from '../components/Slot'
 import type { NearbyPeer } from '../lib/nearby/lobby'
 import { takeShared, useInstall } from '../lib/pwa'
 import { entryOf } from '../lib/transfer/protocol'
+import { useBusy } from '../lib/update'
 import { SharePanel } from './SharePanel'
 import { useNearby } from './useNearby'
 import { useShare } from './useShare'
 
-const TABS: Tab[] = ['send', 'nearby', 'device']
+const TABS: Tab[] = ['send', 'nearby', 'device', 'about']
 
-function tabFromHash(): Tab {
-  const id = location.hash.slice(1) as Tab
-  return TABS.includes(id) ? id : 'send'
+/** #nearby opens a tab; #about/privacy opens the About tab with that page in a sheet. */
+function routeFromHash(): { tab: Tab; page: AboutPage | null } {
+  const [id, sub] = location.hash.slice(1).split('/')
+  const tab = TABS.includes(id as Tab) ? (id as Tab) : 'send'
+  return { tab, page: tab === 'about' && isAboutPage(sub) ? sub : null }
 }
 
 export function Home() {
-  const [tab, setTab] = useState<Tab>(tabFromHash)
+  const [tab, setTab] = useState<Tab>(() => routeFromHash().tab)
+  const [page, setPage] = useState<AboutPage | null>(() => routeFromHash().page)
+  // Whether the open sheet added a history entry (so Back, or Done, can drop it).
+  const pushedPage = useRef(false)
   const [files, setFiles] = useState<File[] | null>(null)
   const [composeFor, setComposeFor] = useState<NearbyPeer | null>(null)
   const [draft, setDraft] = useState('')
@@ -30,14 +38,53 @@ export function Home() {
 
   const go = useCallback((next: Tab) => {
     setTab(next)
+    setPage(null)
     history.replaceState(null, '', next === 'send' ? '/' : `/#${next}`)
   }, [])
 
   useEffect(() => {
-    const onHash = () => setTab(tabFromHash())
+    const onHash = () => {
+      const route = routeFromHash()
+      setTab(route.tab)
+      setPage(route.page)
+      pushedPage.current = route.page !== null
+    }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
+
+  // From a link inside a sheet: swap the page, keeping one history entry for
+  // the sheet so Done or Back closes it.
+  const openPage = useCallback(
+    (next: AboutPage) => {
+      if (page !== null) {
+        history.replaceState(null, '', `/#about/${next}`)
+      } else {
+        history.pushState(null, '', `/#about/${next}`)
+        pushedPage.current = true
+      }
+      setTab('about')
+      setPage(next)
+    },
+    [page],
+  )
+
+  const closePage = useCallback(() => {
+    if (pushedPage.current) {
+      history.back()
+    } else {
+      history.replaceState(null, '', '/#about')
+      setPage(null)
+    }
+  }, [])
+
+  // An update must not reload the app under a live link or a transfer.
+  useBusy('link', files !== null)
+  useBusy(
+    'nearby',
+    Object.values(nearby.outgoing).some((o) => ['connecting', 'offered', 'sending'].includes(o.phase)) ||
+      (nearby.incoming !== null && ['asking', 'saving', 'message'].includes(nearby.incoming.phase)),
+  )
 
   // Something shared to the installed app from another app's share menu.
   useEffect(() => {
@@ -83,6 +130,8 @@ export function Home() {
         />
       )}
       {tab === 'device' && <DevicePanel nearby={nearby} />}
+      {tab === 'about' && <AboutTab />}
+      <AboutSheet page={page} onClose={closePage} onOpen={openPage} />
 
       <IncomingDialog request={nearby.incoming} nearby={nearby} />
       <MessageComposer

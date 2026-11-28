@@ -146,7 +146,8 @@ func appHandler(static fs.FS) http.Handler {
 				switch {
 				case strings.HasPrefix(name, "assets/"):
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-				case name == "sw.js":
+				case name == "sw.js" || name == "version.json":
+					// How installed apps notice a new version: never cache.
 					w.Header().Set("Cache-Control", "no-cache")
 				case strings.HasSuffix(name, ".webmanifest"):
 					w.Header().Set("Content-Type", "application/manifest+json")
