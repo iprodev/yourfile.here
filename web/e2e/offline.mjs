@@ -1,7 +1,7 @@
 // Losing the server: a transfer under way finishes and its device stays on
 // screen, and two devices connect offline by scanning each other's QR code
 // (one through a fake camera that shows whatever code we draw into it, the
-// other from a photo). Then Scan QR on the Send tab, with the same camera.
+// other from a photo). Then Scan QR on the Home tab, with the same camera.
 //
 // Runs its own server (bin/yourfile-here, built by `make build`) so it can
 // stop it halfway through.
@@ -279,7 +279,7 @@ try {
   await alpha.waitForFunction(() => document.querySelectorAll('.device').length === 0, { timeout: 45_000 })
   ok('closing the app on one device removes it from the other')
 
-  // 6. Scan QR on the Send tab: a code that isn't a download link says so,
+  // 6. Scan QR on the Home tab: a code that isn't a download link says so,
   // and a download link's code opens it.
   const giver = await newPage(await browser.createBrowserContext())
   await giver.goto(BASE)

@@ -1,5 +1,12 @@
 /** Line icons, drawn on a 24-unit grid with the current text colour. */
 const PATHS = {
+  home: (
+    <>
+      <path d="M3.5 10.5 12 3.8l8.5 6.7" />
+      <path d="M5.8 9v9.5A1.5 1.5 0 0 0 7.3 20h9.4a1.5 1.5 0 0 0 1.5-1.5V9" />
+      <path d="M10 20v-5h4v5" />
+    </>
+  ),
   upload: (
     <>
       <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5" />

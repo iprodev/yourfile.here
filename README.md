@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/send-phone.png" width="240" alt="The Send tab on a phone in light mode: a lime-green card with Pip, a smiling file, the words Your file. Here. and a Choose files button, above shortcut tiles">
+  <img src="docs/screenshots/send-phone.png" width="240" alt="The Home tab on a phone in light mode: a lime-green card with Pip, a smiling file, the words Your file. Here. and a Choose files button, above shortcut tiles">
   &nbsp;
   <img src="docs/screenshots/incoming-phone.png" width="240" alt="A phone in dark mode asking whether to save 2 files from Amber Heron, showing the verification code 581 790">
 </p>
@@ -25,7 +25,7 @@
 
 yourfile.here is an app that opens in any modern browser and can be installed like a normal app on phones and computers. It has four tabs:
 
-- **Send**: pick files and get a link. Whoever opens the link gets the files straight from your device. The link stops working when you close the app.
+- **Home**: pick files and get a link, or scan a link's QR code. Whoever opens the link gets the files straight from your device. The link stops working when you close the app.
 - **Nearby**: every device with the app open on the same Wi-Fi shows up on its own. Tap one to send files or a text message. Devices elsewhere can join with a six-digit pairing code or a temporary room. With no internet, two devices on the same Wi-Fi or hotspot can still connect by scanning each other's QR code.
 - **This device**: your device's name, light or dark look, pairing, rooms, and the button to install the app.
 - **About**: what yourfile.here is, Privacy and Terms of use (each opens as a sheet), and the version.
@@ -235,8 +235,8 @@ Start with `sudo ./yourfile doctor`. If that doesn't solve it, find what you see
 
 ### Send a link
 
-1. Open the **Send** tab and pick files (or drop them on the page).
-2. Copy the link and send it any way you like, or tap **QR code** and let someone next to you scan it, with their camera or with **Scan QR** on the app's Send tab, which opens the link right there in the app.
+1. On the **Home** tab, pick files (or drop them on the page).
+2. Copy the link and send it any way you like, or tap **QR code** and let someone next to you scan it, with their camera or with **Scan QR** on the app's Home tab, which opens the link right there in the app.
 3. Keep the app open until the other person has the files. Each person who opens the link gets their own copy, and you can see their progress. The screen stays on meanwhile, since a phone that locks would pause the app.
 
 If your connection drops for a moment (a phone moving from Wi-Fi to mobile data, say) or the server restarts for an update, the link stays the same: the app shows **Reconnecting…** and takes it back by itself, and anyone who opens it meanwhile waits. **Stop sharing** ends it for good.

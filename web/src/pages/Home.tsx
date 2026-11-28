@@ -19,12 +19,12 @@ import { SharePanel } from './SharePanel'
 import { useNearby } from './useNearby'
 import { useShare } from './useShare'
 
-const TABS: Tab[] = ['send', 'nearby', 'device', 'about']
+const TABS: Tab[] = ['home', 'nearby', 'device', 'about']
 
 /** #nearby opens a tab; #about/privacy opens the About tab with that page in a sheet. */
 function routeFromHash(): { tab: Tab; page: AboutPage | null } {
   const [id, sub] = location.hash.slice(1).split('/')
-  const tab = TABS.includes(id as Tab) ? (id as Tab) : 'send'
+  const tab = TABS.includes(id as Tab) ? (id as Tab) : 'home'
   return { tab, page: tab === 'about' && isAboutPage(sub) ? sub : null }
 }
 
@@ -43,7 +43,7 @@ export function Home() {
   const go = useCallback((next: Tab) => {
     setTab(next)
     setPage(null)
-    history.replaceState(null, '', next === 'send' ? '/' : `/#${next}`)
+    history.replaceState(null, '', next === 'home' ? '/' : `/#${next}`)
   }, [])
 
   useEffect(() => {
@@ -99,7 +99,7 @@ export function Home() {
       if (!shared) return
       if (shared.files.length) {
         setFiles(shared.files)
-        go('send')
+        go('home')
       } else if (shared.text) {
         setDraft(shared.text)
         go('nearby')
@@ -127,7 +127,7 @@ export function Home() {
       actions={actions}
       nav={<TabBar tab={tab} nearbyCount={nearby.peers.length} onChange={go} />}
     >
-      {tab === 'send' && <SendTab files={files} onFiles={setFiles} share={share} onGo={go} />}
+      {tab === 'home' && <HomeTab files={files} onFiles={setFiles} share={share} onGo={go} />}
       {tab === 'nearby' && (
         <NearbyTab
           nearby={nearby}
@@ -169,7 +169,7 @@ const PROMISES: { title: string; text: string; icon: IconName }[] = [
   { title: 'Gone when you go', text: 'The link stops working for good when you close the app.', icon: 'clock' },
 ]
 
-function SendTab({
+function HomeTab({
   files,
   onFiles,
   share,

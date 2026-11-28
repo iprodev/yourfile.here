@@ -3,7 +3,7 @@ import { Icon, type IconName } from './Icon'
 import { PipMark } from './Pip'
 import { UpdateBanner } from './UpdateBanner'
 
-export type Tab = 'send' | 'nearby' | 'device' | 'about'
+export type Tab = 'home' | 'nearby' | 'device' | 'about'
 
 interface Props {
   live?: boolean
@@ -51,7 +51,7 @@ interface NavProps {
 }
 
 const ITEMS: { id: Tab; label: string; icon: IconName }[] = [
-  { id: 'send', label: 'Send', icon: 'upload' },
+  { id: 'home', label: 'Home', icon: 'home' },
   { id: 'nearby', label: 'Nearby', icon: 'nearby' },
   { id: 'device', label: 'This device', icon: 'device' },
   { id: 'about', label: 'About', icon: 'about' },
