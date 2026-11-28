@@ -13,6 +13,8 @@ export interface PeerState {
   phase: PeerPhase
   confirmed: number
   total: number
+  /** The connection dropped and is being brought back; the transfer waits. */
+  reconnecting?: boolean
 }
 
 interface Options {
@@ -40,6 +42,7 @@ export class LinkPeer {
     const total = opts.files.reduce((sum, f) => sum + f.size, 0)
     this.state = { id: opts.id, phase: 'connecting', confirmed: 0, total }
     this.link = new PeerLink(opts.iceServers, opts.signal, () => this.finish('failed'))
+    this.link.onRecovering = (reconnecting) => this.update({ reconnecting })
     this.dc = this.link.pc.createDataChannel('file', { ordered: true })
     this.dc.binaryType = 'arraybuffer'
     this.dc.onopen = () => this.inbox.push(() => this.handshake())

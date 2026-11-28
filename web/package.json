@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "e2e": "node e2e/link.mjs && node e2e/resume.mjs && node e2e/nearby.mjs && node e2e/app.mjs && node e2e/offline.mjs && node e2e/relay.mjs"
+    "e2e": "node e2e/link.mjs && node e2e/resume.mjs && node e2e/nearby.mjs && node e2e/app.mjs && node e2e/offline.mjs && node e2e/relay.mjs && node e2e/recover.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.3.0",

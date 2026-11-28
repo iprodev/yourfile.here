@@ -32,6 +32,10 @@ const CONNECT_TIMEOUT_MS = 25_000
 // sender's link comes back on its own once the sender reconnects.
 const RETRY_FOR_MS = 150_000
 const RETRY_EVERY_MS = 2_000
+// Once the file is on its way, a dropped connection to the server is taken
+// back with this page's place in the link, sooner at first, then less often.
+const REJOIN_FIRST_MS = 1_000
+const REJOIN_MAX_MS = 10_000
 const MEMORY_WARNING_BYTES = 2 * 1024 ** 3
 
 export function Receive({ code }: { code: string }) {
@@ -43,6 +47,8 @@ export function Receive({ code }: { code: string }) {
   const [page, setPage] = useState<AboutPage | null>(null)
   // Why it's still waiting: the sender's connection dropped, or this page's.
   const [waitingFor, setWaitingFor] = useState<'sender' | 'connection' | null>(null)
+  // The connection to the sender dropped and is being brought back.
+  const [reconnecting, setReconnecting] = useState(false)
   // Once done: the files, shown in a sheet to look at, download or share.
   const [result, setResult] = useState<Received | null>(null)
   const sinkRef = useRef<Sink | null>(null)
@@ -61,6 +67,12 @@ export function Receive({ code }: { code: string }) {
     let retryTimer = 0
     // Set while trying again after a dropped connection.
     let retryUntil = 0
+    // This page's place in the link, and whether it's taking it back: once
+    // connected to the sender, the server is only needed again to bring a
+    // dropped connection back.
+    let me: { peer: string; token: string } | null = null
+    let rejoining = false
+    let rejoinDelay = 0
     const set = (next: Phase) => {
       if (!disposed) setPhase(next)
     }
@@ -80,11 +92,17 @@ export function Receive({ code }: { code: string }) {
       if (disposed) return
       signaling?.close()
       const sig = new Signaling(
-        { role: 'receiver', code },
+        rejoining && me ? { role: 'receiver', code, peer: me.peer, ptoken: me.token } : { role: 'receiver', code },
         {
           onMessage(message) {
             switch (message.type) {
               case 'gone':
+                // The link ended while this page was away: the connection to
+                // the sender carries on without the server, or ends by itself.
+                if (rejoining) {
+                  me = null
+                  return
+                }
                 return set('gone')
               case 'wait':
                 // The server has just restarted and holds this page until the
@@ -93,10 +111,28 @@ export function Receive({ code }: { code: string }) {
                 setWaitingFor('sender')
                 return
               case 'full':
+                // Tried again when the server closes this socket.
+                if (rejoining) return
                 return set('full')
               case 'limited':
+                if (rejoining) {
+                  me = null
+                  return
+                }
                 return set('limited')
               case 'joined':
+                if (rejoining) {
+                  rejoining = false
+                  rejoinDelay = 0
+                  // Not its old place: the sender would start over with this
+                  // one, so leave the server and keep the connection there is.
+                  if (message.peer !== me?.peer) {
+                    me = null
+                    sig.close()
+                  }
+                  return
+                }
+                me = message.token ? { peer: message.peer, token: message.token } : null
                 retryUntil = 0
                 setWaitingFor(null)
                 // A try from before the drop that never reached the sender.
@@ -104,7 +140,8 @@ export function Receive({ code }: { code: string }) {
                 transferRef.current = new LinkReceiver({
                   linkKey,
                   iceServers,
-                  signal: (data) => sig.send({ type: 'signal', data }),
+                  // Through whichever connection to the server is current.
+                  signal: (data) => signaling?.send({ type: 'signal', data }),
                   onOffer: (o) => {
                     window.clearTimeout(timer)
                     setOffer(o)
@@ -112,7 +149,7 @@ export function Receive({ code }: { code: string }) {
                   },
                   onProgress: setReceived,
                   onDone: () => {
-                    sig.close()
+                    signaling?.close()
                     void (sinkRef.current?.received() ?? Promise.resolve(null)).then((got) => {
                       if (disposed) return
                       setResult(got)
@@ -121,7 +158,11 @@ export function Receive({ code }: { code: string }) {
                   },
                   onError: (kind) => {
                     window.clearTimeout(timer)
+                    setReconnecting(false)
                     set(kind)
+                  },
+                  onReconnecting: (on) => {
+                    if (!disposed) setReconnecting(on)
                   },
                 })
                 startTimer()
@@ -148,8 +189,10 @@ export function Receive({ code }: { code: string }) {
             }
           },
           onClose(unexpected) {
-            // Once connected to the sender, the server isn't needed any more.
-            if (unexpected && !disposed && phaseRef.current === 'connecting') retry(iceServers)
+            if (!unexpected || disposed || signaling !== sig) return
+            const now = phaseRef.current
+            if (now === 'connecting') retry(iceServers)
+            else if ((now === 'ready' || now === 'saving') && me) rejoin(iceServers)
           },
         },
       )
@@ -166,6 +209,16 @@ export function Receive({ code }: { code: string }) {
       setWaitingFor((w) => w ?? 'connection')
       window.clearTimeout(retryTimer)
       retryTimer = window.setTimeout(() => join(iceServers), RETRY_EVERY_MS)
+    }
+
+    // Takes this page's place in the link back, so the sender can reach it
+    // to bring the connection back if it drops. The transfer doesn't wait
+    // for this: it carries on as long as the connection to the sender holds.
+    const rejoin = (iceServers: RTCIceServer[]) => {
+      rejoining = true
+      rejoinDelay = rejoinDelay ? Math.min(rejoinDelay * 2, REJOIN_MAX_MS) : REJOIN_FIRST_MS
+      window.clearTimeout(retryTimer)
+      retryTimer = window.setTimeout(() => join(iceServers), rejoinDelay)
     }
 
     void loadIceServers().then(join)
@@ -244,6 +297,12 @@ export function Receive({ code }: { code: string }) {
             {waitingFor === 'sender'
               ? 'The sender’s connection dropped for a moment. Waiting for it to come back…'
               : 'The connection dropped. Trying again…'}
+          </p>
+        )}
+
+        {reconnecting && (phase === 'ready' || phase === 'saving') && (
+          <p className="notice" role="status">
+            The connection dropped. Reconnecting… It carries on where it stopped.
           </p>
         )}
 

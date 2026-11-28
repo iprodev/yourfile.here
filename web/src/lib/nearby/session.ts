@@ -39,6 +39,8 @@ interface Common {
    * device hid its local addresses (so that retryDirect could help).
    */
   onRoute?(route: Route, hidden?: boolean): void
+  /** The connection dropped and is being brought back, or it's back. */
+  onReconnecting?(reconnecting: boolean): void
   /** The two devices are known to share a network (see routeOf). */
   near?: boolean
 }
@@ -117,6 +119,7 @@ export class NearbySession {
         () => this.fail('failed'),
         opts.near === true,
       )
+      this.link.onRecovering = (on) => opts.onReconnecting?.(on)
       this.pc = this.link.pc
       if (opts.role === 'sender') {
         this.attach(this.pc.createDataChannel('nearby', { ordered: true }))

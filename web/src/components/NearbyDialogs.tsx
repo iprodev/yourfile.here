@@ -135,6 +135,11 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
             {formatBytes(total)}
             {speedAndRoute(request.rate, request.route, total - request.received)}
           </p>
+          {request.reconnecting && (
+            <p className="notice" role="status">
+              The connection dropped. Reconnecting… It carries on where it stopped.
+            </p>
+          )}
           {request.near && request.route && request.route !== 'local' && (
             <Detour
               name={request.from}

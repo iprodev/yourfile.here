@@ -13,6 +13,15 @@ const DIRECT_MAX_MS = 12_000
 const GATHER_MS = 8_000
 // Once the relay is in, how long a connection may take before it counts as failed.
 const RELAY_MS = 20_000
+// Once connected, a connection that drops (disconnected for DROP_MS, or
+// failed) is restarted from the side that made the offer, every RESTART_MS,
+// through whichever connection to the server is current, until it's back or
+// RECOVER_MS has passed. The data channel waits meanwhile, with what was
+// being sent, so a phone that moved from Wi-Fi to mobile data, or lost its
+// signal for a while, carries on where it was.
+const DROP_MS = 3_000
+const RESTART_MS = 5_000
+const RECOVER_MS = 120_000
 
 /**
  * An RTCPeerConnection wired to a signaling callback, with ordered signal handling.
@@ -37,6 +46,14 @@ export class PeerLink {
   // When both descriptions were set (performance.now()), to know how long a
   // direct path has had.
   private answeredAt = 0
+  // Connected at least once; and since when it's been lost, while it is.
+  private wasConnected = false
+  private lostAt = 0
+  private dropTimer = 0
+  private restartTimer = 0
+  private giveUpTimer = 0
+  /** Told when the connection drops after it had connected, and when it's back. */
+  onRecovering: ((recovering: boolean) => void) | null = null
 
   constructor(
     iceServers: RTCIceServer[],
@@ -58,8 +75,17 @@ export class PeerLink {
       const state = this.pc.connectionState
       if (state === 'connected') {
         this.stopTimer()
+        this.wasConnected = true
+        this.recovered()
+      } else if (state === 'disconnected' && this.wasConnected) {
+        // Often just a moment's silence: lost only if it lasts.
+        window.clearTimeout(this.dropTimer)
+        this.dropTimer = window.setTimeout(() => {
+          if (!this.connected()) this.lost()
+        }, DROP_MS)
       } else if (state === 'failed') {
-        if (this.relayed) this.fail()
+        if (this.wasConnected) this.lost()
+        else if (this.relayed) this.fail()
         else if (this.offerer) this.addRelay()
         // The answering side waits for the other side's offer with the relay.
         else this.startTimer(RELAY_MS, () => this.fail())
@@ -79,7 +105,9 @@ export class PeerLink {
         // A second offer is the other side bringing in the relay (an ICE
         // restart): answer with relay addresses too.
         if (data.sdp.type === 'offer' && this.pc.remoteDescription && !this.relayed && !data.retry) {
-          this.startTimer(RELAY_MS, () => this.fail())
+          // Before it ever connected: the relay is its last chance. After, a
+          // restart to come back has its own time (see lost).
+          if (!this.wasConnected) this.startTimer(RELAY_MS, () => this.fail())
           await this.useRelay()
         }
         await this.pc.setRemoteDescription(data.sdp)
@@ -89,7 +117,9 @@ export class PeerLink {
           this.answeredAt ||= performance.now()
         } else if (data.sdp.type === 'answer') {
           this.answeredAt ||= performance.now()
-          if (!this.relayed && !this.connected()) this.startTimer(DIRECT_MS, () => void this.maybeAddRelay())
+          if (!this.relayed && !this.wasConnected && !this.connected()) {
+            this.startTimer(DIRECT_MS, () => void this.maybeAddRelay())
+          }
         }
       } else if (data.candidate) {
         await this.pc.addIceCandidate(data.candidate).catch(() => {})
@@ -100,7 +130,48 @@ export class PeerLink {
   close(): void {
     this.done = true
     this.stopTimer()
+    this.clearRecovery()
     this.pc.close()
+  }
+
+  /** The connection dropped after it had connected: try to bring it back. */
+  private lost(): void {
+    if (this.done || this.lostAt) return
+    this.lostAt = performance.now()
+    this.onRecovering?.(true)
+    this.giveUpTimer = window.setTimeout(() => {
+      if (!this.connected()) this.fail()
+    }, RECOVER_MS)
+    // The side that made the offer restarts ICE; the other answers.
+    if (this.offerer) this.restart()
+  }
+
+  private restart(): void {
+    window.clearTimeout(this.restartTimer)
+    if (this.done || !this.lostAt || this.connected()) return
+    this.signals.push(async () => {
+      if (this.done || !this.lostAt || this.connected()) return
+      // The network it's on now may need the relay.
+      if (!this.relayed) await this.useRelay()
+      // An offer the other side never answered (the server was out of reach
+      // too) is simply replaced.
+      await this.pc.setLocalDescription(await this.pc.createOffer({ iceRestart: true }))
+      this.send({ sdp: this.pc.localDescription!.toJSON() })
+    })
+    this.restartTimer = window.setTimeout(() => this.restart(), RESTART_MS)
+  }
+
+  private recovered(): void {
+    if (!this.lostAt) return
+    this.clearRecovery()
+    this.onRecovering?.(false)
+  }
+
+  private clearRecovery(): void {
+    this.lostAt = 0
+    window.clearTimeout(this.dropTimer)
+    window.clearTimeout(this.restartTimer)
+    window.clearTimeout(this.giveUpTimer)
   }
 
   /**
@@ -205,6 +276,7 @@ export class PeerLink {
     if (this.done) return
     this.done = true
     this.stopTimer()
+    this.clearRecovery()
     this.onFailed()
   }
 }

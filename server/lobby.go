@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
@@ -52,6 +55,9 @@ type LobbyConfig struct {
 	DisableNetworkKey bool
 	// Open connections, shared with the link hub.
 	Limits *connLimits
+	// Signs the token that lets a device keep its id when it reconnects. If
+	// empty, a random one.
+	Secret []byte
 }
 
 type device struct {
@@ -97,13 +103,20 @@ type lobbyMessage struct {
 	Code     string          `json:"code,omitempty"`
 	To       string          `json:"to,omitempty"`
 	Data     json.RawMessage `json:"data,omitempty"`
+	// In a hello: the id this page had before its connection dropped, and the
+	// token it was given with it, to keep that id (so transfers in progress,
+	// which other devices address by it, go on).
+	ID    string `json:"id,omitempty"`
+	Token string `json:"token,omitempty"`
 }
 
 const (
-	roomAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ"
-	roomCodeLen  = 5
-	pairCodeLen  = 6
-	maxNameRunes = 40
+	deviceIDAlphabet = "abcdefghijkmnopqrstuvwxyz23456789"
+	deviceIDLen      = 12
+	roomAlphabet     = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+	roomCodeLen      = 5
+	pairCodeLen      = 6
+	maxNameRunes     = 40
 )
 
 var deviceKinds = map[string]bool{"desktop": true, "mobile": true, "tablet": true}
@@ -146,6 +159,10 @@ func NewLobby(cfg LobbyConfig, ipFor func(*http.Request) string, log *slog.Logge
 	}
 	if cfg.HelloTimeout <= 0 {
 		cfg.HelloTimeout = 10 * time.Second
+	}
+	if len(cfg.Secret) == 0 {
+		cfg.Secret = make([]byte, 32)
+		_, _ = rand.Read(cfg.Secret)
 	}
 	if log == nil {
 		log = slog.Default()
@@ -269,7 +286,17 @@ func (l *Lobby) join(c *client, network string, hello *lobbyMessage) (*device, b
 	if len(l.devices) >= l.cfg.MaxDevices {
 		return nil, false
 	}
-	id, _ := randomString("abcdefghijkmnopqrstuvwxyz23456789", 12)
+	id := ""
+	if hello.ID != "" && l.validToken(hello.ID, hello.Token) {
+		id = hello.ID
+		// Its old connection may not have noticed it's dead yet.
+		if old := l.devices[id]; old != nil {
+			l.leaveLocked(old)
+			old.c.closeWith(websocket.StatusNormalClosure, "replaced")
+		}
+	} else {
+		id, _ = randomString(deviceIDAlphabet, deviceIDLen)
+	}
 	d := &device{
 		id:       id,
 		c:        c,
@@ -282,7 +309,7 @@ func (l *Lobby) join(c *client, network string, hello *lobbyMessage) (*device, b
 		limits:   newMessageLimits(),
 	}
 	l.devices[id] = d
-	c.send(envelope{Type: "welcome", Peer: id})
+	c.send(envelope{Type: "welcome", Peer: id, Token: l.token(id)})
 
 	if !l.cfg.DisableNetworkKey {
 		group := "net:" + network
@@ -299,6 +326,13 @@ func (l *Lobby) join(c *client, network string, hello *lobbyMessage) (*device, b
 func (l *Lobby) leave(d *device) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// Its id may have been taken back by a new connection meanwhile.
+	if l.devices[d.id] == d {
+		l.leaveLocked(d)
+	}
+}
+
+func (l *Lobby) leaveLocked(d *device) {
 	affected := l.neighboursLocked(d)
 	for g := range d.groups {
 		l.removeLocked(d, g)
@@ -621,6 +655,25 @@ func cleanTag(s string) string {
 		return ""
 	}
 	return strings.ToLower(s)
+}
+
+// token is what a device keeps its id with when it reconnects: an HMAC of the id.
+func (l *Lobby) token(id string) string {
+	mac := hmac.New(sha256.New, l.cfg.Secret)
+	mac.Write([]byte("yourfile.here/device/" + id))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)[:16])
+}
+
+func (l *Lobby) validToken(id, token string) bool {
+	if len(id) != deviceIDLen {
+		return false
+	}
+	got, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return false
+	}
+	want, _ := base64.RawURLEncoding.DecodeString(l.token(id))
+	return hmac.Equal(got, want)
 }
 
 // asciiDigits turns Persian (۰-۹) and Arabic-Indic (٠-٩) digits into 0-9:

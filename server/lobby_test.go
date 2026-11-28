@@ -15,10 +15,11 @@ import (
 )
 
 type testDevice struct {
-	t     *testing.T
-	ws    *websocket.Conn
-	id    string
-	inbox chan lobbyEvent
+	t       *testing.T
+	ws      *websocket.Conn
+	id      string
+	welcome lobbyEvent
+	inbox   chan lobbyEvent
 }
 
 type lobbyEvent struct {
@@ -29,6 +30,7 @@ type lobbyEvent struct {
 	Key    string          `json:"key"`
 	Name   string          `json:"name"`
 	Reason string          `json:"reason"`
+	Token  string          `json:"token"`
 	Peers  []PeerView      `json:"peers"`
 	Data   json.RawMessage `json:"data"`
 }
@@ -74,8 +76,25 @@ func connectWith(t *testing.T, srv *httptest.Server, ip string, hello map[string
 		}
 	}()
 	d.send(hello)
-	d.id = d.next("welcome").Peer
+	d.welcome = d.next("welcome")
+	d.id = d.welcome.Peer
 	return d
+}
+
+// closed reports whether the server closed the connection within the time:
+// the reader stops, and the inbox with it.
+func (d *testDevice) closed(within time.Duration) bool {
+	deadline := time.After(within)
+	for {
+		select {
+		case _, open := <-d.inbox:
+			if !open {
+				return true
+			}
+		case <-deadline:
+			return false
+		}
+	}
 }
 
 func (d *testDevice) send(v any) {

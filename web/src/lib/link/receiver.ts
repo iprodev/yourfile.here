@@ -15,6 +15,8 @@ interface Options {
   onProgress(bytes: number): void
   onDone(): void
   onError(kind: IncomingError): void
+  /** The connection dropped and is being brought back, or it's back. */
+  onReconnecting?(reconnecting: boolean): void
 }
 
 /** The recipient's side of a share link. The sender always makes the offer. */
@@ -28,6 +30,7 @@ export class LinkReceiver {
 
   constructor(private readonly opts: Options) {
     this.link = new PeerLink(opts.iceServers, opts.signal, () => this.fail('failed'))
+    this.link.onRecovering = (on) => opts.onReconnecting?.(on)
     this.link.pc.ondatachannel = (e) => {
       const dc = e.channel
       dc.binaryType = 'arraybuffer'

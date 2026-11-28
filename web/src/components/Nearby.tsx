@@ -286,6 +286,8 @@ function hue(id: string): number {
 
 function describe(peer: NearbyPeer, status?: OutgoingView): string {
   if (status) {
+    // The connection dropped mid-transfer and is being brought back.
+    if (status.reconnecting && (status.phase === 'offered' || status.phase === 'sending')) return 'Reconnecting…'
     switch (status.phase) {
       case 'connecting':
         return 'Connecting…'

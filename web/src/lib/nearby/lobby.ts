@@ -17,7 +17,8 @@ export interface NearbyPeer {
 export type LobbyStatus = 'connecting' | 'online' | 'offline'
 
 export type LobbyEvent =
-  | { type: 'welcome'; peer: string }
+  // "token": what this page keeps its id with when its socket reconnects.
+  | { type: 'welcome'; peer: string; token?: string }
   | { type: 'peers'; peers: NearbyPeer[] }
   | { type: 'pair-code'; code: string; expiresIn: number }
   | { type: 'paired'; key: string; name: string }
@@ -52,6 +53,10 @@ export class LobbyClient {
   private retry = 0
   private timer = 0
   private closed = false
+  // The id the server gave this page, and the token to keep it with: after a
+  // dropped socket, transfers in progress go on, since other devices
+  // address this one by that id.
+  private me: { id: string; token: string } | null = null
   private readonly onOnline = () => {
     // The network is back: try now instead of waiting out the backoff.
     if (this.ws?.readyState === WebSocket.OPEN || this.closed) return
@@ -103,13 +108,15 @@ export class LobbyClient {
     ws.onopen = () => {
       clearTimeout(giveUp)
       this.retry = 0
-      ws.send(JSON.stringify({ type: 'hello', ...this.handlers.hello() }))
+      const keep = this.me ? { id: this.me.id, token: this.me.token } : {}
+      ws.send(JSON.stringify({ type: 'hello', ...this.handlers.hello(), ...keep }))
       this.handlers.onStatus('online')
     }
     ws.onmessage = (e) => {
       this.watch?.heard()
       try {
         const event = JSON.parse(e.data)
+        if (event?.type === 'welcome' && typeof event.token === 'string') this.me = { id: event.peer, token: event.token }
         if (event?.type !== 'pong') this.handlers.onEvent(event)
       } catch {
         // Ignore anything that isn't JSON.

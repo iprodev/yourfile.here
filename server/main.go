@@ -77,16 +77,20 @@ func main() {
 	}
 
 	limits := newConnLimits(*maxConns, *maxConnsPerNet)
+	// Signs what senders, receivers and nearby devices get their place back
+	// with after a dropped connection; derived from TURN_SECRET, so it
+	// survives a restart.
+	secret := linkSecret(*turnSecret)
 	hub := NewHub(HubConfig{
 		CodeLength:     *codeLength,
 		Grace:          *linkGrace,
-		LinkSecret:     linkSecret(*turnSecret),
+		LinkSecret:     secret,
 		ClientIPHeader: *ipHeader,
 		OriginPatterns: splitList(*origins),
 		Limits:         limits,
 	}, log)
 
-	lobby := NewLobby(LobbyConfig{OriginPatterns: splitList(*origins), Limits: limits}, hub.clientIP, log)
+	lobby := NewLobby(LobbyConfig{OriginPatterns: splitList(*origins), Limits: limits, Secret: secret}, hub.clientIP, log)
 	ice.ipFor = hub.clientIP
 
 	static, err := fs.Sub(publicFS, "public")

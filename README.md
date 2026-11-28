@@ -239,7 +239,7 @@ Start with `sudo ./yourfile doctor`. If that doesn't solve it, find what you see
 2. Copy the link and send it any way you like, or tap **QR code** and let someone next to you scan it, with their camera or with **Scan QR** on the app's Home tab, which opens the link right there in the app.
 3. Keep the app open until the other person has the files. Each person who opens the link gets their own copy, and you can see their progress. The screen stays on meanwhile, since a phone that locks would pause the app.
 
-If your connection drops for a moment (a phone moving from Wi-Fi to mobile data, say) or the server restarts for an update, the link stays the same: the app shows **Reconnecting…** and takes it back by itself, and anyone who opens it meanwhile waits. **Stop sharing** ends it for good.
+If your connection drops for a moment (a phone moving from Wi-Fi to mobile data, say) or the server restarts for an update, the link stays the same: the app shows **Reconnecting…** and takes it back by itself, and anyone who opens it meanwhile waits. **Stop sharing** ends it for good. A transfer that's under way when the connection drops waits too, for up to two minutes, and carries on where it stopped once both devices are back online, nearby as well as by link.
 
 Several files arrive together: Chrome and Edge save them into a folder the recipient picks. Other browsers, phones included, show what arrived with a preview, and **Share** (to Photos, Files or another app) and **Download** (several files as one ZIP).
 

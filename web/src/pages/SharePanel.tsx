@@ -208,8 +208,11 @@ function Recipient({ peer }: { peer: SendingTo }) {
       <span className="row__text">
         <span className="row__title recipient__name">Recipient {number}</span>
         <span className="row__sub recipient__status">
-          {LABELS[peer.phase]}
+          {peer.reconnecting && (peer.phase === 'sending' || peer.phase === 'waiting')
+            ? 'Reconnecting…'
+            : LABELS[peer.phase]}
           {peer.phase === 'sending' &&
+            !peer.reconnecting &&
             ` ${percent}%, ${formatBytes(peer.confirmed)} of ${formatBytes(peer.total)}${speedAndRoute(peer.rate, undefined, peer.total - peer.confirmed)}`}
         </span>
         {peer.phase === 'sending' && (

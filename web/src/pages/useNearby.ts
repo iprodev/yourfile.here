@@ -30,6 +30,8 @@ export interface OutgoingView {
   route?: Route
   /** This device hid its local addresses, so trying again with them could help (see retryDirect). */
   canRetry?: boolean
+  /** The connection dropped and is being brought back; the transfer waits. */
+  reconnecting?: boolean
   /** Bytes per second, lately. */
   rate?: number
 }
@@ -47,6 +49,7 @@ export interface IncomingView {
   /** The sender shares a network with this device, so the route should be local. */
   near?: boolean
   canRetry?: boolean
+  reconnecting?: boolean
   /** Once done: the files, to preview, download or share. */
   result?: Received
   rate?: number
@@ -199,6 +202,7 @@ export function useNearby() {
             known = { route: r, canRetry: hidden }
             patchRequest(sid, known)
           },
+          onReconnecting: (reconnecting) => patchRequest(sid, { reconnecting }),
           onRequest: (code, offer) => {
             setRequests((prev) =>
               prev.filter((r) => r.phase === 'asking' || r.phase === 'saving' || r.phase === 'message').length >=
@@ -353,6 +357,7 @@ export function useNearby() {
         signal: (d) => route(peerId, d),
         onCode: (code) => patchOutgoing(peerId, sid, { code }),
         onRoute: (r, hidden) => patchOutgoing(peerId, sid, { route: r, canRetry: hidden }),
+        onReconnecting: (reconnecting) => patchOutgoing(peerId, sid, { reconnecting }),
         onProgress: (p) => {
           if (p.phase === 'delivered' || p.phase === 'declined' || p.phase === 'failed') finish({ ...p })
           else patchOutgoing(peerId, sid, { ...p, rate: p.phase === 'sending' ? speed(p.confirmed) : undefined })

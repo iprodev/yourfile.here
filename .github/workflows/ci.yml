@@ -107,3 +107,5 @@ jobs:
         run: make e2e
         env:
           CHROME_PATH: /usr/bin/google-chrome
+          # e2e/recover.mjs cuts the network between the browsers with iptables (sudo).
+          E2E_NETWORK_DROP: '1'

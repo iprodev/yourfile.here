@@ -5,7 +5,8 @@ export type SignalData =
 
 export type ServerMessage =
   | { type: 'room'; code: string; token?: string; peers?: string[] }
-  | { type: 'joined'; peer: string }
+  // token: what the receiver takes its place back with if its connection drops.
+  | { type: 'joined'; peer: string; token?: string }
   | { type: 'peer-joined'; peer: string }
   | { type: 'peer-left'; peer: string }
   | { type: 'signal'; from?: string; data: SignalData }

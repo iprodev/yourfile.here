@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -106,6 +107,15 @@ type envelope struct {
 	From   string          `json:"from,omitempty"`
 	Reason string          `json:"reason,omitempty"`
 	Data   json.RawMessage `json:"data,omitempty"`
+	// With "joined": what the receiver takes its place back with, after its
+	// connection drops in the middle of a transfer.
+	Token string `json:"token,omitempty"`
+}
+
+// rejoin is a receiver taking its place in a link back: the id it had and
+// the token it was given with it.
+type rejoin struct {
+	peer, token string
 }
 
 // roomMessage tells a sender its link: the code, the token to take it back
@@ -230,7 +240,7 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "sender":
 		h.runSender(ctx, c, network, code, q.Get("token"))
 	case "receiver":
-		h.runReceiver(ctx, c, network, code)
+		h.runReceiver(ctx, c, network, code, rejoin{peer: q.Get("peer"), token: q.Get("ptoken")})
 	default:
 		c.send(envelope{Type: "error", Reason: "unknown role"})
 	}
@@ -307,14 +317,14 @@ func (h *Hub) runSender(ctx context.Context, c *client, network, code, token str
 	}
 }
 
-func (h *Hub) runReceiver(ctx context.Context, c *client, network, code string) {
+func (h *Hub) runReceiver(ctx context.Context, c *client, network, code string, back rejoin) {
 	limits := newMessageLimits()
 	msgs := c.messages(ctx)
 
-	rm, id, away, reason := h.joinRoom(c, network, code)
+	rm, id, away, reason := h.joinRoom(c, network, code, back)
 	if reason == "wait" {
 		c.send(envelope{Type: "wait"})
-		rm, id, away, reason = h.awaitRoom(c, msgs, limits, network, code)
+		rm, id, away, reason = h.awaitRoom(c, msgs, limits, network, code, back)
 	}
 	if rm == nil {
 		if reason != "" {
@@ -322,8 +332,8 @@ func (h *Hub) runReceiver(ctx context.Context, c *client, network, code string) 
 		}
 		return
 	}
-	defer h.leaveRoom(rm, id)
-	c.send(envelope{Type: "joined", Peer: id})
+	defer h.leaveRoom(rm, id, c)
+	c.send(envelope{Type: "joined", Peer: id, Token: h.peerToken(code, id)})
 	if away {
 		c.send(envelope{Type: "sender-away"})
 	}
@@ -358,7 +368,7 @@ func (h *Hub) runReceiver(ctx context.Context, c *client, network, code string) 
 // awaitRoom holds a receiver whose link this server doesn't know yet because
 // it has only just started: the link's sender may be on its way back. Leaving
 // before then counts as a wrong code, so holding can't be used for guessing.
-func (h *Hub) awaitRoom(c *client, msgs <-chan *envelope, limits *messageLimits, network, code string) (*room, string, bool, string) {
+func (h *Hub) awaitRoom(c *client, msgs <-chan *envelope, limits *messageLimits, network, code string, back rejoin) (*room, string, bool, string) {
 	poll := time.NewTicker(awaitPoll)
 	defer poll.Stop()
 	for {
@@ -377,7 +387,7 @@ func (h *Hub) awaitRoom(c *client, msgs <-chan *envelope, limits *messageLimits,
 				c.send(envelope{Type: "pong"})
 			}
 		case <-poll.C:
-			if rm, id, away, reason := h.joinRoom(c, network, code); reason != "wait" {
+			if rm, id, away, reason := h.joinRoom(c, network, code, back); reason != "wait" {
 				return rm, id, away, reason
 			}
 		}
@@ -556,8 +566,10 @@ func (h *Hub) uncountLocked(network string) {
 }
 
 // joinRoom adds a receiver. A network that has tried too many wrong codes is
-// told so before the code is even looked up, so it learns nothing.
-func (h *Hub) joinRoom(c *client, network, code string) (rm *room, id string, away bool, reason string) {
+// told so before the code is even looked up, so it learns nothing. A receiver
+// coming back with its id and token takes its old place, whoever held it: the
+// sender's transfer to it goes on, so the sender isn't told anything.
+func (h *Hub) joinRoom(c *client, network, code string, back rejoin) (rm *room, id string, away bool, reason string) {
 	h.mu.Lock()
 	now := time.Now()
 	if h.failures.blocked(network, now) {
@@ -576,31 +588,72 @@ func (h *Hub) joinRoom(c *client, network, code string) (rm *room, id string, aw
 		h.mu.Unlock()
 		return nil, "", false, "gone"
 	}
-	if len(rm.peers) >= h.cfg.MaxPeersPerRoom {
-		h.mu.Unlock()
-		return nil, "", false, "full"
+	returning := back.peer != "" && h.validPeerToken(code, back.peer, back.token)
+	var replaced *client
+	if returning {
+		replaced = rm.peers[back.peer]
+		if replaced == nil && len(rm.peers) >= h.cfg.MaxPeersPerRoom {
+			h.mu.Unlock()
+			return nil, "", false, "full"
+		}
+		id = back.peer
+		// A room made again after a restart hands out ids after this one.
+		if n, err := strconv.Atoi(strings.TrimPrefix(id, "p")); err == nil && n > rm.nextID {
+			rm.nextID = n
+		}
+	} else {
+		if len(rm.peers) >= h.cfg.MaxPeersPerRoom {
+			h.mu.Unlock()
+			return nil, "", false, "full"
+		}
+		rm.nextID++
+		id = fmt.Sprintf("p%d", rm.nextID)
 	}
-	rm.nextID++
-	id = fmt.Sprintf("p%d", rm.nextID)
 	rm.peers[id] = c
 	sender := rm.sender
 	h.mu.Unlock()
 
-	if sender != nil {
+	if replaced != nil && replaced != c {
+		replaced.closeWith(websocket.StatusNormalClosure, "replaced")
+	}
+	if sender != nil && !returning {
 		sender.send(envelope{Type: "peer-joined", Peer: id})
 	}
 	return rm, id, sender == nil, ""
 }
 
-func (h *Hub) leaveRoom(rm *room, id string) {
+func (h *Hub) leaveRoom(rm *room, id string, c *client) {
 	h.mu.Lock()
-	_, ok := rm.peers[id]
-	delete(rm.peers, id)
+	// Gone already, or someone took the place back meanwhile.
+	ok := rm.peers[id] == c
+	if ok {
+		delete(rm.peers, id)
+	}
 	sender := rm.sender
 	h.mu.Unlock()
 	if ok && sender != nil {
 		sender.send(envelope{Type: "peer-left", Peer: id})
 	}
+}
+
+// peerToken is what a receiver takes its place back with: an HMAC of the
+// link's code and its id, so it works after a restart too.
+func (h *Hub) peerToken(code, id string) string {
+	mac := hmac.New(sha256.New, h.cfg.LinkSecret)
+	mac.Write([]byte("yourfile.here/peer/" + code + "/" + id))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)[:16])
+}
+
+func (h *Hub) validPeerToken(code, id, token string) bool {
+	if len(id) > 12 || !strings.HasPrefix(id, "p") {
+		return false
+	}
+	got, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return false
+	}
+	want, _ := base64.RawURLEncoding.DecodeString(h.peerToken(code, id))
+	return hmac.Equal(got, want)
 }
 
 // newToken makes what a sender takes its link back with: a random nonce and

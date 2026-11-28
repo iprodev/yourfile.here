@@ -358,3 +358,85 @@ func TestALobbyFloodIsClosed(t *testing.T) {
 		}
 	}
 }
+
+func TestAReceiverTakesItsPlaceBack(t *testing.T) {
+	_, srv := newHubWith(t, HubConfig{})
+	sender := mustDialFrom(t, srv, "198.51.100.1", "role=sender")
+	link := recvRoom(t, sender)
+	first := mustDialFrom(t, srv, "203.0.113.5", "role=receiver&code="+link.Code)
+	joined := expect(t, recv(t, first), "joined")
+	if joined.Token == "" {
+		t.Fatal("no token to come back with")
+	}
+	expect(t, recv(t, sender), "peer-joined")
+
+	// Its connection to the server drops in the middle of a transfer...
+	first.CloseNow()
+	expect(t, recv(t, sender), "peer-left")
+	// ...and it comes back as the same recipient, without the sender being told.
+	back := mustDialFrom(t, srv, "100.64.0.9", "role=receiver&code="+link.Code+"&peer="+joined.Peer+"&ptoken="+joined.Token)
+	if got := expect(t, recv(t, back), "joined"); got.Peer != joined.Peer {
+		t.Fatalf("came back as %q, want %q", got.Peer, joined.Peer)
+	}
+	sendJSON(t, sender, envelope{Type: "signal", To: joined.Peer, Data: json.RawMessage(`{"sdp":"restart"}`)})
+	expect(t, recv(t, back), "signal")
+
+	// A token for someone else's place gets a place of its own.
+	other := mustDialFrom(t, srv, "203.0.113.6", "role=receiver&code="+link.Code+"&peer="+joined.Peer+"&ptoken=AAAAAAAAAAAAAAAAAAAAAA")
+	if got := expect(t, recv(t, other), "joined"); got.Peer == joined.Peer {
+		t.Fatal("took a place with a wrong token")
+	}
+	expect(t, recv(t, sender), "peer-joined")
+}
+
+func TestAReceiverComesBackAfterARestart(t *testing.T) {
+	secret := []byte("same secret")
+	_, first := newHubWith(t, HubConfig{LinkSecret: secret})
+	sender := mustDialFrom(t, first, "198.51.100.1", "role=sender")
+	link := recvRoom(t, sender)
+	var joined envelope
+	for i := 0; i < 3; i++ {
+		joined = expect(t, recv(t, mustDialFrom(t, first, "203.0.113.5", "role=receiver&code="+link.Code)), "joined")
+	}
+	first.Close()
+
+	_, second := newRestartedHub(t, HubConfig{LinkSecret: secret})
+	back := mustDialFrom(t, second, "198.51.100.1", "role=sender&code="+link.Code+"&token="+link.Token)
+	recvRoom(t, back)
+	receiver := mustDialFrom(t, second, "203.0.113.5", "role=receiver&code="+link.Code+"&peer="+joined.Peer+"&ptoken="+joined.Token)
+	expect(t, recv(t, receiver), "joined")
+	// Someone new doesn't get an id that's taken.
+	if got := expect(t, recv(t, mustDialFrom(t, second, "203.0.113.7", "role=receiver&code="+link.Code)), "joined"); got.Peer == joined.Peer {
+		t.Fatalf("handed out %q twice", got.Peer)
+	}
+}
+
+func TestADeviceKeepsItsIdWhenItReconnects(t *testing.T) {
+	srv := newTestLobby(t)
+	a := connectDevice(t, srv, "198.51.100.40", "Quiet Otter")
+	welcome := a.welcome
+	b := connectDevice(t, srv, "198.51.100.40", "Red Owl")
+	b.waitPeers(hasPeer(a.id, "network"))
+
+	// A's old connection hasn't noticed it's dead when the new one says hello.
+	again := connectWith(t, srv, "198.51.100.40", map[string]any{
+		"type": "hello", "name": "Quiet Otter", "device": "mobile", "id": a.id, "token": welcome.Token,
+	})
+	if again.id != a.id {
+		t.Fatalf("came back as %q, want %q", again.id, a.id)
+	}
+	if !a.closed(5 * time.Second) {
+		t.Fatal("the old connection is still open")
+	}
+	b.waitPeers(hasPeer(a.id, "network"))
+	b.send(map[string]any{"type": "signal", "to": a.id, "data": map[string]any{"sid": "x"}})
+	again.next("signal")
+
+	// Someone else's id with a wrong token gets a new id.
+	thief := connectWith(t, srv, "198.51.100.40", map[string]any{
+		"type": "hello", "name": "Thief", "device": "mobile", "id": a.id, "token": "AAAAAAAAAAAAAAAAAAAAAA",
+	})
+	if thief.id == a.id {
+		t.Fatal("took an id with a wrong token")
+	}
+}
