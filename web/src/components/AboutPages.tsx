@@ -194,6 +194,10 @@ function PrivacyPage({ onOpen }: PageProps) {
         devices. When your device is online, your browser also asks Cloudflare’s STUN server for its public address, as
         described above.
       </p>
+      <p>
+        Scan QR on the Send tab uses the camera, or a photo you choose, the same way: only while the scanner is open, to
+        read the QR code of a download link, on your device.
+      </p>
 
       <h3>On your device</h3>
       <p>

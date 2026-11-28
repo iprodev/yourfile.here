@@ -44,6 +44,8 @@ When the sender stops sharing or closes the tab, the room is deleted and its cod
 - The token can be checked without remembering anything, so a server that restarted takes the link back too. (Such a server may meanwhile give the code to a new link; the nonce tells the two apart, and the new one keeps it.) For `LINK_GRACE` after it starts, a recipient who opens a link it doesn't know yet is told `wait` and held until the sender is back. Leaving before then counts as a wrong code, so holding can't be used to guess codes.
 - A transfer that's already running carries on: files don't pass through the server.
 
+The sender can also show the link as a QR code. **Scan QR** on the Send tab reads one, with the camera or from a photo (the same scanner as Connect offline, below), and opens it in the app if it's a download link on the same site; anything else it says isn't one.
+
 - The sender's browser generates a random 128-bit key and puts it in the URL fragment. Browsers never send the fragment to servers.
 - Each recipient connection derives its own AES-GCM key from the link key with HKDF and a fresh random salt, so nonces are never reused across recipients.
 - Every frame is sealed with a nonce made of a direction tag and a counter, so a dropped, replayed, or reordered frame fails to decrypt.

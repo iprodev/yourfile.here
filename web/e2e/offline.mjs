@@ -1,7 +1,7 @@
 // Losing the server: a transfer under way finishes and its device stays on
 // screen, and two devices connect offline by scanning each other's QR code
 // (one through a fake camera that shows whatever code we draw into it, the
-// other from a photo).
+// other from a photo). Then Scan QR on the Send tab, with the same camera.
 //
 // Runs its own server (bin/yourfile-here, built by `make build`) so it can
 // stop it halfway through.
@@ -278,6 +278,33 @@ try {
   await beta.close()
   await alpha.waitForFunction(() => document.querySelectorAll('.device').length === 0, { timeout: 45_000 })
   ok('closing the app on one device removes it from the other')
+
+  // 6. Scan QR on the Send tab: a code that isn't a download link says so,
+  // and a download link's code opens it.
+  const giver = await newPage(await browser.createBrowserContext())
+  await giver.goto(BASE)
+  const gift = makeFile(dir, 'gift.bin', 200_000)
+  await (await giver.$('.dropzone input[type=file]')).uploadFile(gift.path)
+  await giver.waitForFunction(() => document.querySelector('.link-field')?.value.includes('#'))
+  const link = await giver.$eval('.link-field', (el) => el.value)
+  const scanner = await newPage(await browser.createBrowserContext())
+  showToCamera(camera, 'https://example.com/not-a-download')
+  await scanner.goto(BASE)
+  await clickText(scanner, 'Scan QR', '.tiles')
+  await scanner.waitForSelector('dialog.scan-link[open] ::-p-text(isn’t a yourfile.here download link)', {
+    timeout: 20_000,
+  })
+  ok('Scan QR says when a code isn’t a download link')
+  // The fake camera reads its picture when it starts.
+  showToCamera(camera, link)
+  await clickText(scanner, 'Cancel', 'dialog.scan-link[open]')
+  await scanner.waitForSelector('dialog.scan-link[open]', { hidden: true })
+  await clickText(scanner, 'Scan QR', '.tiles')
+  await scanner.waitForFunction((path) => location.pathname === path, { timeout: 20_000 }, new URL(link).pathname)
+  await scanner.waitForFunction(() => document.querySelector('.slot__name')?.textContent === 'gift.bin', {
+    timeout: 20_000,
+  })
+  ok('and opens a download link from its QR code')
 } finally {
   await browser.close()
   server.kill('SIGKILL')

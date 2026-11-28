@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { Icon } from '../components/Icon'
+import { Modal } from '../components/Modal'
+import { QrCode } from '../components/QrCode'
 import { formatBytes } from '../lib/bytes'
 import type { PeerState } from '../lib/link/sender'
 import { isolate } from '../lib/bytes'
@@ -18,6 +20,7 @@ const LISTED = 6
 export function SharePanel({ share, files, onStop }: Props) {
   const { url, peers, error, reconnecting } = share
   const [copied, setCopied] = useState(false)
+  const [showQr, setShowQr] = useState(false)
   const [amount, unit] = formatBytes(totalSize(files)).split(' ')
   const single = files.length === 1
 
@@ -94,6 +97,12 @@ export function SharePanel({ share, files, onStop }: Props) {
             <span className="tile__label">Share</span>
           </button>
         )}
+        <button className="tile tile--lime" onClick={() => setShowQr(true)} disabled={!url}>
+          <span className="tile__icon">
+            <Icon name="qr" />
+          </span>
+          <span className="tile__label">QR code</span>
+        </button>
         <button className="tile tile--grey" onClick={onStop}>
           <span className="tile__icon">
             <Icon name="stop" />
@@ -148,6 +157,19 @@ export function SharePanel({ share, files, onStop }: Props) {
           </ul>
         </section>
       )}
+
+      <Modal open={showQr && url !== null} title="Scan to get the files" onClose={() => setShowQr(false)} className="link-qr">
+        {url && <QrCode text={url} label="QR code of the link" />}
+        <p className="muted offline__center">
+          Point the other phone’s camera at this code. It opens the link, key included, so show it only to people who
+          should get the files.
+        </p>
+        <div className="modal__actions">
+          <button className="button" onClick={() => setShowQr(false)}>
+            Done
+          </button>
+        </div>
+      </Modal>
     </>
   )
 }

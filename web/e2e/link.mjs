@@ -30,6 +30,13 @@ try {
   assert.match(link, /\/[a-z2-9]{5}#[A-Za-z0-9_-]{22}$/)
   ok(`sender got a link: ${link}`)
 
+  await clickText(sender, 'QR code', '.tiles')
+  const qr = await sender.waitForSelector('dialog.link-qr[open] .qr svg', { visible: true })
+  assert.equal(await qr.evaluate((svg) => svg.dataset.code), link)
+  await clickText(sender, 'Done', 'dialog.link-qr[open]')
+  await sender.waitForSelector('dialog.link-qr[open]', { hidden: true })
+  ok('QR code shows the link to scan')
+
   const receiver = await newPage(browser)
   await receiver.goto(link)
   await headingContains(receiver, 'your file is here')

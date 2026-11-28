@@ -9,6 +9,7 @@ import { droppedFiles, NearbyStrip, Radar } from '../components/Nearby'
 import { IncomingDialog, MessageComposer } from '../components/NearbyDialogs'
 import { OfflineConnect } from '../components/OfflineConnect'
 import { Pip } from '../components/Pip'
+import { ScanLink } from '../components/ScanLink'
 import type { NearbyPeer } from '../lib/nearby/lobby'
 import { takeShared, useInstall } from '../lib/pwa'
 import { entryOf } from '../lib/transfer/protocol'
@@ -155,11 +156,11 @@ export function Home() {
   )
 }
 
-const SHORTCUTS: { label: string; icon: IconName; tone: string; to: Tab }[] = [
+const SHORTCUTS: { label: string; icon: IconName; tone: string; to: Tab | 'scan' }[] = [
   { label: 'Nearby', icon: 'nearby', tone: 'mint', to: 'nearby' },
   { label: 'Pair', icon: 'pair', tone: 'lime', to: 'device' },
   { label: 'Room', icon: 'room', tone: 'peach', to: 'device' },
-  { label: 'About', icon: 'about', tone: 'grey', to: 'about' },
+  { label: 'Scan QR', icon: 'scan', tone: 'grey', to: 'scan' },
 ]
 
 const PROMISES: { title: string; text: string; icon: IconName }[] = [
@@ -180,6 +181,7 @@ function SendTab({
   onGo(tab: Tab): void
 }) {
   const [dragging, setDragging] = useState(false)
+  const [scanning, setScanning] = useState(false)
 
   if (files) {
     return (
@@ -240,7 +242,11 @@ function SendTab({
       <div className="send__side">
         <nav className="tiles" aria-label="Other ways to send">
           {SHORTCUTS.map((s) => (
-            <button key={s.label} className={`tile tile--${s.tone}`} onClick={() => onGo(s.to)}>
+            <button
+              key={s.label}
+              className={`tile tile--${s.tone}`}
+              onClick={() => (s.to === 'scan' ? setScanning(true) : onGo(s.to))}
+            >
               <span className="tile__icon">
                 <Icon name={s.icon} />
               </span>
@@ -268,6 +274,8 @@ function SendTab({
           </ul>
         </section>
       </div>
+
+      <ScanLink open={scanning} onClose={() => setScanning(false)} />
     </div>
   )
 }

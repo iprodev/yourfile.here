@@ -236,7 +236,7 @@ Start with `sudo ./yourfile doctor`. If that doesn't solve it, find what you see
 ### Send a link
 
 1. Open the **Send** tab and pick files (or drop them on the page).
-2. Copy the link and send it any way you like.
+2. Copy the link and send it any way you like, or tap **QR code** and let someone next to you scan it, with their camera or with **Scan QR** on the app's Send tab, which opens the link right there in the app.
 3. Keep the app open until the other person has the files. Each person who opens the link gets their own copy, and you can see their progress. The screen stays on meanwhile, since a phone that locks would pause the app.
 
 If your connection drops for a moment (a phone moving from Wi-Fi to mobile data, say) or the server restarts for an update, the link stays the same: the app shows **Reconnecting…** and takes it back by itself, and anyone who opens it meanwhile waits. **Stop sharing** ends it for good.
@@ -283,7 +283,7 @@ The app follows your device: light when your device is light, dark when it's dar
 - Files, file names and messages go directly between devices, encrypted. The server never sees them and stores nothing.
 - A share link contains its own key after the `#`. Browsers never send that part to the server.
 - Nearby transfers need the recipient's OK, and both screens show a code that would differ if anyone interfered.
-- Connect offline uses the camera (or a photo you choose) only to read the other device's QR code, on the device. Nothing goes through the server.
+- Connect offline and **Scan QR** use the camera (or a photo you choose) only to read a QR code, on the device. Nothing goes through the server.
 - No accounts, no tracking, no cookies, no analytics. The web server keeps no access log.
 
 The full text is in the app under **About → Privacy** and **About → Terms of use**.
