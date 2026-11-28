@@ -754,12 +754,21 @@ cmd_update() {
   local before rev=""; before=$(cat "$ROOT/VERSION")
 
   step "Getting the latest version"
-  if [[ -d "$ROOT/.git" ]]; then
+  if [[ -n "${YOURFILE_UPDATED_FROM:-}" ]]; then
+    # Started by the previous version of this script right after it pulled.
+    rev=$YOURFILE_UPDATED_FROM
+    before=$(git -C "$ROOT" show "$rev:VERSION" 2>/dev/null || echo "$before")
+  elif [[ -d "$ROOT/.git" ]]; then
     if [[ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]]; then
       die "Files in $ROOT were edited by hand. Undo those edits (sudo git -C $ROOT stash) and run this again."
     fi
     rev=$(git -C "$ROOT" rev-parse HEAD)
     git -C "$ROOT" pull --ff-only
+    # The running copy of this script is the old one; carry on with the new.
+    if ! git -C "$ROOT" diff --quiet "$rev" HEAD -- yourfile; then
+      ok "Got a new version of this script; continuing with it"
+      YOURFILE_UPDATED_FROM=$rev exec "$ROOT/yourfile" update
+    fi
   else
     warn "Not a git checkout; updating with the files that are here."
   fi
