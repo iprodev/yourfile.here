@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
 import { encode } from 'uqr'
-import { clickText, downloadReceived, makeFile, newPage, ok, scratchDir, sha256 } from './helpers.mjs'
+import { clickText, downloadReceived, makeFile, newPage, ok, plain, scratchDir, sha256 } from './helpers.mjs'
 
 const BIN = fileURLToPath(new URL('../../bin/yourfile-here', import.meta.url))
 const ADDR = '127.0.0.1:18091'
@@ -217,8 +217,9 @@ try {
   // Searching a whole photo for a code takes a while on a slow machine.
   await alpha.waitForSelector('dialog.offline[open] ::-p-text(No QR code found)', { timeout: 45_000 })
   await photo.uploadFile(qrPhoto(join(dir, 'reply.png'), answer))
-  await alpha.waitForSelector('dialog.offline[open] ::-p-text(Connected to Beta Owl)', { timeout: 20_000 })
-  await beta.waitForSelector('dialog.offline[open] ::-p-text(Connected to Alpha Fox)', { timeout: 20_000 })
+  // Names sit in Unicode isolates, so a Persian name can't reorder the sentence.
+  await alpha.waitForSelector('dialog.offline[open] ::-p-text(Connected to \u2068Beta Owl\u2069)', { timeout: 20_000 })
+  await beta.waitForSelector('dialog.offline[open] ::-p-text(Connected to \u2068Alpha Fox\u2069)', { timeout: 20_000 })
   ok('and the first read the reply from a photo: connected, with no server, though the first messages were lost')
   // The dialog says how the two reach each other.
   await alpha.waitForSelector('dialog.offline[open] ::-p-text(straight across your network)', { timeout: 15_000 })
@@ -236,7 +237,7 @@ try {
   await (await onAlpha.$('input[type=file]')).uploadFile(small.path)
   await beta.waitForSelector('dialog.incoming[open]', { timeout: 30_000 })
   assert.equal(
-    await beta.$eval('dialog.incoming[open] .modal__title', (el) => el.textContent),
+    plain(await beta.$eval('dialog.incoming[open] .modal__title', (el) => el.textContent)),
     'Alpha Fox wants to send you a file',
   )
   const betaCode = await beta.$eval('dialog.incoming[open] .code', (el) => el.textContent)

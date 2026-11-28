@@ -27,7 +27,7 @@ try {
   const file = makeFile(dir, 'sample.bin', SIZE)
   const sender = await newPage(browser)
   const link = await shareLink(sender, [file.path])
-  assert.match(link, /\/[a-z2-9]{4}#[A-Za-z0-9_-]{22}$/)
+  assert.match(link, /\/[a-z2-9]{5}#[A-Za-z0-9_-]{22}$/)
   ok(`sender got a link: ${link}`)
 
   const receiver = await newPage(browser)

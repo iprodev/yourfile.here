@@ -15,7 +15,8 @@ import (
 
 func newTestHub(t *testing.T) (*Hub, *httptest.Server) {
 	t.Helper()
-	hub := NewHub(HubConfig{CodeLength: 4, MaxRoomsPerIP: 3}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	hub := NewHub(HubConfig{CodeLength: 4, MaxRoomsPerNet: 3}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	hub.started = time.Now().Add(-time.Hour) // long running: unknown codes are gone
 	srv := httptest.NewServer(hub)
 	t.Cleanup(srv.Close)
 	return hub, srv

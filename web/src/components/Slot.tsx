@@ -45,7 +45,9 @@ export function FilesCard({ files }: { files: FileEntry[] }) {
         {!single && <span className="files-card__count">{files.length}</span>}
       </span>
       <span className="files-card__text">
-        <span className="slot__name">{single ? files[0].name : `${files.length} files`}</span>
+        <span className="slot__name" dir="auto">
+          {single ? files[0].name : `${files.length} files`}
+        </span>
         <span className="slot__meta">
           {single
             ? `${formatBytes(files[0].size)}${files[0].type ? `, ${files[0].type}` : ''}`

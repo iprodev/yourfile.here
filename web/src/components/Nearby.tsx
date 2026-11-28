@@ -1,5 +1,5 @@
 import { type CSSProperties, type DragEvent, useState } from 'react'
-import { formatBytes, speedAndRoute } from '../lib/bytes'
+import { formatBytes, isolate, speedAndRoute } from '../lib/bytes'
 import { type DeviceKind, deviceType } from '../lib/nearby/identity'
 import type { NearbyPeer } from '../lib/nearby/lobby'
 import { isNear, type OutgoingView } from '../pages/useNearby'
@@ -59,7 +59,7 @@ export function NearbyStrip({ peers, outgoing, onFiles, onMessage }: StripProps)
 export function Detour({ name, route }: { name: string; route?: 'local' | 'internet' | 'relay' }) {
   return (
     <p className="notice detour" role="status">
-      <strong>Not going directly.</strong> {name} is on your network, but the two browsers only found a way{' '}
+      <strong>Not going directly.</strong> {isolate(name)} is on your network, but the two browsers only found a way{' '}
       {route === 'relay' ? 'through the relay' : 'over the internet'}: slower, and on a phone’s hotspot it uses mobile
       data.
     </p>
@@ -113,7 +113,9 @@ function DeviceTile({ peer, status, onFiles, onMessage }: TileProps) {
         <span className={`device__avatar device__avatar--${hue(peer.id)}`}>
           <DeviceGlyph kind={peer.device} />
         </span>
-        <span className="device__name">{peer.name}</span>
+        <span className="device__name" dir="auto">
+          {peer.name}
+        </span>
         <span className="device__type">{deviceType(peer.device, peer.platform)}</span>
         <span className="device__status">
           {describe(peer, status)}
@@ -226,7 +228,9 @@ function RadarPeer({
           </span>
         )}
       </span>
-      <span className="radar__name">{peer.name}</span>
+      <span className="radar__name" dir="auto">
+        {peer.name}
+      </span>
       <span className="radar__type">{deviceType(peer.device, peer.platform)}</span>
     </span>
   )
@@ -255,9 +259,9 @@ function describe(peer: NearbyPeer, status?: OutgoingView): string {
       case 'declined':
         return 'They declined'
       case 'failed':
-        return status.error === 'too-large'
-          ? 'Too many files at once. Zip them first.'
-          : 'Couldn’t connect. Try again.'
+        if (status.error === 'too-large') return 'Too many files at once. Zip them first.'
+        // Connected and verified, then it ended: they cancelled, or the connection broke.
+        return status.code ? 'Stopped before it finished.' : 'Couldn’t connect. Try again.'
     }
   }
   const via = peer.via.map((v) =>

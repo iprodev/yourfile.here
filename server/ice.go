@@ -2,8 +2,8 @@ package main
 
 import (
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -15,7 +15,9 @@ import (
 )
 
 // Credentials per network (an IPv4 address or an IPv6 /64): a burst of
-// credentialBurst, then one every credentialEvery. An app asks once per page
+// credentialBurst, then one every credentialEvery. (How many relay sessions a
+// network holds is capped separately, by coturn's user-quota: see
+// turnUsername.) An app asks once per page
 // and then at most every five minutes, so only scripts ever hit this. Past it
 // the answer still works, just without TURN, so a busy shared address (a
 // mobile network, an office) degrades to direct connections instead of
@@ -65,13 +67,13 @@ type turnServer struct {
 	Credential string   `json:"credential"`
 }
 
-func (c *iceConfig) servers(now time.Time, withTURN bool) []any {
+func (c *iceConfig) servers(now time.Time, withTURN bool, network string) []any {
 	out := make([]any, 0, len(c.static)+1)
 	for _, s := range c.static {
 		out = append(out, s)
 	}
 	if len(c.turnURLs) > 0 && withTURN {
-		user := turnUsername(now.Add(c.turnTTL))
+		user := turnUsername(c.turnSecret, network, now, c.turnTTL)
 		out = append(out, turnServer{URLs: c.turnURLs, Username: user, Credential: signTURNUser(c.turnSecret, user)})
 	}
 	return out
@@ -82,10 +84,14 @@ func (c *iceConfig) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	now := time.Now()
 	withTURN := true
-	if len(c.turnURLs) > 0 && c.ipFor != nil {
-		withTURN = c.limiter.allow(networkKey(c.ipFor(r)), now)
+	network := "unknown"
+	if c.ipFor != nil {
+		network = networkKey(c.ipFor(r))
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"iceServers": c.servers(now, withTURN)})
+	if len(c.turnURLs) > 0 && c.ipFor != nil {
+		withTURN = c.limiter.allow(network, now)
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"iceServers": c.servers(now, withTURN, network)})
 }
 
 // limiter is a token bucket per key.
@@ -137,10 +143,18 @@ func (l *limiter) sweepLocked(now time.Time) {
 
 // turnUsername follows the TURN REST API convention coturn checks with
 // use-auth-secret: "<expiry unix time>:<anything>".
-func turnUsername(expires time.Time) string {
-	var tag [6]byte
-	_, _ = rand.Read(tag[:])
-	return fmt.Sprintf("%d:%s", expires.Unix(), hex.EncodeToString(tag[:]))
+//
+// The second part names the network (an IPv4 address or IPv6 /64, hashed with
+// the secret, so the relay's log doesn't show it), and the expiry is rounded
+// to the TTL: every credential a network gets within one TTL window has the
+// same username. coturn's user-quota counts relay sessions per username, so
+// it caps how many sessions one network can hold, however many credentials
+// it asks for. A credential lasts between one and two TTLs.
+func turnUsername(secret, network string, now time.Time, ttl time.Duration) string {
+	expires := now.Truncate(ttl).Add(2 * ttl)
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte("yourfile.here/turn-network/" + network))
+	return fmt.Sprintf("%d:%s", expires.Unix(), hex.EncodeToString(mac.Sum(nil)[:8]))
 }
 
 // signTURNUser returns the password coturn expects for user:

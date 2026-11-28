@@ -47,13 +47,20 @@ async function page(request) {
   const network = fetch(request)
   const saved = await caches.match('/', { cacheName: SHELL })
   if (!saved) return network
-  network.catch(() => {}) // a late failure after the saved copy was used
+  // A server error is no page to show either (the server down, or
+  // Cloudflare's 52x pages when it can't reach it): use the saved copy, so
+  // Connect offline still opens.
+  const usable = network.then((response) => {
+    if (response.status >= 500) throw new Error(`HTTP ${response.status}`)
+    return response
+  })
+  usable.catch(() => {}) // a late failure after the saved copy was used
   let timer
   const slow = new Promise((resolve) => {
     timer = setTimeout(() => resolve(saved), PAGE_WAIT_MS)
   })
   try {
-    return await Promise.race([network, slow])
+    return await Promise.race([usable, slow])
   } catch {
     return saved
   } finally {

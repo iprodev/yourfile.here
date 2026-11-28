@@ -41,7 +41,7 @@ Never run:
 
 If something conflicts with another app, change this project, not the other app. If a change can't be made without touching something else, stop and ask.
 
-Keep secrets out of the conversation: generate `TURN_SECRET` on the server straight into `.env`, never print `.env`, and never commit it.
+Keep secrets out of the conversation: generate `TURN_SECRET` on the server straight into `.env`, never print `.env`, and never commit it. The TURN container gets the secret through its environment and keeps it off coturn's command line, so `ps` doesn't show it either.
 
 Use `sudo` where needed. If `docker` says permission denied, use `sudo docker`; do not add users to groups without asking.
 
@@ -69,7 +69,7 @@ Check in particular:
 - **Port 8080** on 127.0.0.1 (the app). If taken, pick a free port such as 18080.
 - **3478 tcp/udp** (TURN). If another TURN server already uses it, stop and ask.
 - **49160-49200 udp** (TURN relay). If any are taken, pick another free range of about 40 ports.
-- **nginx**: no existing `server_name yourfile.here`; whether the server uses `sites-available`/`sites-enabled` or `conf.d`; no other `upstream yourfile_app` or `$yourfile_connection` map.
+- **nginx**: no existing `server_name yourfile.here`; whether the server uses `sites-available`/`sites-enabled` or `conf.d`; no other `upstream yourfile_app`, `$yourfile_connection` map, `$yourfile_via_cloudflare` geo, or `yourfile_site`/`yourfile_visitor` connection zones (the site file declares these at the http level); `worker_processes` and `worker_connections`, which set this site's connection limit.
 - **Memory**: the containers are capped at 256 MB each, and the first `docker compose build` needs roughly 1-2 GB while it runs.
 - **DNS**: `turn.yourfile.here` should resolve to this server's public IP (DNS only in Cloudflare). `yourfile.here` should resolve to Cloudflare addresses (proxied, SSL mode Flexible).
 
@@ -92,7 +92,7 @@ Then present the plan: the exact files, ports and rules you will add. Wait for a
    sudo docker compose ps          # app becomes "healthy"
    curl -s http://127.0.0.1:${APP_PORT:-8080}/healthz
    ```
-4. **nginx**: copy `deploy/nginx/site.conf.template` to `/etc/nginx/sites-available/yourfile.here` and symlink it into `sites-enabled` (or copy it to `conf.d/yourfile.here.conf` on servers that use that layout). In the copy, replace `__DOMAIN__` with the domain and `__APP_PORT__` with `APP_PORT`, and delete the `listen [::]:80;` line if the server has no IPv6. Then:
+4. **nginx**: copy `deploy/nginx/site.conf.template` to `/etc/nginx/sites-available/yourfile.here` and symlink it into `sites-enabled` (or copy it to `conf.d/yourfile.here.conf` on servers that use that layout). In the copy, replace `__DOMAIN__` with the domain, `__APP_PORT__` with `APP_PORT`, `__SITE_CONN__` with a fifth of `worker_processes` × `worker_connections` (count `auto` as the number of CPUs; at least 64) and `__VISITOR_CONN__` with 64, and delete the `listen [::]:80;` line if the server has no IPv6. Then:
    ```sh
    sudo nginx -t && sudo systemctl reload nginx
    ```
@@ -113,12 +113,13 @@ curl -s -o /dev/null -w '%{http_code}\n' --max-time 3 -H 'Host: yourfile.here' \
   -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
   -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' 'http://127.0.0.1/ws?role=sender'   # expect 101
 curl -sI https://yourfile.here | head -1
+curl -s -o /dev/null -w '%{http_code}\n' --max-time 4 -H 'Host: yourfile.here' "http://$(curl -4 -s https://ifconfig.me)/healthz"   # expect 000: only Cloudflare gets in
 sudo docker compose logs --tail 20 turn
 ```
 
 Re-run the Phase 1 baseline for every other site and confirm nothing changed. Report the results.
 
-From a machine with Chrome, `FORCE_RELAY=1 BASE_URL=https://yourfile.here npm --prefix web run e2e` proves TURN works end to end: the link, nearby and app suites run with every byte relayed (the offline and relay suites skip themselves). `sudo ./yourfile doctor` also asks the relay for a session and reports when it's full (486), and checks the UDP guard.
+From a machine with Chrome, `FORCE_RELAY=1 BASE_URL=https://yourfile.here npm --prefix web run e2e` proves TURN works end to end: the link, nearby and app suites run with every byte relayed (the resume, offline and relay suites, and the app suite's server-error check, skip themselves). `sudo ./yourfile doctor` also asks the relay for a session and reports when it's full (486), and checks the UDP guard.
 
 ### Rollback
 

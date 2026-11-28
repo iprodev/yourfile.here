@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { type Pairing, deviceKind, devicePlatform, loadName, loadPairings, saveName, savePairings } from '../lib/nearby/identity'
+import {
+  type Pairing,
+  SESSION_TAG,
+  deviceKind,
+  devicePlatform,
+  loadName,
+  loadPairings,
+  saveName,
+  savePairings,
+} from '../lib/nearby/identity'
+import { asciiDigits } from '../lib/bytes'
 import { LobbyClient, type LobbyStatus, type NearbyPeer } from '../lib/nearby/lobby'
 import { type OfflineLink, offlineIceServers } from '../lib/nearby/offline'
 import { type NearbySignal, NearbySession, type SessionError } from '../lib/nearby/session'
@@ -45,6 +55,14 @@ export interface PairCode {
 }
 
 const MAX_WAITING_REQUESTS = 3
+
+/**
+ * Whether two entries are the same device: by the tag each app makes up when
+ * it opens, or, for apps too old to send one, by name and kind.
+ */
+function sameDevice(a: NearbyPeer, b: NearbyPeer): boolean {
+  return a.tag && b.tag ? a.tag === b.tag : a.name === b.name && a.device === b.device
+}
 
 /** Whether a device shares a network with this one, as far as anyone can tell: found on it, or connected offline. */
 export function isNear(peer?: NearbyPeer): boolean {
@@ -111,13 +129,13 @@ export function useNearby() {
     for (const id of Object.keys(outgoing)) {
       const seen = lastSeen.current.get(id)
       if (!seen || list.some((p) => p.id === id)) continue
-      const twin = list.findIndex((p) => p.name === seen.name && p.device === seen.device)
+      const twin = list.findIndex((p) => sameDevice(p, seen))
       if (twin >= 0) list.splice(twin, 1, seen)
       else list.push(seen)
     }
     // A device connected offline is reached directly, so it replaces its
     // entry from the server rather than showing twice.
-    const direct = list.filter((p) => !offlinePeers.some((o) => o.name === p.name && o.device === p.device))
+    const direct = list.filter((p) => !offlinePeers.some((o) => sameDevice(o, p)))
     return [...direct, ...offlinePeers]
   }, [lobbyPeers, offlinePeers, outgoing])
 
@@ -243,6 +261,7 @@ export function useNearby() {
         name: nameRef.current,
         device: deviceKind(),
         platform: devicePlatform(),
+        tag: SESSION_TAG,
         pairKeys: pairingsRef.current.map((p) => p.key),
       }),
       onStatus: (s) => {
@@ -361,11 +380,11 @@ export function useNearby() {
   const adoptOffline = useCallback(
     (link: OfflineLink) => {
       links.current.set(link.id, link)
-      link.introduce({ name: nameRef.current, device: deviceKind(), platform: devicePlatform() })
+      link.introduce({ name: nameRef.current, device: deviceKind(), platform: devicePlatform(), tag: SESSION_TAG })
       link.on({
-        hello: ({ name, device, platform }) =>
+        hello: ({ name, device, platform, tag }) =>
           setOfflinePeers((prev) => {
-            const peer: NearbyPeer = { id: link.id, name, device, platform, via: ['offline'], route: link.route ?? undefined }
+            const peer: NearbyPeer = { id: link.id, name, device, platform, tag, via: ['offline'], route: link.route ?? undefined }
             return prev.some((p) => p.id === link.id)
               ? prev.map((p) => (p.id === link.id ? peer : p))
               : [...prev, peer]
@@ -400,7 +419,9 @@ export function useNearby() {
       const saved = saveName(name)
       setMyName(saved)
       lobby.current?.send({ type: 'rename', name: saved })
-      links.current.forEach((link) => link.introduce({ name: saved, device: deviceKind(), platform: devicePlatform() }))
+      links.current.forEach((link) =>
+        link.introduce({ name: saved, device: deviceKind(), platform: devicePlatform(), tag: SESSION_TAG }),
+      )
     },
     sendFiles: (peerId: string, files: File[]) => sendTo(peerId, files),
     sendText: (peerId: string, text: string) => sendTo(peerId, [], text),
@@ -441,7 +462,7 @@ export function useNearby() {
     joinPairing(code: string) {
       setPairError(null)
       setPairedWith(null)
-      lobby.current?.send({ type: 'pair-join', code })
+      lobby.current?.send({ type: 'pair-join', code: asciiDigits(code) })
     },
     unpair(key: string) {
       const next = pairingsRef.current.filter((p) => p.key !== key)

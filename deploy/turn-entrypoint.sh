@@ -18,6 +18,12 @@
 # all reserved, coturn refuses new sessions (486). With the queue, sessions
 # reserve nothing.
 #
+# Secret. The app signs each credential with TURN_SECRET, and coturn checks
+# it with the same secret. On coturn's command line anyone on the host could
+# read it with ps, so it comes in the environment and goes into a copy of
+# turnserver.conf on this container's own /tmp, readable only by the user
+# coturn runs as, and is gone from the environment before coturn starts.
+#
 # Peers. When both browsers use the relay, each one's peer is the other's
 # relay address on this server. coturn maps that public address back to the
 # container's private address (172.x), which turnserver.conf denies along with
@@ -26,6 +32,26 @@
 # opens no way into anything else.
 
 set -u
+
+config=/etc/coturn/turnserver.conf
+if [[ -n "${TURN_SECRET:-}" ]]; then
+  if [[ ! "$TURN_SECRET" =~ ^[[:graph:]]+$ ]]; then
+    echo "turn-entrypoint: TURN_SECRET must be a single word, without spaces" >&2
+    exit 1
+  fi
+  # The secret reaches the copy through a pipe, never a command line.
+  write='umask 077; { cat /etc/coturn/turnserver.conf; printf "\nstatic-auth-secret=%s\n" "$(cat)"; } >/tmp/turnserver.conf'
+  if [[ $EUID -eq 0 ]]; then
+    printf '%s' "$TURN_SECRET" | setpriv --reuid=nobody --regid=nogroup --clear-groups sh -c "$write"
+  else
+    printf '%s' "$TURN_SECRET" | sh -c "$write"
+  fi || {
+    echo "turn-entrypoint: couldn't write coturn's settings to /tmp" >&2
+    exit 1
+  }
+  config=/tmp/turnserver.conf
+  unset TURN_SECRET
+fi
 
 usable() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ && "$1" != 127.* ]]; }
 
@@ -84,6 +110,6 @@ if ((rate > 0)); then
 fi
 
 if [[ $EUID -eq 0 ]]; then
-  exec setpriv --reuid=nobody --regid=nogroup --clear-groups turnserver "$@" "${limits[@]}" "${peers[@]}"
+  exec setpriv --reuid=nobody --regid=nogroup --clear-groups turnserver -c "$config" "$@" "${limits[@]}" "${peers[@]}"
 fi
-exec turnserver "$@" "${limits[@]}" "${peers[@]}"
+exec turnserver -c "$config" "$@" "${limits[@]}" "${peers[@]}"

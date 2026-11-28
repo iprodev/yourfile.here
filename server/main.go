@@ -5,6 +5,8 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -35,13 +37,16 @@ const defaultICEServers = `[{"urls":["stun:stun.cloudflare.com:3478"]}]`
 
 func main() {
 	addr := flag.String("addr", env("ADDR", ":8080"), "listen address")
-	codeLength := flag.Int("code-length", envInt("CODE_LENGTH", 4), "characters in a share code")
+	codeLength := flag.Int("code-length", envInt("CODE_LENGTH", 5), "characters in a share code")
 	origins := flag.String("origins", env("ALLOWED_ORIGINS", ""), "comma-separated extra WebSocket origin patterns (same host is always allowed)")
 	ipHeader := flag.String("ip-header", env("CLIENT_IP_HEADER", ""), "trusted header carrying the client IP, e.g. CF-Connecting-IP")
 	iceServers := flag.String("ice-servers", env("ICE_SERVERS", defaultICEServers), "JSON array of static RTCIceServer objects handed to browsers")
 	turnURLs := flag.String("turn-urls", env("TURN_URLS", ""), "comma-separated TURN URLs that get short-lived credentials")
 	turnSecret := flag.String("turn-secret", env("TURN_SECRET", ""), "shared secret with coturn (static-auth-secret); prefer the env var")
 	turnTTL := flag.Duration("turn-ttl", envDuration("TURN_TTL", time.Hour), "lifetime of issued TURN credentials")
+	linkGrace := flag.Duration("link-grace", envDuration("LINK_GRACE", 2*time.Minute), "how long a link waits for its sender after the sender's connection drops (negative: not at all)")
+	maxConns := flag.Int("max-connections", envInt("MAX_CONNECTIONS", defaultMaxConnections), "open WebSocket connections at most (about 45 KB each)")
+	maxConnsPerNet := flag.Int("max-connections-per-network", envInt("MAX_CONNECTIONS_PER_NETWORK", defaultMaxConnectionsPerNet), "open WebSocket connections per IPv4 address or IPv6 /64")
 	debug := flag.Bool("debug", os.Getenv("DEBUG") != "", "verbose logging")
 	healthcheck := flag.Bool("healthcheck", false, "probe /healthz on the local server and exit (for container health checks)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
@@ -71,13 +76,17 @@ func main() {
 		log.Info("TURN enabled", "urls", ice.turnURLs, "credential_ttl", ice.turnTTL)
 	}
 
+	limits := newConnLimits(*maxConns, *maxConnsPerNet)
 	hub := NewHub(HubConfig{
 		CodeLength:     *codeLength,
+		Grace:          *linkGrace,
+		LinkSecret:     linkSecret(*turnSecret),
 		ClientIPHeader: *ipHeader,
 		OriginPatterns: splitList(*origins),
+		Limits:         limits,
 	}, log)
 
-	lobby := NewLobby(LobbyConfig{OriginPatterns: splitList(*origins)}, hub.clientIP, log)
+	lobby := NewLobby(LobbyConfig{OriginPatterns: splitList(*origins), Limits: limits}, hub.clientIP, log)
 	ice.ipFor = hub.clientIP
 
 	static, err := fs.Sub(publicFS, "public")
@@ -180,6 +189,19 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
 		next.ServeHTTP(w, r)
 	})
+}
+
+// linkSecret signs the tokens senders take their links back with. It comes
+// from the TURN secret, so it survives a restart without another setting;
+// without one, the hub makes up a random one (links then survive a dropped
+// connection, but not a restart).
+func linkSecret(turnSecret string) []byte {
+	if turnSecret == "" {
+		return nil
+	}
+	mac := hmac.New(sha256.New, []byte(turnSecret))
+	mac.Write([]byte("yourfile.here/link-secret"))
+	return mac.Sum(nil)
 }
 
 func env(key, fallback string) string {

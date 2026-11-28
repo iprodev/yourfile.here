@@ -32,13 +32,17 @@ type Lobby struct {
 	devices  map[string]*device
 	groups   map[string]map[string]*device
 	pairings map[string]*pairing
-	failures map[string]*failureWindow
+	failures *failures
 }
 
 // LobbyConfig holds the lobby limits.
 type LobbyConfig struct {
-	MaxDevices        int
-	MaxPerNetwork     int
+	MaxDevices    int
+	MaxPerNetwork int
+	// A temporary room, and a pair key, show every member to every other one,
+	// so their size is capped.
+	MaxPerRoom        int
+	MaxPerPairKey     int
 	MaxPairKeys       int
 	PairCodeTTL       time.Duration
 	MaxFailures       int
@@ -46,19 +50,23 @@ type LobbyConfig struct {
 	HelloTimeout      time.Duration
 	OriginPatterns    []string
 	DisableNetworkKey bool
+	// Open connections, shared with the link hub.
+	Limits *connLimits
 }
 
 type device struct {
 	id       string
 	c        *client
-	ip       string
+	net      string
 	name     string
 	kind     string
 	platform string
+	tag      string
 	groups   map[string]bool
 	room     string
 	pairCode string
 	lastSent string
+	limits   *messageLimits
 }
 
 type pairing struct {
@@ -66,19 +74,17 @@ type pairing struct {
 	expires time.Time
 }
 
-type failureWindow struct {
-	count int
-	until time.Time
-}
-
 // PeerView is how one device appears to another.
 type PeerView struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Device   string   `json:"device"`
-	Platform string   `json:"platform,omitempty"`
-	Via      []string `json:"via"`
-	Room     string   `json:"room,omitempty"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Device   string `json:"device"`
+	Platform string `json:"platform,omitempty"`
+	// A random tag per page load, so a device's apps can tell one device seen
+	// two ways (here and over Connect offline) from two with the same name.
+	Tag  string   `json:"tag,omitempty"`
+	Via  []string `json:"via"`
+	Room string   `json:"room,omitempty"`
 }
 
 type lobbyMessage struct {
@@ -86,6 +92,7 @@ type lobbyMessage struct {
 	Name     string          `json:"name,omitempty"`
 	Device   string          `json:"device,omitempty"`
 	Platform string          `json:"platform,omitempty"`
+	Tag      string          `json:"tag,omitempty"`
 	PairKeys []string        `json:"pairKeys,omitempty"`
 	Code     string          `json:"code,omitempty"`
 	To       string          `json:"to,omitempty"`
@@ -111,10 +118,19 @@ var platforms = map[string]bool{
 // IP the same way the link hub does.
 func NewLobby(cfg LobbyConfig, ipFor func(*http.Request) string, log *slog.Logger) *Lobby {
 	if cfg.MaxDevices <= 0 {
-		cfg.MaxDevices = 20000
+		cfg.MaxDevices = defaultMaxConnections
 	}
 	if cfg.MaxPerNetwork <= 0 {
 		cfg.MaxPerNetwork = 50
+	}
+	if cfg.MaxPerRoom <= 0 {
+		cfg.MaxPerRoom = 20
+	}
+	if cfg.MaxPerPairKey <= 0 {
+		cfg.MaxPerPairKey = 8
+	}
+	if cfg.Limits == nil {
+		cfg.Limits = newConnLimits(defaultMaxConnections, defaultMaxConnectionsPerNet)
 	}
 	if cfg.MaxPairKeys <= 0 {
 		cfg.MaxPairKeys = 32
@@ -141,7 +157,7 @@ func NewLobby(cfg LobbyConfig, ipFor func(*http.Request) string, log *slog.Logge
 		devices:  make(map[string]*device),
 		groups:   make(map[string]map[string]*device),
 		pairings: make(map[string]*pairing),
-		failures: make(map[string]*failureWindow),
+		failures: newFailures(cfg.MaxFailures, cfg.FailureWindow),
 	}
 }
 
@@ -163,11 +179,7 @@ func (l *Lobby) Run(ctx context.Context) {
 					}
 				}
 			}
-			for ip, f := range l.failures {
-				if now.After(f.until) {
-					delete(l.failures, ip)
-				}
-			}
+			l.failures.sweep(now)
 			l.mu.Unlock()
 		}
 	}
@@ -181,7 +193,13 @@ func (l *Lobby) Stats() int {
 }
 
 func (l *Lobby) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	ip := l.ipFor(r)
+	network := networkKey(l.ipFor(r))
+	if !l.cfg.Limits.acquire(network) {
+		http.Error(w, "too many connections", http.StatusTooManyRequests)
+		return
+	}
+	defer l.cfg.Limits.release(network)
+
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: l.cfg.OriginPatterns})
 	if err != nil {
 		return
@@ -197,7 +215,7 @@ func (l *Lobby) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		close(writerDone)
 	}()
 
-	l.serve(ctx, c, ip)
+	l.serve(ctx, c, network)
 
 	c.closeWith(websocket.StatusNormalClosure, "")
 	select {
@@ -206,7 +224,7 @@ func (l *Lobby) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (l *Lobby) serve(ctx context.Context, c *client, ip string) {
+func (l *Lobby) serve(ctx context.Context, c *client, network string) {
 	helloCtx, cancelHello := context.WithTimeout(ctx, l.cfg.HelloTimeout)
 	var hello *lobbyMessage
 	for hello == nil {
@@ -222,7 +240,7 @@ func (l *Lobby) serve(ctx context.Context, c *client, ip string) {
 	}
 	cancelHello()
 
-	d, ok := l.join(c, ip, hello)
+	d, ok := l.join(c, network, hello)
 	if !ok {
 		c.send(envelope{Type: "error", Reason: "server is at capacity, try again shortly"})
 		return
@@ -238,11 +256,14 @@ func (l *Lobby) serve(ctx context.Context, c *client, ip string) {
 		if json.Unmarshal(data, &m) != nil {
 			continue
 		}
-		l.handle(d, &m)
+		if !l.handle(d, &m) {
+			c.kill(websocket.StatusPolicyViolation, "too many messages")
+			return
+		}
 	}
 }
 
-func (l *Lobby) join(c *client, ip string, hello *lobbyMessage) (*device, bool) {
+func (l *Lobby) join(c *client, network string, hello *lobbyMessage) (*device, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if len(l.devices) >= l.cfg.MaxDevices {
@@ -252,24 +273,24 @@ func (l *Lobby) join(c *client, ip string, hello *lobbyMessage) (*device, bool) 
 	d := &device{
 		id:       id,
 		c:        c,
-		ip:       ip,
+		net:      network,
 		name:     cleanName(hello.Name),
 		kind:     cleanKind(hello.Device),
 		platform: cleanPlatform(hello.Platform),
+		tag:      cleanTag(hello.Tag),
 		groups:   make(map[string]bool),
+		limits:   newMessageLimits(),
 	}
 	l.devices[id] = d
 	c.send(envelope{Type: "welcome", Peer: id})
 
 	if !l.cfg.DisableNetworkKey {
-		group := "net:" + networkKey(ip)
+		group := "net:" + network
 		if len(l.groups[group]) < l.cfg.MaxPerNetwork {
 			l.addLocked(d, group)
 		}
 	}
-	for _, key := range cleanPairKeys(hello.PairKeys, l.cfg.MaxPairKeys) {
-		l.addLocked(d, "pair:"+key)
-	}
+	l.addPairKeysLocked(d, hello.PairKeys)
 	l.refreshLocked(l.neighboursLocked(d)...)
 	l.refreshLocked(d)
 	return d, true
@@ -289,11 +310,25 @@ func (l *Lobby) leave(d *device) {
 	l.refreshLocked(affected...)
 }
 
-func (l *Lobby) handle(d *device, m *lobbyMessage) {
+// handle acts on one message. It returns false when the device sends more
+// than any app would, and should be disconnected.
+func (l *Lobby) handle(d *device, m *lobbyMessage) bool {
+	now := time.Now()
+	if m.Type == "signal" {
+		if !d.limits.allowSignal(len(m.Data), now) {
+			return false
+		}
+	} else if !d.limits.allowControl(now) {
+		return false
+	}
+
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	switch m.Type {
+	case "ping":
+		d.c.send(envelope{Type: "pong"})
+
 	case "rename":
 		d.name = cleanName(m.Name)
 		l.refreshLocked(l.neighboursLocked(d)...)
@@ -305,9 +340,7 @@ func (l *Lobby) handle(d *device, m *lobbyMessage) {
 				l.removeLocked(d, g)
 			}
 		}
-		for _, key := range cleanPairKeys(m.PairKeys, l.cfg.MaxPairKeys) {
-			l.addLocked(d, "pair:"+key)
-		}
+		l.addPairKeysLocked(d, m.PairKeys)
 		l.refreshLocked(append(before, l.neighboursLocked(d)...)...)
 		l.refreshLocked(d)
 
@@ -324,7 +357,7 @@ func (l *Lobby) handle(d *device, m *lobbyMessage) {
 		}
 		if code == "" {
 			d.c.send(envelope{Type: "pair-error", Reason: "Could not create a code. Try again."})
-			return
+			return true
 		}
 		d.pairCode = code
 		l.pairings[code] = &pairing{owner: d, expires: time.Now().Add(l.cfg.PairCodeTTL)}
@@ -337,16 +370,16 @@ func (l *Lobby) handle(d *device, m *lobbyMessage) {
 		}
 
 	case "pair-join":
-		if l.blockedLocked(d.ip) {
+		if l.failures.blocked(d.net, now) {
 			d.c.send(envelope{Type: "pair-error", Reason: "Too many wrong codes. Wait a few minutes and try again."})
-			return
+			return true
 		}
-		code := strings.TrimSpace(strings.ReplaceAll(m.Code, " ", ""))
+		code := asciiDigits(strings.TrimSpace(strings.ReplaceAll(m.Code, " ", "")))
 		p := l.pairings[code]
-		if p == nil || time.Now().After(p.expires) || p.owner == d {
-			l.failLocked(d.ip)
+		if p == nil || now.After(p.expires) || p.owner == d {
+			l.failures.add(d.net, now)
 			d.c.send(envelope{Type: "pair-error", Reason: "That code is wrong or has expired."})
-			return
+			return true
 		}
 		delete(l.pairings, code)
 		p.owner.pairCode = ""
@@ -370,7 +403,7 @@ func (l *Lobby) handle(d *device, m *lobbyMessage) {
 		}
 		if code == "" {
 			d.c.send(envelope{Type: "room-error", Reason: "Could not create a room. Try again."})
-			return
+			return true
 		}
 		d.room = code
 		l.addLocked(d, "room:"+code)
@@ -378,15 +411,20 @@ func (l *Lobby) handle(d *device, m *lobbyMessage) {
 		l.refreshLocked(append(before, d)...)
 
 	case "room-join":
-		if l.blockedLocked(d.ip) {
+		if l.failures.blocked(d.net, now) {
 			d.c.send(envelope{Type: "room-error", Reason: "Too many wrong codes. Wait a few minutes and try again."})
-			return
+			return true
 		}
 		code := strings.ToUpper(strings.TrimSpace(m.Code))
-		if len(l.groups["room:"+code]) == 0 {
-			l.failLocked(d.ip)
+		members := l.groups["room:"+code]
+		if len(members) == 0 {
+			l.failures.add(d.net, now)
 			d.c.send(envelope{Type: "room-error", Reason: "No room with that code is open."})
-			return
+			return true
+		}
+		if _, in := members[d.id]; !in && len(members) >= l.cfg.MaxPerRoom {
+			d.c.send(envelope{Type: "room-error", Reason: "That room is full."})
+			return true
 		}
 		before := l.neighboursLocked(d)
 		l.leaveRoomLocked(d)
@@ -404,9 +442,21 @@ func (l *Lobby) handle(d *device, m *lobbyMessage) {
 	case "signal":
 		target := l.devices[m.To]
 		if target == nil || target == d || len(m.Data) == 0 || !l.visibleLocked(d, target) {
-			return
+			return true
 		}
-		target.c.send(envelope{Type: "signal", From: d.id, Data: m.Data})
+		target.c.relay(envelope{Type: "signal", From: d.id, Data: m.Data})
+	}
+	return true
+}
+
+// addPairKeysLocked puts a device in the groups of its pair keys, leaving out
+// a key that already has as many devices as one pairing can.
+func (l *Lobby) addPairKeysLocked(d *device, keys []string) {
+	for _, key := range cleanPairKeys(keys, l.cfg.MaxPairKeys) {
+		group := "pair:" + key
+		if len(l.groups[group]) < l.cfg.MaxPerPairKey {
+			l.addLocked(d, group)
+		}
 	}
 }
 
@@ -477,7 +527,7 @@ func (l *Lobby) refreshLocked(devs ...*device) {
 				}
 				v := views[m.id]
 				if v == nil {
-					v = &PeerView{ID: m.id, Name: m.name, Device: m.kind, Platform: m.platform}
+					v = &PeerView{ID: m.id, Name: m.name, Device: m.kind, Platform: m.platform, Tag: m.tag}
 					views[m.id] = v
 				}
 				if !contains(v.Via, via) {
@@ -506,20 +556,6 @@ func (l *Lobby) refreshLocked(devs ...*device) {
 		d.lastSent = string(payload)
 		d.c.sendRaw(payload)
 	}
-}
-
-func (l *Lobby) blockedLocked(ip string) bool {
-	f := l.failures[ip]
-	return f != nil && f.count >= l.cfg.MaxFailures && time.Now().Before(f.until)
-}
-
-func (l *Lobby) failLocked(ip string) {
-	f := l.failures[ip]
-	if f == nil || time.Now().After(f.until) {
-		f = &failureWindow{until: time.Now().Add(l.cfg.FailureWindow)}
-		l.failures[ip] = f
-	}
-	f.count++
 }
 
 // networkKey groups devices that are probably on the same network: the same
@@ -575,6 +611,30 @@ func cleanPlatform(s string) string {
 		return s
 	}
 	return ""
+}
+
+func cleanTag(s string) string {
+	if len(s) != 16 {
+		return ""
+	}
+	if _, err := hex.DecodeString(s); err != nil {
+		return ""
+	}
+	return strings.ToLower(s)
+}
+
+// asciiDigits turns Persian (۰-۹) and Arabic-Indic (٠-٩) digits into 0-9:
+// what a phone's keyboard types depends on its language.
+func asciiDigits(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= '۰' && r <= '۹':
+			return '0' + (r - '۰')
+		case r >= '٠' && r <= '٩':
+			return '0' + (r - '٠')
+		}
+		return r
+	}, s)
 }
 
 func cleanPairKeys(keys []string, max int) []string {

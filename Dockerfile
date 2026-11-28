@@ -8,7 +8,8 @@ COPY VERSION /src/VERSION
 COPY web/ ./
 RUN mkdir -p ../server/public && npm run build
 
-FROM golang:1.24-alpine AS server
+# The newest Go release: go.mod's version is only the oldest that can build it.
+FROM golang:1.27-alpine AS server
 WORKDIR /src/server
 COPY server/go.mod server/go.sum ./
 RUN go mod download

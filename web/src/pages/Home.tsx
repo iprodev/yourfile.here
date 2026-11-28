@@ -13,6 +13,7 @@ import type { NearbyPeer } from '../lib/nearby/lobby'
 import { takeShared, useInstall } from '../lib/pwa'
 import { entryOf } from '../lib/transfer/protocol'
 import { useBusy } from '../lib/update'
+import { useWakeLock } from '../lib/wakeLock'
 import { SharePanel } from './SharePanel'
 import { useNearby } from './useNearby'
 import { useShare } from './useShare'
@@ -80,12 +81,15 @@ export function Home() {
     }
   }, [])
 
-  // An update must not reload the app under a live link or a transfer.
+  // An update must not reload the app under a live link, a transfer, or a
+  // device connected offline (whose connection a reload would end).
+  const sending = Object.values(nearby.outgoing).some((o) => ['connecting', 'offered', 'sending'].includes(o.phase))
+  const receiving = nearby.incoming !== null && ['asking', 'saving', 'message'].includes(nearby.incoming.phase)
   useBusy('link', files !== null)
-  useBusy(
-    'nearby',
-    Object.values(nearby.outgoing).some((o) => ['connecting', 'offered', 'sending'].includes(o.phase)) ||
-      (nearby.incoming !== null && ['asking', 'saving', 'message'].includes(nearby.incoming.phase)),
+  useBusy('nearby', sending || receiving || nearby.peers.some((p) => p.via.includes('offline')))
+  // And the screen stays on while a link is live or a file is on its way.
+  useWakeLock(
+    (files !== null && share.url !== null) || sending || nearby.incoming?.phase === 'saving',
   )
 
   // Something shared to the installed app from another app's share menu.

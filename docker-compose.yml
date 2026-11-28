@@ -34,6 +34,12 @@ services:
       TURN_URLS: "turn:${TURN_DOMAIN:-turn.yourfile.here}:3478?transport=udp,turn:${TURN_DOMAIN:-turn.yourfile.here}:3478?transport=tcp"
       TURN_SECRET: ${TURN_SECRET:?set TURN_SECRET in .env}
       TURN_TTL: ${TURN_TTL:-1h}
+      # Optional; empty means the app's defaults (see .env.example).
+      MAX_CONNECTIONS: ${MAX_CONNECTIONS:-}
+      MAX_CONNECTIONS_PER_NETWORK: ${MAX_CONNECTIONS_PER_NETWORK:-}
+      LINK_GRACE: ${LINK_GRACE:-}
+      # The garbage collector works harder near this, well before mem_limit.
+      GOMEMLIMIT: 200MiB
     mem_limit: 256m
     pids_limit: 256
     networks: [app]
@@ -59,17 +65,18 @@ services:
     cap_add: [NET_ADMIN, SETUID, SETGID]
     entrypoint: ["/bin/bash", "/etc/coturn/entrypoint.sh"]
     environment:
+      # Read by deploy/turn-entrypoint.sh, which keeps it off coturn's
+      # command line (where anyone on the host could see it).
+      TURN_SECRET: ${TURN_SECRET:?set TURN_SECRET in .env}
       # Mbit/s for everything the relay sends, and bytes/s for one session;
       # see .env.example.
       TURN_BANDWIDTH: ${TURN_BANDWIDTH:-800}
       TURN_MAX_BPS: ${TURN_MAX_BPS:-25000000}
       TURN_FALLBACK_MAX_BPS: ${TURN_FALLBACK_MAX_BPS:-}
+    # The entrypoint adds -c with deploy/turnserver.conf and the secret.
     command:
-      - -c
-      - /etc/coturn/turnserver.conf
       - --external-ip=${PUBLIC_IP:?set PUBLIC_IP in .env}
       - --realm=${TURN_DOMAIN:-turn.yourfile.here}
-      - --static-auth-secret=${TURN_SECRET:?set TURN_SECRET in .env}
       - --min-port=${TURN_MIN_PORT:-49160}
       - --max-port=${TURN_MAX_PORT:-49200}
     volumes:

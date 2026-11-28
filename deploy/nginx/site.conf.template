@@ -1,7 +1,8 @@
 # nginx site for yourfile.here behind Cloudflare.
 #
-# `./yourfile install` fills this in and installs it for you. By hand: replace
-# __DOMAIN__ and __APP_PORT__, save the result as
+# `./yourfile install` fills this in and installs it for you. By hand: fill in
+# the names in double underscores (the domain, the app's port, and the two
+# connection limits explained under "Limits" below), save the result as
 # /etc/nginx/sites-available/<domain>, symlink it into sites-enabled, then
 # run: sudo nginx -t && sudo systemctl reload nginx
 #
@@ -22,6 +23,52 @@ upstream yourfile_app {
     server 127.0.0.1:__APP_PORT__;
     keepalive 16;
 }
+
+# Only Cloudflare (and this server itself) may reach this site. The server's
+# address isn't secret, since the TURN name points straight at it, and
+# connecting to it directly would get around Cloudflare's protection and
+# this site's limits. The installer refreshes this list along with the one
+# below.
+geo $realip_remote_addr $yourfile_via_cloudflare {
+    default 0;
+    127.0.0.0/8 1;
+    ::1 1;
+    # BEGIN cloudflare-geo
+    173.245.48.0/20 1;
+    103.21.244.0/22 1;
+    103.22.200.0/22 1;
+    103.31.4.0/22 1;
+    141.101.64.0/18 1;
+    108.162.192.0/18 1;
+    190.93.240.0/20 1;
+    188.114.96.0/20 1;
+    197.234.240.0/22 1;
+    198.41.128.0/17 1;
+    162.158.0.0/15 1;
+    104.16.0.0/13 1;
+    104.24.0.0/14 1;
+    172.64.0.0/13 1;
+    131.0.72.0/22 1;
+    2400:cb00::/32 1;
+    2606:4700::/32 1;
+    2803:f800::/32 1;
+    2405:b500::/32 1;
+    2405:8100::/32 1;
+    2a06:98c0::/29 1;
+    2c0f:f248::/32 1;
+    # END cloudflare-geo
+}
+
+# Limits. Every nginx connection this site holds is one the other sites on
+# this server can't have, and a link or nearby page keeps a socket open for
+# as long as it's open. So the site may have at most __SITE_CONN__ requests
+# in flight, and one visitor at most __VISITOR_CONN__ sockets (as many as the
+# app allows one network). Past either, nginx answers 429. The installer
+# sets the first so this site never holds more than 40% of the connections
+# nginx can (worker_processes x worker_connections), at two per request: the
+# visitor's and the one to the app. By hand, a fifth of that product.
+limit_conn_zone $server_name zone=yourfile_site:1m;
+limit_conn_zone $binary_remote_addr zone=yourfile_visitor:10m;
 
 server {
     listen 80;
@@ -60,6 +107,16 @@ server {
     # END cloudflare
     real_ip_header CF-Connecting-IP;
 
+    # Anyone else gets the connection closed without an answer.
+    if ($yourfile_via_cloudflare = 0) {
+        return 444;
+    }
+
+    limit_conn yourfile_site __SITE_CONN__;
+    limit_conn_status 429;
+    # A flood of refusals shouldn't fill the error log shared with other sites.
+    limit_conn_log_level info;
+
     # Files never pass through here; requests are tiny.
     client_max_body_size 64k;
 
@@ -73,6 +130,9 @@ server {
     # socket stays open as long as the sender's tab; the app
     # pings every 25 s, which also keeps Cloudflare's idle timer happy.
     location /ws {
+        # limit_conn isn't inherited by a location that sets its own.
+        limit_conn yourfile_site __SITE_CONN__;
+        limit_conn yourfile_visitor __VISITOR_CONN__;
         proxy_pass http://yourfile_app;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

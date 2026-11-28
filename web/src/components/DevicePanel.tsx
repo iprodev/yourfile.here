@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { asciiDigits, isolate } from '../lib/bytes'
 import { useInstall } from '../lib/pwa'
 import { type ThemePref, useThemePref } from '../lib/theme'
 import type { Nearby } from '../pages/useNearby'
@@ -46,7 +47,7 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
         >
           <label className="stack stack--tight grow">
             <span className="label">Other devices see this device as</span>
-            <input className="field" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
+            <input className="field" dir="auto" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
           </label>
           <button className="button button--quiet" type="submit" disabled={!name.trim() || name.trim() === nearby.myName}>
             Save
@@ -113,7 +114,8 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
                   autoComplete="one-time-code"
                   maxLength={7}
                   value={pairInput}
-                  onChange={(e) => setPairInput(e.target.value.replace(/[^\d ]/g, ''))}
+                  // A Persian or Arabic keyboard types ۱۲۳ or ١٢٣: take those too.
+                  onChange={(e) => setPairInput(asciiDigits(e.target.value).replace(/[^\d ]/g, ''))}
                 />
                 <button className="button" type="submit" disabled={pairInput.replace(/\D/g, '').length !== 6}>
                   Pair
@@ -122,13 +124,13 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
             </form>
           </div>
         )}
-        {nearby.pairedWith && <p className="notice notice--live">Paired with {nearby.pairedWith}.</p>}
+        {nearby.pairedWith && <p className="notice notice--live">Paired with {isolate(nearby.pairedWith)}.</p>}
         {nearby.pairError && <p className="notice notice--alert">{nearby.pairError}</p>}
         {nearby.pairings.length > 0 && (
           <ul className="pairings">
             {nearby.pairings.map((p) => (
               <li key={p.key}>
-                <span>{p.name}</span>
+                <span dir="auto">{p.name}</span>
                 <button className="link-button" onClick={() => nearby.unpair(p.key)}>
                   Unpair
                 </button>

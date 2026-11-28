@@ -42,12 +42,13 @@ export interface OfflineHello {
   name: string
   device: DeviceKind
   platform?: Platform
+  tag?: string
 }
 
 type Control =
   // "channels": this version can take transfers on channels of this
   // connection (older ones make a new connection for each).
-  | { t: 'hello'; name: string; device: DeviceKind; platform?: Platform; ask?: boolean; channels?: boolean }
+  | { t: 'hello'; name: string; device: DeviceKind; platform?: Platform; tag?: string; ask?: boolean; channels?: boolean }
   | { t: 'signal'; data: NearbySignal }
   | { t: 'bye' }
 
@@ -255,8 +256,8 @@ export class OfflineLink {
 
   private greet(ask: boolean): void {
     if (this.me) {
-      const { name, device, platform } = this.me
-      this.send({ t: 'hello', name, device, platform, ask, channels: true })
+      const { name, device, platform, tag } = this.me
+      this.send({ t: 'hello', name, device, platform, tag, ask, channels: true })
     }
   }
 
@@ -293,12 +294,13 @@ export class OfflineLink {
         const name = message.name.trim().slice(0, 40) || 'A nearby device'
         const device = KINDS.includes(message.device) ? message.device : 'desktop'
         const platform = message.platform && PLATFORMS.includes(message.platform) ? message.platform : undefined
+        const tag = typeof message.tag === 'string' && /^[0-9a-f]{16}$/.test(message.tag) ? message.tag : undefined
         if (!this.heard) this.diagnostics.states.push('hello received')
         this.heard = true
         this.theyTakeChannels = message.channels === true
         window.clearTimeout(this.greeter)
         if (message.ask) this.greet(false)
-        this.emit('hello', { name, device, platform })
+        this.emit('hello', { name, device, platform, tag })
       } else if (message.t === 'signal' && message.data && typeof message.data.sid === 'string') {
         this.emit('signal', message.data)
       } else if (message.t === 'bye') {

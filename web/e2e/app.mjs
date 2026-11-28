@@ -3,6 +3,7 @@
 //
 //   BASE_URL=http://127.0.0.1:8080 CHROME_PATH=/usr/bin/google-chrome node e2e/app.mjs
 import assert from 'node:assert/strict'
+import { createServer, request } from 'node:http'
 import { BASE, launch, makeFile, newPage, ok, scratchDir } from './helpers.mjs'
 
 const openSheet = (page) => page.$eval('dialog[open]', (d) => d.getAttribute('aria-label')).catch(() => null)
@@ -21,6 +22,35 @@ async function pretendNewVersion(page, version) {
       request.continue()
     }
   })
+}
+
+/**
+ * Stands in for nginx in front of the app, and can answer every request with
+ * a 502, as nginx does while the app restarts for an update.
+ */
+async function frontDoor() {
+  const target = new URL(BASE)
+  const door = { failing: false, url: '', close: () => {} }
+  const server = createServer((req, res) => {
+    if (door.failing) {
+      res.writeHead(502, { 'Content-Type': 'text/html' })
+      res.end('<title>502 Bad Gateway</title><h1>502 Bad Gateway</h1>')
+      return
+    }
+    const upstream = request(
+      { hostname: target.hostname, port: target.port, path: req.url, method: req.method, headers: { ...req.headers, host: target.host } },
+      (answer) => {
+        res.writeHead(answer.statusCode ?? 502, answer.headers)
+        answer.pipe(res)
+      },
+    )
+    upstream.on('error', () => res.destroy())
+    req.pipe(upstream)
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  door.url = `http://127.0.0.1:${server.address().port}`
+  door.close = () => server.close()
+  return door
 }
 
 const reloaded = (page) => page.evaluate(() => window.__mark !== 1)
@@ -185,6 +215,30 @@ try {
   ok('with a live link it waits and shows a banner; Restart now asks, then reloads')
 
   assert.equal(await openSheet(page), null)
+
+  // While the server answers 502 (nginx while the app restarts for an
+  // update, or Cloudflare's 52x pages), the app still opens from its copy.
+  // Only against a local server: the stand-in for nginx speaks plain HTTP.
+  if (new URL(BASE).protocol !== 'http:') {
+    console.log('  --  skipped: the server-error check runs against a local server only')
+  } else {
+    const door = await frontDoor()
+    try {
+      const restarting = await newPage(await browser.createBrowserContext())
+      await restarting.goto(door.url)
+      await restarting.waitForFunction(
+        async () => (await navigator.serviceWorker?.ready) && (await caches.keys()).some((k) => k.startsWith('yourfile-shell-')),
+        { timeout: 20_000 },
+      )
+      door.failing = true
+      await restarting.reload()
+      await restarting.waitForSelector('.dropzone', { timeout: 15_000 })
+      assert.notEqual(await restarting.title(), '502 Bad Gateway')
+      ok('when the server answers 502, as during an update, the app opens from its saved copy')
+    } finally {
+      door.close()
+    }
+  }
   console.log('  all app checks passed')
 } finally {
   cleanup()

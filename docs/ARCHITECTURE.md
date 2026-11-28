@@ -19,8 +19,8 @@ This page is for people who want to know what happens under the hood, change the
 ```
  sender tab                     server                      recipient tab
  ──────────                     ──────                      ─────────────
- open /ws?role=sender  ───────▶  room "k9x4"
-                                    ◀──────────  open /ws?role=receiver&code=k9x4
+ open /ws?role=sender  ───────▶  room "k9x4m"
+                                    ◀──────────  open /ws?role=receiver&code=k9x4m
  offer / ICE  ◀──── relayed signaling (SDP + ICE only) ────▶  answer / ICE
 
  ════════════════ WebRTC data channel, browser to browser ════════════════
@@ -30,12 +30,19 @@ This page is for people who want to know what happens under the hood, change the
 ```
 
 ```
-https://yourfile.here/k9x4#m3Le6eUlBMX1l1a5ZLznQg
-                      └┬─┘ └──────────┬─────────┘
-                 share code      encryption key (never sent to the server)
+https://yourfile.here/k9x4m#m3Le6eUlBMX1l1a5ZLznQg
+                      └─┬─┘ └──────────┬─────────┘
+                   share code     encryption key (never sent to the server)
 ```
 
-When the sender's socket closes, the room is deleted and its code is tombstoned for 24 hours, so an old link keeps saying "gone" instead of pointing at someone else's files.
+A share code has 5 characters from a 31-character alphabet (about 29 million codes). A network (an IPv4 address or IPv6 /64) that tries 30 codes that don't exist within 10 minutes is refused until the window passes, before its code is even looked up.
+
+When the sender stops sharing or closes the tab, the room is deleted and its code is tombstoned for 24 hours, so an old link keeps saying "gone" instead of pointing at someone else's files. When the sender's connection only drops (a phone changing networks, the server restarting for an update), the link waits for it:
+
+- The server can tell the two apart: Stop sharing sends `stop`, and a closing tab sends a WebSocket close frame. A connection that just ends without one keeps the room for `LINK_GRACE` (2 minutes), and recipients are told `sender-away`, then `sender-back`.
+- With its code, the sender gets a token: a random nonce and an HMAC of the code with it, keyed with a secret derived from `TURN_SECRET`. The sender's app reconnects with both, backing off from 1 to 10 seconds (at once when the device comes back online), and gets the same link back.
+- The token can be checked without remembering anything, so a server that restarted takes the link back too. (Such a server may meanwhile give the code to a new link; the nonce tells the two apart, and the new one keeps it.) For `LINK_GRACE` after it starts, a recipient who opens a link it doesn't know yet is told `wait` and held until the sender is back. Leaving before then counts as a wrong code, so holding can't be used to guess codes.
+- A transfer that's already running carries on: files don't pass through the server.
 
 - The sender's browser generates a random 128-bit key and puts it in the URL fragment. Browsers never send the fragment to servers.
 - Each recipient connection derives its own AES-GCM key from the link key with HKDF and a fresh random salt, so nonces are never reused across recipients.
@@ -44,13 +51,15 @@ When the sender's socket closes, the room is deleted and its code is tombstoned 
 
 ## Nearby mode
 
-Every open app connects to `/ws/nearby` with a display name (random, like "Quiet Otter", and editable), whether it's a phone, tablet or computer, and its platform (`iphone`, `ipad`, `android`, `mac`, `windows`, `linux` or `chromeos`, from the browser's user agent), which others see as its type ("iPhone", "Android phone"). The server passes on only those values; an older app that sends none is shown by kind ("Phone"). The server groups devices and shows each one the others it shares a group with:
+Every open app connects to `/ws/nearby` with a display name (random, one of 4,096 like "Quiet Otter", and editable), a random tag that's new each time the page loads (so two devices that happen to have the same name stay apart, and one that reconnects replaces its old entry), whether it's a phone, tablet or computer, and its platform (`iphone`, `ipad`, `android`, `mac`, `windows`, `linux` or `chromeos`, from the browser's user agent), which others see as its type ("iPhone", "Android phone"). The server passes on only those values; an older app that sends none is shown by kind ("Phone"). The server groups devices and shows each one the others it shares a group with:
 
 - **Same network**: the same public IPv4 address, the same IPv6 /64, or any private address (when self-hosted on a LAN). At most 50 devices per network group.
 - **Paired**: one device shows a six-digit code (valid five minutes, single use), the other types it in. Both get a random pair key, kept only in their browsers; reconnecting with it puts them back together on any network. Unpairing on either side ends it.
-- **Temporary room**: a five-letter code. Everyone who enters it sees each other until they leave or close the app.
+- **Temporary room**: a five-letter code. Everyone who enters it sees each other until they leave or close the app. At most 20 devices in a room, and 8 on one pair key.
 
-Signaling is relayed only between devices that can see each other. Wrong pairing and room codes are rate-limited per IP.
+Signaling is relayed only between devices that can see each other. Pairing codes may be typed with Persian or Arabic digits. A network (an IPv4 address or IPv6 /64) that tries 20 wrong pairing or room codes within 10 minutes is refused until the window passes.
+
+The app pings its socket every 20 seconds and counts it as dead after 45 seconds without hearing anything, or 8 seconds after the network changes or the page comes back into view without an answer. A phone that changed networks can otherwise keep a dead socket "open" for minutes, and look online to everyone else. The link socket is watched the same way.
 
 There is no key in a link here, so nearby transfers rely on WebRTC's DTLS encryption, and both screens show a six-digit code to compare. The code is computed from both DTLS certificate fingerprints and a random nonce from each side, so a signaling server that swapped connection details would make the codes differ. Each side commits to its nonce (sends its SHA-256) before seeing the other's, so a man in the middle can't grind certificates or nonces until the codes collide: it gets one one-in-a-million guess per connection.
 
@@ -81,7 +90,9 @@ On mobile networks, many unrelated people can share one public IPv4 address (car
 
 - Several files can go at once. Chrome and Edge write them into a folder the recipient picks; other browsers keep them in memory (below).
 - The sender reads files in 64 KB slices (smaller if the peer's SCTP limit requires it), respects the data channel's buffered amount, and keeps at most 256 chunks (about 16 MB) unacknowledged. The recipient acknowledges every 16 chunks after writing them, so a slow disk slows the sender instead of filling memory.
-- Chrome and Edge stream straight to disk (File System Access API), so size is limited only by disk space. Other browsers, which includes every phone, collect each file in memory as a `File`; the app warns before more than 2 GB.
+- Chrome and Edge stream straight to disk (File System Access API), so size is limited only by disk space. Chrome refuses some names there (`" * / : < > ? \ |`, control and format characters such as the zero-width non-joiner in Persian names, a trailing dot or space, names Windows reserves), so a refused name is saved as the nearest one it takes: the zero-width non-joiner becomes a space, other refused characters `_`.
+- Other browsers, which includes every phone, collect each file in memory as a `File`; the app warns before more than 2 GB. Pieces arrive in 64 KB chunks and are joined into 16 MB blobs as they come, and the file is made from those, so finishing a file never needs room for a second copy of it.
+- While a link is live or a transfer runs, the app keeps the screen on (Screen Wake Lock, where the browser has it): a phone that locks its screen suspends the page, and the transfer with it.
 - When a transfer is done, the recipient gets a sheet with what arrived (`web/src/components/Received.tsx`): a preview of each file (images, video and sound from `blob:` URLs, which the content security policy allows for media; text as text; anything else as its type), and **Share** (the Web Share API, where the browser can share those files) and **Download**. Several files download as one ZIP (stored, no compression), put together from the files themselves: their CRCs are worked out as they arrive, so nothing is copied; past 4 GB each downloads on its own. Files in memory are gone when the sheet closes, so until one is downloaded or shared, closing it asks twice. Files saved to disk are read back for the preview.
 - The WebRTC channel is DTLS-encrypted, so a TURN relay only ever sees ciphertext.
 - As with any web app, you trust the server to deliver honest JavaScript. Self-host if that matters to you.
@@ -90,27 +101,28 @@ On mobile networks, many unrelated people can share one public IPv4 address (car
 
 The web app is a Progressive Web App: a manifest, icons, and a service worker (built from `web/sw.js`).
 
-- The service worker keeps one complete copy of the app per build, so the installed app opens without a network. Page loads go to the network first, so an online visit always gets the newest build, but after 3.5 seconds without an answer the saved copy opens instead; built assets have content hashes and are served from the saved copy. It never touches `/ws`, `/api/`, `/healthz` or `/version.json`.
+- The service worker keeps one complete copy of the app per build, so the installed app opens without a network. Page loads go to the network first, so an online visit always gets the newest build, but after 3.5 seconds without an answer, or when the answer is a server error (nginx's 502 while the app restarts for an update, or Cloudflare's 52x pages), the saved copy opens instead; built assets have content hashes and are served from the saved copy. It never touches `/ws`, `/api/`, `/healthz` or `/version.json`.
 - **Versions and updates.** Every build has an id: a hash of everything that goes into it (sources, `VERSION`, lockfile). The build writes it into the app, into `/sw.js` (with the list of files to keep) and into `/version.json`, which the server sends with `Cache-Control: no-cache`, like `/sw.js` and `index.html`. The app (`web/src/lib/update.ts`) fetches `/version.json` two seconds after it starts, every 30 minutes, when it comes back on screen (at most every 5 minutes) and when the device comes online. When the id differs, it has the browser install the new service worker, which downloads the whole new build but doesn't take over by itself. The app then tells it to take over and reloads, but only when that interrupts nothing: not while a link is live, a transfer is running, a dialog is open or a text field has focus. Otherwise it shows a banner with **Restart now** and reloads once it is idle and hidden. It reloads at most once per build, so a stale cache somewhere can't cause a loop. Rebuilding unchanged sources gives the same id, so `./yourfile update` without changes never reloads anyone.
 - **Share target**: on Android and in desktop Chrome and Edge, the installed app appears in the system share menu. The service worker receives the shared files at `POST /share-target`, parks them in Cache Storage and opens `/?shared=1`, where the app picks them up and makes a link. Shared text opens the Nearby tab ready to send as a message. If the service worker isn't running, the server answers `POST /share-target` with a redirect to the app.
 - iOS can add the app to the home screen but doesn't support share targets for web apps.
 
 ## TURN credentials
 
-The app signs a credential for each visitor with the TURN REST API scheme coturn checks with `use-auth-secret`: the username carries an expiry time (an hour by default), the password is an HMAC of it. An expired credential can't start a relay session; a session already running keeps going, since coturn checks the credential when the session starts. A page reuses a credential for up to five minutes and then fetches a fresh one, so an app left open for days keeps working. coturn refuses to relay to loopback, private and Docker ranges, so it can't be used to reach the host.
+The app signs a credential for each visitor with the TURN REST API scheme coturn checks with `use-auth-secret`: the username is an expiry time and a tag naming the visitor's network (an IPv4 address or IPv6 /64, as an HMAC with the secret, so the relay's log doesn't show it), and the password is an HMAC of the username. The expiry is rounded to the credential lifetime (an hour by default), so every credential one network gets within that hour has the same username, and lasts one to two hours. An expired credential can't start a relay session; a session already running keeps going, since coturn checks the credential when the session starts. A page reuses a credential for up to five minutes and then fetches a fresh one, so an app left open for days keeps working. coturn refuses to relay to loopback, private and Docker ranges, so it can't be used to reach the host.
 
-**Relay only when needed** (`web/src/lib/rtc.ts`). Every connection starts with STUN only. If it hasn't connected within 4 seconds, or the direct attempt fails, the side that made the offer adds the TURN servers and restarts ICE; the other side adds them when that second offer arrives. A direct connection, which is most of them, never opens a relay session (browsers otherwise reserve one for every connection, used or not), and a connection that needs the relay starts about 4 seconds later. At that point each side fetches fresh TURN credentials for this connection alone, so the per-credential limit counts connections, not pages. If a direct connection fails later, the offering side tries the same restart with the relay before giving up.
+**Relay only when needed** (`web/src/lib/rtc.ts`). Every connection starts with STUN only. If it hasn't connected within 4 seconds, or the direct attempt fails, the side that made the offer adds the TURN servers and restarts ICE; the other side adds them when that second offer arrives. A direct connection, which is most of them, never opens a relay session (browsers otherwise reserve one for every connection, used or not), and a connection that needs the relay starts about 4 seconds later. At that point each side fetches fresh TURN credentials, so a page left open for days never offers expired ones. If a direct connection fails later, the offering side tries the same restart with the relay before giving up.
 
 A public relay is an attractive tool for attacks, and a hosting company sees attack traffic as coming from the server. So the relay is locked down:
 
 - **No STUN.** coturn answers TURN requests only (`no-stun`). Unauthenticated STUN requests with a forged sender address are how a server gets used for reflection attacks. Browsers learn their public address from Cloudflare's STUN server and from the relay's own answers. (Chrome also sends STUN requests to TURN servers; coturn ignores them.)
 - **UDP relays only** (`no-tcp-relay`): browsers never ask for anything else, and TCP relays would let a credential connect to any host.
 - **Bandwidth.** Everything the relay sends leaves through the TURN container's own network interface, and a queue there (`tc`: HTB, shared between connections by `fq_codel`) holds it to `TURN_BANDWIDTH` (800 Mbit/s by default). So the relay can never flood anyone or take the server's whole connection from its other apps, and one fast connection still gets the full speed when the relay isn't busy. Packets wait in the queue rather than being dropped: coturn's own limits drop them, and a transfer then slows to well under the limit (in tests, 3.5 MB/s against a 5 MB/s limit, and 4.4 MB/s with the queue). `TURN_MAX_BPS` (25 MB/s, 200 Mbit/s) caps one session. The container's entrypoint (`deploy/turn-entrypoint.sh`) sets up the queue as root with `NET_ADMIN`, which only reaches the container's own network namespace, and then runs coturn as `nobody` with no capabilities. If the queue can't be set up, it falls back to coturn's own limits, where each session reserves `TURN_FALLBACK_MAX_BPS` (a 32nd of `TURN_BANDWIDTH` by default) when it starts and new sessions are refused once it's all reserved.
-- **Quotas.** At most 6 sessions per credential (a browser opens one per TURN address, UDP and TCP, and network interface) and 200 in all. Each session holds one relay port, so the relay port range (41 ports by default, `TURN_MIN_PORT`-`TURN_MAX_PORT`) is a further limit: widen it, in the firewall and the hosting company's too, for more relayed connections at once.
+- **Quotas.** At most 12 sessions per network and 200 in all. coturn counts sessions per username (`user-quota`), and a network has one username an hour, so asking for more credentials doesn't get it any more of the relay. For each connection that needs the relay, a browser opens one session per TURN address (UDP and TCP) and network interface. Each session holds one relay port, so the relay port range (41 ports by default, `TURN_MIN_PORT`-`TURN_MAX_PORT`) is a further limit: widen it, in the firewall and the hosting company's too, for more relayed connections at once.
 - **Lifetime.** A session lasts 5 minutes unless the browser refreshes it (`max-allocate-lifetime=300`; coturn 4.19 applies it even when the browser asks for no particular lifetime). A tab that crashed or lost its network frees its sessions and ports within 5 minutes instead of 10.
 - **Full relay.** `./yourfile doctor` asks the relay for a real session with the app's secret, frees it again, and reports when coturn refuses it (486, relay full) or the credentials.
 - **Credentials per network.** `/api/config` hands out TURN credentials to one IPv4 address or IPv6 /64 in a burst of 60, then one a second. Past that it still answers, without TURN, so a crowded shared address falls back to direct connections instead of failing.
 - coturn doesn't name its software or version in answers (`no-software-attribute`).
+- **The secret** comes to the TURN container in its environment, never on coturn's command line, where anyone on the host could read it with `ps`. The entrypoint writes it into a copy of `turnserver.conf` on the container's own `/tmp`, readable only by `nobody`, and removes it from the environment before coturn starts.
 
 **UDP guard** (`deploy/udp-guard.nft`). Real traffic doesn't produce IP fragments: WebRTC keeps its packets around 1,200 bytes and the relay adds 4 to 36 bytes, well under the usual 1,500-byte MTU. But a relay passes on whatever a client sends it, so someone with a credential could make the server send large, fragmented UDP, which hosting companies such as OVHcloud treat as an attack. The TURN network's bridge has a fixed name (`yf-turn`), and an nftables table of this project's own, `inet yourfile_here`, drops UDP coming out of it that is a fragment or larger than 1,500 bytes (connection tracking reassembles fragments first, so the length rule catches an oversized datagram either way; its counters show how many). `yourfile-here-firewall.service` loads it at boot, after `nftables.service` and again whenever that restarts. Install and update set it up, uninstall removes it, and `doctor` checks it and shows the counter. Nothing else in the firewall is touched.
 
@@ -121,7 +133,10 @@ The installer writes these into `.env`. Flags or environment variables:
 | Variable | Flag | Default | Purpose |
 | --- | --- | --- | --- |
 | `ADDR` | `-addr` | `:8080` | Listen address |
-| `CODE_LENGTH` | `-code-length` | `4` | Characters in a share code (31-character alphabet, no 0/o/1/l/i) |
+| `CODE_LENGTH` | `-code-length` | `5` | Characters in a share code (31-character alphabet, no 0/o/1/l/i) |
+| `LINK_GRACE` | `-link-grace` | `2m` | How long a link waits for its sender after the sender's connection drops, and how long after a start the server holds recipients of links it doesn't know yet (negative: not at all) |
+| `MAX_CONNECTIONS` | `-max-connections` | `3000` | Open WebSocket connections at most, links and nearby together (about 45 KB of memory each) |
+| `MAX_CONNECTIONS_PER_NETWORK` | `-max-connections-per-network` | `64` | Open WebSocket connections per IPv4 address or IPv6 /64 (the nginx site allows one visitor as many) |
 | `ICE_SERVERS` | `-ice-servers` | Cloudflare's STUN server | JSON array of static `RTCIceServer` objects sent to browsers |
 | `TURN_URLS` | `-turn-urls` | none | Comma-separated TURN URLs; each browser gets fresh credentials for them |
 | `TURN_SECRET` | `-turn-secret` | none | Secret shared with coturn (`static-auth-secret`) |
@@ -132,23 +147,32 @@ The installer writes these into `.env`. Flags or environment variables:
 
 `-version` prints the version; `-healthcheck` probes the local server (used by the container's health check). `GET /healthz` reports the version, open links, connected link recipients and nearby devices.
 
-Built-in limits: 10,000 open links per server, 20 per IP address, 16 recipients per link, 64 KB per signaling message, 50 nearby devices per network, TURN credentials per network in a burst of 60 and then one a second.
+Built-in limits, where a network is an IPv4 address or an IPv6 /64 (one household or phone usually gets a whole /64):
+
+- 2,000 open links per server, 20 per network, 16 recipients per link; 30 wrong share codes per network in 10 minutes.
+- 50 nearby devices per network group, 20 per room, 8 per pair key; 20 wrong pairing or room codes per network in 10 minutes.
+- Per connection: 64 KB per signaling message, 40 signaling messages a second (bursts of 200) and 512 KB a second (bursts of 2 MB), 2 other messages a second (bursts of 20). A connection past that is closed. A message for a connection that can't keep up is dropped rather than closing it, so nobody can get someone else disconnected by flooding them.
+- TURN credentials per network in a burst of 60, then one a second.
 
 ## Containers
 
 `docker-compose.yml` runs two services, each read-only, without Linux capabilities, with memory and process limits, on its own network:
 
 - `app`: published only on `127.0.0.1:${APP_PORT}`.
-- `turn`: `yourfile-here-turn:latest`, which is `coturn/coturn:4.19` plus `tc` and without the file capability on `turnserver` (`deploy/turn.Dockerfile`), with `deploy/turnserver.conf`; the secret, public IP, realm, relay ports and bandwidth (`TURN_BANDWIDTH` in Mbit/s, `TURN_MAX_BPS` in bytes per second) come from `.env`. It starts as root with `NET_ADMIN`, `SETUID` and `SETGID` only to set up its bandwidth queue, then drops to `nobody`.
+- `turn`: `yourfile-here-turn:latest`, which is `coturn/coturn:4.19` plus `tc` and without the file capability on `turnserver` (`deploy/turn.Dockerfile`), with `deploy/turnserver.conf`; the secret (through the environment, see above), public IP, realm, relay ports and bandwidth (`TURN_BANDWIDTH` in Mbit/s, `TURN_MAX_BPS` in bytes per second) come from `.env`. It starts as root with `NET_ADMIN`, `SETUID` and `SETGID` only to set up its bandwidth queue, then drops to `nobody`.
 
 ## Installing without the installer
 
 1. Cloudflare: `yourfile.here` as an A record to the server, Proxied, SSL/TLS mode Flexible (or Full (strict), see below); `turn.yourfile.here` as an A record to the server, DNS only.
 2. `cp .env.example .env`, set `PUBLIC_IP` and `TURN_SECRET` (`openssl rand -hex 32`), then `docker compose up -d --build`.
-3. Copy `deploy/nginx/site.conf.template` to `/etc/nginx/sites-available/yourfile.here`, replace `__DOMAIN__` and `__APP_PORT__`, symlink it into `sites-enabled`, then `sudo nginx -t && sudo systemctl reload nginx`. On a server without IPv6, delete the `listen [::]:80;` line. For Full (strict), add `listen 443 ssl;`, `ssl_certificate` and `ssl_certificate_key` (a Cloudflare Origin Certificate) between `# BEGIN tls` and `# END tls`.
+3. Copy `deploy/nginx/site.conf.template` to `/etc/nginx/sites-available/yourfile.here`, replace `__DOMAIN__`, `__APP_PORT__`, `__SITE_CONN__` (a fifth of nginx's `worker_processes` × `worker_connections`) and `__VISITOR_CONN__` (64), symlink it into `sites-enabled`, then `sudo nginx -t && sudo systemctl reload nginx`. On a server without IPv6, delete the `listen [::]:80;` line. For Full (strict), add `listen 443 ssl;`, `ssl_certificate` and `ssl_certificate_key` (a Cloudflare Origin Certificate) between `# BEGIN tls` and `# END tls`.
 4. Open `3478/tcp`, `3478/udp` and the relay range in the firewall.
 
 The nginx site restores visitors' real IPs from `CF-Connecting-IP`, trusting it only from Cloudflare's address ranges, and passes them to the app as `X-Real-IP`. It proxies the WebSockets under `/ws` and must not redirect port 80 to HTTPS: with Flexible, Cloudflare already does that and a redirect would loop.
+
+It also lets only Cloudflare in: anyone else connecting to the server for this site, which they can, since the TURN name gives its address away, gets the connection closed without an answer (`return 444`), except requests from the server itself, which the installer and `doctor` use. `doctor` checks this, and that the server's list of Cloudflare's addresses is still current: visitors coming through an address Cloudflare added since would be turned away until `./yourfile update` refreshes it.
+
+nginx is shared with the server's other sites, and every connection this site holds is one they can't have. So the site has at most `__SITE_CONN__` requests in flight, set by the installer so it never holds more than 40% of the connections nginx can (at two per request: the visitor's and the one to the app), and one visitor at most 64 sockets. Past either, nginx answers 429, and logs it only at the `info` level, so a flood doesn't fill the error log either.
 
 ### Flexible and Full (strict)
 
@@ -173,7 +197,8 @@ Some networks only let HTTPS-looking traffic out. To add `turns:` on 5349, get a
 yourfile             the installer and management command
 VERSION              the release version, embedded in the app and binary
 server/              Go server: signaling, static files, security headers
-  hub.go             link mode: rooms, codes, tombstones, relay
+  hub.go             link mode: rooms, codes, tombstones, taking links back, relay
+  limits.go          connection caps, message rates, wrong-code counts
   lobby.go           nearby mode: network groups, pairing, rooms, relay
   ice.go             ICE config and short-lived TURN credentials
   public/            build output of web/ (embedded, not committed)

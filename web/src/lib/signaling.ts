@@ -3,14 +3,18 @@ export type SignalData =
   | { candidate: RTCIceCandidateInit | null }
 
 export type ServerMessage =
-  | { type: 'room'; code: string }
+  | { type: 'room'; code: string; token?: string; peers?: string[] }
   | { type: 'joined'; peer: string }
   | { type: 'peer-joined'; peer: string }
   | { type: 'peer-left'; peer: string }
   | { type: 'signal'; from?: string; data: SignalData }
   | { type: 'sender-left' }
+  | { type: 'sender-away' }
+  | { type: 'sender-back' }
   | { type: 'gone' }
+  | { type: 'wait' }
   | { type: 'full' }
+  | { type: 'limited' }
   | { type: 'error'; reason?: string }
 
 interface Handlers {
@@ -19,33 +23,115 @@ interface Handlers {
   onClose(unexpected: boolean): void
 }
 
-/** Thin wrapper around the signaling WebSocket. */
+// The app pings the server this often, and counts the socket as dead after
+// this long without hearing anything (a phone that changed networks can keep
+// a dead socket "open" for minutes). After a network change, or when the page
+// comes back into view, it checks sooner.
+export const HEARTBEAT_MS = 20_000
+export const SILENCE_MS = 45_000
+const CHECK_MS = 8_000
+
+/**
+ * Keeps a socket honest: pings it, and drops it when it's been silent too
+ * long, or doesn't answer soon after the network changed or the page came
+ * back into view. `drop` is told the socket is dead.
+ */
+export function watchSocket(ws: WebSocket, drop: () => void): { heard(): void; stop(): void } {
+  let heard = Date.now()
+  let check = 0
+  const ping = () => {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' }))
+  }
+  const beat = window.setInterval(() => {
+    if (Date.now() - heard > SILENCE_MS) drop()
+    else ping()
+  }, HEARTBEAT_MS)
+  const soon = () => {
+    if (ws.readyState !== WebSocket.OPEN) return
+    const asked = Date.now()
+    ping()
+    window.clearTimeout(check)
+    check = window.setTimeout(() => {
+      if (heard < asked) drop()
+    }, CHECK_MS)
+  }
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') soon()
+  }
+  const connection = (navigator as { connection?: EventTarget }).connection
+  window.addEventListener('online', soon)
+  document.addEventListener('visibilitychange', onVisible)
+  connection?.addEventListener?.('change', soon)
+  return {
+    heard: () => {
+      heard = Date.now()
+    },
+    stop: () => {
+      window.clearInterval(beat)
+      window.clearTimeout(check)
+      window.removeEventListener('online', soon)
+      document.removeEventListener('visibilitychange', onVisible)
+      connection?.removeEventListener?.('change', soon)
+    },
+  }
+}
+
+/** Thin wrapper around one signaling WebSocket. */
 export class Signaling {
   private readonly ws: WebSocket
   private closedByUs = false
+  private ended = false
+  private readonly watch: { heard(): void; stop(): void }
 
-  constructor(params: Record<string, string>, handlers: Handlers) {
+  constructor(
+    params: Record<string, string>,
+    private readonly handlers: Handlers,
+  ) {
     const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:'
     this.ws = new WebSocket(`${scheme}//${location.host}/ws?${new URLSearchParams(params)}`)
+    this.watch = watchSocket(this.ws, () => this.drop())
     this.ws.onmessage = (event) => {
-      let message: ServerMessage
+      this.watch.heard()
+      let message: ServerMessage | { type: 'pong' }
       try {
         message = JSON.parse(event.data)
       } catch {
         return
       }
-      handlers.onMessage(message)
+      if (message.type !== 'pong') handlers.onMessage(message)
     }
-    this.ws.onclose = () => handlers.onClose(!this.closedByUs)
+    this.ws.onclose = () => this.end(!this.closedByUs)
   }
 
   send(message: object): void {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(message))
   }
 
-  close(): void {
+  /** Closes the socket. With `stop`, tells the server first that this is the end (Stop sharing). */
+  close(stop = false): void {
     this.closedByUs = true
+    if (stop) this.send({ type: 'stop' })
     this.ws.close()
+    this.end(false)
+  }
+
+  /** The socket is dead even if the browser hasn't noticed: give up on it now. */
+  private drop(): void {
+    this.ws.onclose = null
+    this.ws.onmessage = null
+    try {
+      this.ws.close()
+    } catch {
+      // Already closing.
+    }
+    this.end(true)
+  }
+
+  private end(unexpected: boolean): void {
+    if (this.ended) return
+    this.ended = true
+    this.watch.stop()
+    this.handlers.onClose(unexpected)
   }
 }
 
@@ -75,9 +161,10 @@ export const isRelayServer = (server: RTCIceServer) =>
   (Array.isArray(server.urls) ? server.urls : [server.urls]).some((url) => /^turns?:/i.test(url))
 
 /**
- * Fresh TURN credentials for one connection that needs the relay. Each
- * connection gets its own, so the relay's per-credential limit (user-quota)
- * counts per connection, not per page. Empty if there are none to be had.
+ * Fresh TURN credentials for one connection that needs the relay, so they
+ * can't have run out on a page left open for hours. (The relay counts
+ * sessions per network, however many credentials it asks for.) Empty if
+ * there are none to be had.
  */
 export function loadRelayServers(): Promise<RTCIceServer[]> {
   return fetch('/api/config', { cache: 'no-store' })

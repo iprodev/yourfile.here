@@ -40,3 +40,17 @@ export function fromBase64Url(text: string): Bytes {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
   return out
 }
+
+/**
+ * Keeps a name the person or another device chose (which can be Persian or
+ * Arabic) from reordering the English sentence around it: the Unicode
+ * first-strong isolate characters set it apart, as <bdi> does in markup.
+ */
+export function isolate(text: string): string {
+  return `\u2068${text}\u2069`
+}
+
+/** Persian (۰-۹) and Arabic-Indic (٠-٩) digits as 0-9: what a keyboard types depends on its language. */
+export function asciiDigits(text: string): string {
+  return text.replace(/[\u06f0-\u06f9\u0660-\u0669]/g, (d) => String((d.charCodeAt(0) & 0xf) % 10))
+}

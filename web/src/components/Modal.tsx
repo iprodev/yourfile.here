@@ -110,9 +110,18 @@ export function Modal({
       tabIndex={-1}
       className={`modal ${className}`}
       aria-label={title}
+      // Escape, and Android's Back button, ask to close. A sheet that mustn't
+      // close (a file arriving) stays: it has its own Cancel.
       onCancel={(e) => {
         e.preventDefault()
-        onClose()
+        if (dismissible) onClose()
+      }}
+      // Some browsers close it anyway after a few presses of Back.
+      onClose={(e) => {
+        const dialog = e.currentTarget
+        if (!open || dialog.open) return
+        if (dismissible) onClose()
+        else dialog.showModal()
       }}
     >
       <span className="modal__grabber" aria-hidden="true" />

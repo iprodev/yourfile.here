@@ -3,7 +3,7 @@
 //
 //   BASE_URL=http://127.0.0.1:8080 node e2e/nearby.mjs
 import assert from 'node:assert/strict'
-import { BASE, clickText, downloadReceived, launch, makeFile, newPage, ok, scratchDir, sha256, unzip } from './helpers.mjs'
+import { BASE, clickText, downloadReceived, launch, makeFile, newPage, ok, plain, scratchDir, sha256, unzip } from './helpers.mjs'
 
 const tileFor = (page, name) =>
   page.waitForSelector(`.device ::-p-text(${name})`, { timeout: 15_000 }).then((el) =>
@@ -26,7 +26,7 @@ async function waitStatus(page, name, pattern, timeout = 60_000) {
 
 async function dialogTitle(page) {
   await page.waitForSelector('dialog.incoming[open]', { timeout: 30_000 })
-  return page.$eval('dialog.incoming[open] .modal__title', (el) => el.textContent)
+  return plain(await page.$eval('dialog.incoming[open] .modal__title', (el) => el.textContent))
 }
 
 console.log('nearby mode')
@@ -93,6 +93,8 @@ try {
   await clickText(alpha, 'Send', 'dialog[open]')
   assert.equal(await dialogTitle(beta), 'Message from Alpha Fox')
   assert.equal(await beta.$eval('dialog.incoming[open] .message', (el) => el.textContent), text)
+  // Its direction follows its text, so a Persian message reads right to left.
+  assert.equal(await beta.$eval('dialog.incoming[open] .message', (el) => el.dir), 'auto')
   await waitStatus(alpha, 'Beta Owl', /Message delivered/)
   ok('a message arrived exactly as typed')
   await clickText(beta, 'Close', 'dialog.incoming[open]')
@@ -104,16 +106,34 @@ try {
   await waitStatus(alpha, 'Beta Owl', /declined/)
   ok('declining tells the sender')
 
+  // While a file arrives, Escape (or Android's Back) doesn't cancel it; the
+  // Cancel button does, and the sender is told it stopped, not that it
+  // couldn't connect.
+  const big = makeFile(dir, 'big.bin', 300_000_000)
+  await waitStatus(alpha, 'Beta Owl', /^On this network/, 15_000)
+  await (await (await tileFor(alpha, 'Beta Owl')).$('input[type=file]')).uploadFile(big.path)
+  await beta.waitForSelector('dialog.incoming[open]', { timeout: 30_000 })
+  await clickText(beta, 'Accept', 'dialog.incoming[open]')
+  await beta.waitForSelector('dialog.incoming[open] progress', { timeout: 30_000 })
+  await beta.keyboard.press('Escape')
+  await new Promise((r) => setTimeout(r, 700))
+  assert.ok(await beta.$('dialog.incoming[open] progress'), 'Escape closed the arriving file')
+  await clickText(beta, 'Cancel', 'dialog.incoming[open]')
+  await waitStatus(alpha, 'Beta Owl', /^Stopped before it finished\.$/, 20_000)
+  ok('Escape leaves an arriving file alone; Cancel stops it, and the sender reads that it stopped')
+
   // Pairing with a six-digit code, from the "This device" tab.
   await alpha.click('.chip')
   await clickText(alpha, 'Show a pairing code', '.settings')
   const pairCode = (await alpha.waitForSelector('.settings .big-code').then((el) => el.evaluate((n) => n.textContent))).replace(/\D/g, '')
   await beta.click('.chip')
-  await beta.type('.settings input[inputmode=numeric]', pairCode)
+  // Typed on a Persian keyboard: ۱۲۳…
+  const persian = [...pairCode].map((d) => String.fromCharCode(0x06f0 + Number(d))).join('')
+  await beta.type('.settings input[inputmode=numeric]', persian)
   await clickText(beta, 'Pair', '.settings form')
-  await beta.waitForSelector('.settings ::-p-text(Paired with Alpha Fox)')
-  await alpha.waitForSelector('.settings ::-p-text(Paired with Beta Owl)')
-  ok('pairing with a code worked on both sides')
+  await beta.waitForFunction(() => document.querySelector('.settings')?.textContent.includes('Paired with \u2068Alpha Fox\u2069'))
+  await alpha.waitForFunction(() => document.querySelector('.settings')?.textContent.includes('Paired with \u2068Beta Owl\u2069'))
+  ok('pairing with a code typed in Persian digits worked on both sides')
 
   // A temporary room.
   await clickText(alpha, 'Create a room', '.settings')

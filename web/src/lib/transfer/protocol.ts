@@ -76,14 +76,17 @@ export function decodeOffer(bytes: Uint8Array): Offer {
   const raw = JSON.parse(new TextDecoder().decode(bytes))
   if (!Array.isArray(raw?.files) || raw.files.length > MAX_FILES) throw new Error('bad offer')
   const files: FileEntry[] = raw.files.map((f: Partial<FileEntry>) => {
-    if (typeof f?.name !== 'string' || typeof f.size !== 'number' || !(f.size >= 0)) throw new Error('bad file entry')
+    // A size is a whole number of bytes: not a fraction, and not 1e400 (which
+    // JSON reads as Infinity, and which would never end).
+    if (typeof f?.name !== 'string' || !Number.isSafeInteger(f.size) || f.size! < 0) throw new Error('bad file entry')
     return {
       name: cleanFileName(f.name),
-      size: f.size,
+      size: f.size!,
       type: typeof f.type === 'string' ? f.type.slice(0, 128) : '',
-      lastModified: typeof f.lastModified === 'number' ? f.lastModified : Date.now(),
+      lastModified: Number.isFinite(f.lastModified) ? f.lastModified! : Date.now(),
     }
   })
+  if (!Number.isSafeInteger(totalSize(files))) throw new Error('bad offer')
   const text = typeof raw.text === 'string' ? raw.text.slice(0, MAX_TEXT_CHARS) : undefined
   if (files.length === 0 && text === undefined) throw new Error('empty offer')
   return text === undefined ? { files } : { files, text }

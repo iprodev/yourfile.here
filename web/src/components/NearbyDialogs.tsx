@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { formatBytes, speedAndRoute } from '../lib/bytes'
+import { formatBytes, isolate, speedAndRoute } from '../lib/bytes'
 import type { NearbyPeer } from '../lib/nearby/lobby'
 import { MAX_TEXT_CHARS, totalSize } from '../lib/transfer/protocol'
 import { canStreamToDisk } from '../lib/transfer/sinks'
@@ -37,12 +37,14 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
     return (
       <Modal
         open
-        title={`Message from ${from}`}
+        title={`Message from ${isolate(from)}`}
         onClose={nearby.dismiss}
         className="incoming"
         icon={<Pip mood="happy" size={58} />}
       >
-        <pre className="message">{offer.text}</pre>
+        <pre className="message" dir="auto">
+          {offer.text}
+        </pre>
         <CodeLine code={request.code} other={from} />
         <div className="modal__actions">
           <button className="button button--quiet" onClick={nearby.dismiss}>
@@ -81,7 +83,7 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
       ? 'Saved.'
       : phase === 'failed'
         ? 'The transfer stopped.'
-        : `${from} wants to send you ${files.length === 1 ? 'a file' : `${files.length} files`}`
+        : `${isolate(from)} wants to send you ${files.length === 1 ? 'a file' : `${files.length} files`}`
 
   return (
     <Modal
@@ -95,7 +97,9 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
       <ul className="file-list">
         {files.slice(0, LISTED).map((f, i) => (
           <li key={i}>
-            <span className="file-list__name">{f.name}</span>
+            <span className="file-list__name" dir="auto">
+              {f.name}
+            </span>
             <span className="file-list__size">{formatBytes(f.size)}</span>
           </li>
         ))}
@@ -162,7 +166,7 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
           <p className="notice notice--alert">
             {request.error === 'tampered'
               ? 'The connection didn’t verify, so nothing was saved.'
-              : `The connection to ${from} dropped before the files finished.`}
+              : `The connection to ${isolate(from)} dropped before the files finished.`}
           </p>
           <div className="modal__actions">
             <button className="button" onClick={nearby.dismiss}>
@@ -190,7 +194,7 @@ export function MessageComposer({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => setText(initialText), [peer?.id])
   return (
-    <Modal open={peer !== null} title={`Message to ${peer?.name ?? ''}`} onClose={onClose}>
+    <Modal open={peer !== null} title={`Message to ${isolate(peer?.name ?? '')}`} onClose={onClose}>
       <form
         className="stack"
         onSubmit={(e) => {
@@ -199,6 +203,7 @@ export function MessageComposer({
         }}
       >
         <textarea
+          dir="auto"
           className="field field--area"
           value={text}
           maxLength={MAX_TEXT_CHARS}

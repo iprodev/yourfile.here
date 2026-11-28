@@ -237,7 +237,9 @@ Start with `sudo ./yourfile doctor`. If that doesn't solve it, find what you see
 
 1. Open the **Send** tab and pick files (or drop them on the page).
 2. Copy the link and send it any way you like.
-3. Keep the app open until the other person has the files. Each person who opens the link gets their own copy, and you can see their progress.
+3. Keep the app open until the other person has the files. Each person who opens the link gets their own copy, and you can see their progress. The screen stays on meanwhile, since a phone that locks would pause the app.
+
+If your connection drops for a moment (a phone moving from Wi-Fi to mobile data, say) or the server restarts for an update, the link stays the same: the app shows **Reconnecting…** and takes it back by itself, and anyone who opens it meanwhile waits. **Stop sharing** ends it for good.
 
 Several files arrive together: Chrome and Edge save them into a folder the recipient picks. Other browsers, phones included, show what arrived with a preview, and **Share** (to Photos, Files or another app) and **Download** (several files as one ZIP).
 
@@ -290,7 +292,7 @@ How this works in detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## For developers
 
-You need Go 1.24 and Node.js 22.
+You need Go 1.24 or newer (the Docker image, CI and releases build with the newest release, 1.27) and Node.js 22.
 
 ```sh
 make web        # build the web app into server/public

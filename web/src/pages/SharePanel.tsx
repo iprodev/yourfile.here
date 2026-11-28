@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Icon } from '../components/Icon'
 import { formatBytes } from '../lib/bytes'
 import type { PeerState } from '../lib/link/sender'
+import { isolate } from '../lib/bytes'
 import { type FileEntry, totalSize } from '../lib/transfer/protocol'
 import type { ShareState } from './useShare'
 
@@ -15,7 +16,7 @@ const LISTED = 6
 
 /** A live link: the card that is the link, what you can do with it, and who has opened it. */
 export function SharePanel({ share, files, onStop }: Props) {
-  const { url, peers, error } = share
+  const { url, peers, error, reconnecting } = share
   const [copied, setCopied] = useState(false)
   const [amount, unit] = formatBytes(totalSize(files)).split(' ')
   const single = files.length === 1
@@ -47,8 +48,8 @@ export function SharePanel({ share, files, onStop }: Props) {
       <section className="link-card" aria-labelledby="link-title">
         <div className="link-card__top">
           <h1 className="link-card__state" id="link-title">
-            {url && <span className="live__dot" aria-hidden="true" />}
-            {url ? 'Your link is live' : 'Creating your link…'}
+            {url && !reconnecting && <span className="live__dot" aria-hidden="true" />}
+            {reconnecting ? 'Reconnecting…' : url ? 'Your link is live' : 'Creating your link…'}
           </h1>
           <span>{single ? '1 file' : `${files.length} files`}</span>
         </div>
@@ -56,8 +57,17 @@ export function SharePanel({ share, files, onStop }: Props) {
           {amount}
           <span> {unit}</span>
         </p>
-        <p className="link-card__name">{single ? files[0].name : `${files[0].name} and ${files.length - 1} more`}</p>
+        <p className="link-card__name" dir="auto">
+          {single ? files[0].name : `${isolate(files[0].name)} and ${files.length - 1} more`}
+        </p>
       </section>
+
+      {reconnecting && (
+        <p className="notice notice--alert" role="status">
+          The connection to the server dropped. The link stays the same: anyone who opens it now waits until this
+          device is back online, and transfers already running carry on.
+        </p>
+      )}
 
       {url && (
         <input
@@ -127,7 +137,9 @@ export function SharePanel({ share, files, onStop }: Props) {
                   <Icon name="file" />
                 </span>
                 <span className="row__text">
-                  <span className="row__title">{f.name}</span>
+                  <span className="row__title" dir="auto">
+                    {f.name}
+                  </span>
                 </span>
                 <span className="row__value">{formatBytes(f.size)}</span>
               </li>

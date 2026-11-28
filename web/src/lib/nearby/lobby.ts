@@ -1,3 +1,4 @@
+import { watchSocket } from '../signaling'
 import type { DeviceKind, Platform } from './identity'
 
 export interface NearbyPeer {
@@ -5,6 +6,8 @@ export interface NearbyPeer {
   name: string
   device: DeviceKind
   platform?: Platform
+  /** Random per page load: the same tag seen twice is the same device. */
+  tag?: string
   via: ('network' | 'paired' | 'room' | 'offline')[]
   room?: string
   /** For a device connected offline: how that connection's data travels. */
@@ -28,6 +31,7 @@ interface Hello {
   name: string
   device: DeviceKind
   platform?: Platform
+  tag: string
   pairKeys: string[]
 }
 
@@ -44,6 +48,7 @@ const OPEN_TIMEOUT_MS = 8_000
 /** The nearby-mode socket. Reconnects with backoff while the page is open. */
 export class LobbyClient {
   private ws: WebSocket | null = null
+  private watch: { heard(): void; stop(): void } | null = null
   private retry = 0
   private timer = 0
   private closed = false
@@ -68,6 +73,7 @@ export class LobbyClient {
     this.closed = true
     clearTimeout(this.timer)
     window.removeEventListener('online', this.onOnline)
+    this.watch?.stop()
     this.ws?.close()
   }
 
@@ -79,9 +85,21 @@ export class LobbyClient {
       old.onclose = null
       old.close()
     }
+    this.watch?.stop()
     const ws = new WebSocket(`${scheme}//${location.host}/ws/nearby`)
     this.ws = ws
     const giveUp = window.setTimeout(() => ws.close(), OPEN_TIMEOUT_MS)
+    // A socket that went silent (the phone changed networks, or slept) is
+    // dropped and made again, rather than showing "online" while it isn't.
+    const lost = () => {
+      if (this.ws !== ws || this.closed) return
+      ws.onclose = null
+      ws.close()
+      this.watch?.stop()
+      this.handlers.onStatus('offline')
+      this.timer = window.setTimeout(() => this.connect(), 500)
+    }
+    this.watch = watchSocket(ws, lost)
     ws.onopen = () => {
       clearTimeout(giveUp)
       this.retry = 0
@@ -89,8 +107,10 @@ export class LobbyClient {
       this.handlers.onStatus('online')
     }
     ws.onmessage = (e) => {
+      this.watch?.heard()
       try {
-        this.handlers.onEvent(JSON.parse(e.data))
+        const event = JSON.parse(e.data)
+        if (event?.type !== 'pong') this.handlers.onEvent(event)
       } catch {
         // Ignore anything that isn't JSON.
       }
@@ -98,8 +118,10 @@ export class LobbyClient {
     ws.onclose = () => {
       clearTimeout(giveUp)
       if (this.ws !== ws || this.closed) return
+      this.watch?.stop()
       this.handlers.onStatus('offline')
-      const delay = Math.min(30_000, 1000 * 2 ** this.retry++)
+      // Jitter, so that after a server restart everyone doesn't come back at once.
+      const delay = Math.min(30_000, 1000 * 2 ** this.retry++) * (0.75 + Math.random() / 2)
       this.timer = window.setTimeout(() => this.connect(), delay)
     }
   }

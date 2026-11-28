@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,12 +30,16 @@ const (
 	writeTimeout    = 10 * time.Second
 	pingInterval    = 25 * time.Second
 	closeWait       = 5 * time.Second
+	awaitPoll       = 500 * time.Millisecond
+	tokenNonceBytes = 8
+	tokenMACBytes   = 16
 )
 
 var (
 	errTooManyRooms = errors.New("server is at capacity, try again shortly")
-	errIPLimit      = errors.New("too many open links from this address")
+	errNetLimit     = errors.New("too many open links from this network")
 	errNoCode       = errors.New("could not allocate a link code")
+	errNotYours     = errors.New("this link can't be taken back")
 )
 
 // HubConfig holds the limits for the signaling hub.
@@ -40,29 +47,52 @@ type HubConfig struct {
 	CodeLength      int
 	MaxPeersPerRoom int
 	MaxRooms        int
-	MaxRoomsPerIP   int
-	TombstoneTTL    time.Duration
-	MaxTombstones   int
-	ClientIPHeader  string
-	OriginPatterns  []string
+	// Per network: an IPv4 address or an IPv6 /64 (see networkKey).
+	MaxRoomsPerNet int
+	TombstoneTTL   time.Duration
+	MaxTombstones  int
+	// A sender whose connection drops without saying goodbye (a network
+	// change, a phone that slept, a server restart) can take its link back
+	// within this long.
+	Grace time.Duration
+	// Wrong link codes a network may try within FailureWindow, so live links
+	// can't be found by trying codes.
+	MaxFailures   int
+	FailureWindow time.Duration
+	// Signs the token that lets a sender take its link back, also after a
+	// restart. If empty, a random one: then a link survives a dropped
+	// connection but not a restart.
+	LinkSecret     []byte
+	ClientIPHeader string
+	OriginPatterns []string
+	// Open connections, shared with the nearby lobby.
+	Limits *connLimits
 }
 
 // Hub matches senders and receivers by short code and relays WebRTC
 // signaling between them. It never sees file contents or the encryption key:
 // the key lives in the URL fragment, which browsers do not send to servers.
 type Hub struct {
-	cfg        HubConfig
-	log        *slog.Logger
-	mu         sync.Mutex
-	rooms      map[string]*room
-	tombstones map[string]time.Time
-	roomsPerIP map[string]int
+	cfg         HubConfig
+	log         *slog.Logger
+	mu          sync.Mutex
+	rooms       map[string]*room
+	tombstones  map[string]time.Time
+	roomsPerNet map[string]int
+	failures    *failures
+	// Right after a (re)start, links whose senders haven't reconnected yet
+	// aren't known here: a recipient opening one is asked to wait.
+	started time.Time
 }
 
 type room struct {
-	code   string
-	ip     string
+	code string
+	// What its sender takes it back with (see newToken).
+	token string
+	net   string
+	// nil while the sender is away (its connection dropped and it may come back).
 	sender *client
+	away   *time.Timer
 	peers  map[string]*client
 	nextID int
 }
@@ -78,19 +108,28 @@ type envelope struct {
 	Data   json.RawMessage `json:"data,omitempty"`
 }
 
+// roomMessage tells a sender its link: the code, the token to take it back
+// with, and who is already waiting (after taking it back).
+type roomMessage struct {
+	Type  string   `json:"type"`
+	Code  string   `json:"code"`
+	Token string   `json:"token"`
+	Peers []string `json:"peers"`
+}
+
 // NewHub returns a hub with defaults filled in for any zero limits.
 func NewHub(cfg HubConfig, log *slog.Logger) *Hub {
 	if cfg.CodeLength < 3 {
-		cfg.CodeLength = 4
+		cfg.CodeLength = 5
 	}
 	if cfg.MaxPeersPerRoom <= 0 {
 		cfg.MaxPeersPerRoom = 16
 	}
 	if cfg.MaxRooms <= 0 {
-		cfg.MaxRooms = 10000
+		cfg.MaxRooms = 2000
 	}
-	if cfg.MaxRoomsPerIP <= 0 {
-		cfg.MaxRoomsPerIP = 20
+	if cfg.MaxRoomsPerNet <= 0 {
+		cfg.MaxRoomsPerNet = 20
 	}
 	if cfg.TombstoneTTL <= 0 {
 		cfg.TombstoneTTL = 24 * time.Hour
@@ -98,19 +137,37 @@ func NewHub(cfg HubConfig, log *slog.Logger) *Hub {
 	if cfg.MaxTombstones <= 0 {
 		cfg.MaxTombstones = 200000
 	}
+	if cfg.Grace == 0 {
+		cfg.Grace = 2 * time.Minute
+	}
+	if cfg.MaxFailures <= 0 {
+		cfg.MaxFailures = 30
+	}
+	if cfg.FailureWindow <= 0 {
+		cfg.FailureWindow = 10 * time.Minute
+	}
+	if len(cfg.LinkSecret) == 0 {
+		cfg.LinkSecret = make([]byte, 32)
+		_, _ = rand.Read(cfg.LinkSecret)
+	}
+	if cfg.Limits == nil {
+		cfg.Limits = newConnLimits(defaultMaxConnections, defaultMaxConnectionsPerNet)
+	}
 	if log == nil {
 		log = slog.Default()
 	}
 	return &Hub{
-		cfg:        cfg,
-		log:        log,
-		rooms:      make(map[string]*room),
-		tombstones: make(map[string]time.Time),
-		roomsPerIP: make(map[string]int),
+		cfg:         cfg,
+		log:         log,
+		rooms:       make(map[string]*room),
+		tombstones:  make(map[string]time.Time),
+		roomsPerNet: make(map[string]int),
+		failures:    newFailures(cfg.MaxFailures, cfg.FailureWindow),
+		started:     time.Now(),
 	}
 }
 
-// Run sweeps expired tombstones until ctx is done.
+// Run sweeps expired tombstones and failure counts until ctx is done.
 func (h *Hub) Run(ctx context.Context) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
@@ -125,6 +182,7 @@ func (h *Hub) Run(ctx context.Context) {
 					delete(h.tombstones, code)
 				}
 			}
+			h.failures.sweep(now)
 			h.mu.Unlock()
 		}
 	}
@@ -144,7 +202,13 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	role := q.Get("role")
 	code := strings.ToLower(q.Get("code"))
-	ip := h.clientIP(r)
+	network := networkKey(h.clientIP(r))
+
+	if !h.cfg.Limits.acquire(network) {
+		http.Error(w, "too many connections", http.StatusTooManyRequests)
+		return
+	}
+	defer h.cfg.Limits.release(network)
 
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: h.cfg.OriginPatterns})
 	if err != nil {
@@ -164,9 +228,9 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch role {
 	case "sender":
-		h.runSender(ctx, c, ip)
+		h.runSender(ctx, c, network, code, q.Get("token"))
 	case "receiver":
-		h.runReceiver(ctx, c, code)
+		h.runReceiver(ctx, c, network, code)
 	default:
 		c.send(envelope{Type: "error", Reason: "unknown role"})
 	}
@@ -178,63 +242,163 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Hub) runSender(ctx context.Context, c *client, ip string) {
-	rm, err := h.createRoom(c, ip)
+func (h *Hub) runSender(ctx context.Context, c *client, network, code, token string) {
+	var (
+		rm    *room
+		peers []string
+		err   error
+	)
+	if code != "" || token != "" {
+		rm, peers, err = h.reclaimRoom(c, network, code, token)
+		if errors.Is(err, errNotYours) {
+			c.send(envelope{Type: "gone"})
+			return
+		}
+	} else {
+		rm, err = h.createRoom(c, network)
+	}
 	if err != nil {
 		c.send(envelope{Type: "error", Reason: err.Error()})
 		return
 	}
-	defer h.closeRoom(rm)
 	h.log.Debug("room opened", "code", rm.code)
-	c.send(envelope{Type: "room", Code: rm.code})
+	c.sendJSON(roomMessage{Type: "room", Code: rm.code, Token: rm.token, Peers: peers})
 
+	limits := newMessageLimits()
 	for {
 		msg, err := c.read(ctx)
 		if err != nil {
+			// A goodbye (Stop sharing, a closed tab) ends the link now. A
+			// connection that just died leaves it waiting for a while.
+			h.senderGone(rm, c, websocket.CloseStatus(err) != -1)
 			return
 		}
-		if msg == nil || msg.Type != "signal" || msg.To == "" || len(msg.Data) == 0 {
+		if msg == nil {
 			continue
 		}
-		h.mu.Lock()
-		p := rm.peers[msg.To]
-		h.mu.Unlock()
-		if p != nil {
-			p.send(envelope{Type: "signal", Data: msg.Data})
+		now := time.Now()
+		switch msg.Type {
+		case "ping":
+			if !limits.allowControl(now) {
+				c.kill(websocket.StatusPolicyViolation, "too many messages")
+				h.senderGone(rm, c, true)
+				return
+			}
+			c.send(envelope{Type: "pong"})
+		case "stop":
+			h.senderGone(rm, c, true)
+			return
+		case "signal":
+			if msg.To == "" || len(msg.Data) == 0 {
+				continue
+			}
+			if !limits.allowSignal(len(msg.Data), now) {
+				c.kill(websocket.StatusPolicyViolation, "too many messages")
+				h.senderGone(rm, c, true)
+				return
+			}
+			h.mu.Lock()
+			p := rm.peers[msg.To]
+			h.mu.Unlock()
+			if p != nil {
+				p.relay(envelope{Type: "signal", Data: msg.Data})
+			}
 		}
 	}
 }
 
-func (h *Hub) runReceiver(ctx context.Context, c *client, code string) {
-	rm, id, reason := h.joinRoom(c, code)
+func (h *Hub) runReceiver(ctx context.Context, c *client, network, code string) {
+	limits := newMessageLimits()
+	msgs := c.messages(ctx)
+
+	rm, id, away, reason := h.joinRoom(c, network, code)
+	if reason == "wait" {
+		c.send(envelope{Type: "wait"})
+		rm, id, away, reason = h.awaitRoom(c, msgs, limits, network, code)
+	}
 	if rm == nil {
-		c.send(envelope{Type: reason})
+		if reason != "" {
+			c.send(envelope{Type: reason})
+		}
 		return
 	}
 	defer h.leaveRoom(rm, id)
 	c.send(envelope{Type: "joined", Peer: id})
+	if away {
+		c.send(envelope{Type: "sender-away"})
+	}
 
-	for {
-		msg, err := c.read(ctx)
-		if err != nil {
-			return
+	for msg := range msgs {
+		now := time.Now()
+		switch msg.Type {
+		case "ping":
+			if !limits.allowControl(now) {
+				c.kill(websocket.StatusPolicyViolation, "too many messages")
+				return
+			}
+			c.send(envelope{Type: "pong"})
+		case "signal":
+			if len(msg.Data) == 0 {
+				continue
+			}
+			if !limits.allowSignal(len(msg.Data), now) {
+				c.kill(websocket.StatusPolicyViolation, "too many messages")
+				return
+			}
+			h.mu.Lock()
+			sender := rm.sender
+			h.mu.Unlock()
+			if sender != nil {
+				sender.relay(envelope{Type: "signal", From: id, Data: msg.Data})
+			}
 		}
-		if msg == nil || msg.Type != "signal" || len(msg.Data) == 0 {
-			continue
-		}
-		rm.sender.send(envelope{Type: "signal", From: id, Data: msg.Data})
 	}
 }
 
-func (h *Hub) createRoom(c *client, ip string) (*room, error) {
+// awaitRoom holds a receiver whose link this server doesn't know yet because
+// it has only just started: the link's sender may be on its way back. Leaving
+// before then counts as a wrong code, so holding can't be used for guessing.
+func (h *Hub) awaitRoom(c *client, msgs <-chan *envelope, limits *messageLimits, network, code string) (*room, string, bool, string) {
+	poll := time.NewTicker(awaitPoll)
+	defer poll.Stop()
+	for {
+		select {
+		case msg, ok := <-msgs:
+			if !ok {
+				h.addFailure(network)
+				return nil, "", false, ""
+			}
+			if msg.Type == "ping" {
+				if !limits.allowControl(time.Now()) {
+					c.kill(websocket.StatusPolicyViolation, "too many messages")
+					h.addFailure(network)
+					return nil, "", false, ""
+				}
+				c.send(envelope{Type: "pong"})
+			}
+		case <-poll.C:
+			if rm, id, away, reason := h.joinRoom(c, network, code); reason != "wait" {
+				return rm, id, away, reason
+			}
+		}
+	}
+}
+
+func (h *Hub) addFailure(network string) {
+	h.mu.Lock()
+	h.failures.add(network, time.Now())
+	h.mu.Unlock()
+}
+
+func (h *Hub) createRoom(c *client, network string) (*room, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	if len(h.rooms) >= h.cfg.MaxRooms {
 		return nil, errTooManyRooms
 	}
-	if h.roomsPerIP[ip] >= h.cfg.MaxRoomsPerIP {
-		return nil, errIPLimit
+	if h.roomsPerNet[network] >= h.cfg.MaxRoomsPerNet {
+		return nil, errNetLimit
 	}
 	for attempt := 0; attempt < 32; attempt++ {
 		code, err := randomCode(h.cfg.CodeLength)
@@ -247,27 +411,131 @@ func (h *Hub) createRoom(c *client, ip string) (*room, error) {
 		if _, dead := h.tombstones[code]; dead {
 			continue
 		}
-		rm := &room{code: code, ip: ip, sender: c, peers: make(map[string]*client)}
+		rm := &room{code: code, token: h.newToken(code), net: network, sender: c, peers: make(map[string]*client)}
 		h.rooms[code] = rm
-		h.roomsPerIP[ip]++
+		h.roomsPerNet[network]++
 		return rm, nil
 	}
 	return nil, errNoCode
+}
+
+// reclaimRoom gives a link back to its sender after its connection dropped.
+// The token proves the code was this sender's, so after a restart, when the
+// server knows nothing of the link, it starts again under the same code.
+// Returns the receivers already waiting.
+func (h *Hub) reclaimRoom(c *client, network, code, token string) (*room, []string, error) {
+	if !validCode(code) || !h.validToken(code, token) {
+		return nil, nil, errNotYours
+	}
+	h.mu.Lock()
+	rm := h.rooms[code]
+	if rm != nil && !hmac.Equal([]byte(rm.token), []byte(token)) {
+		// The code is someone else's link now: a restarted server that had
+		// forgotten this one gave it out again.
+		h.mu.Unlock()
+		return nil, nil, errNotYours
+	}
+	if rm == nil {
+		if _, dead := h.tombstones[code]; dead {
+			h.mu.Unlock()
+			return nil, nil, errNotYours
+		}
+		if len(h.rooms) >= h.cfg.MaxRooms {
+			h.mu.Unlock()
+			return nil, nil, errTooManyRooms
+		}
+		if h.roomsPerNet[network] >= h.cfg.MaxRoomsPerNet {
+			h.mu.Unlock()
+			return nil, nil, errNetLimit
+		}
+		rm = &room{code: code, token: token, net: network, peers: make(map[string]*client)}
+		h.rooms[code] = rm
+		h.roomsPerNet[network]++
+	}
+	if rm.away != nil {
+		rm.away.Stop()
+		rm.away = nil
+	}
+	if rm.net != network {
+		h.uncountLocked(rm.net)
+		h.roomsPerNet[network]++
+		rm.net = network
+	}
+	old, wasAway := rm.sender, rm.sender == nil
+	rm.sender = c
+	peers := make([]string, 0, len(rm.peers))
+	var waiting []*client
+	for id, p := range rm.peers {
+		peers = append(peers, id)
+		waiting = append(waiting, p)
+	}
+	h.mu.Unlock()
+
+	// An older connection of the same sender that never noticed it died.
+	if old != nil {
+		old.closeWith(websocket.StatusNormalClosure, "replaced")
+	}
+	if wasAway {
+		for _, p := range waiting {
+			p.send(envelope{Type: "sender-back"})
+		}
+	}
+	return rm, peers, nil
+}
+
+// senderGone handles a sender's connection ending: for good, or for now.
+func (h *Hub) senderGone(rm *room, c *client, forGood bool) {
+	h.mu.Lock()
+	if h.rooms[rm.code] != rm || rm.sender != c {
+		// Already closed, or taken back by a newer connection.
+		h.mu.Unlock()
+		return
+	}
+	if forGood || h.cfg.Grace < 0 {
+		h.mu.Unlock()
+		h.closeRoom(rm)
+		return
+	}
+	rm.sender = nil
+	rm.away = time.AfterFunc(h.cfg.Grace, func() { h.expire(rm) })
+	peers := make([]*client, 0, len(rm.peers))
+	for _, p := range rm.peers {
+		peers = append(peers, p)
+	}
+	h.mu.Unlock()
+	h.log.Debug("sender away", "code", rm.code)
+	for _, p := range peers {
+		p.send(envelope{Type: "sender-away"})
+	}
+}
+
+// expire closes a room whose sender didn't come back in time.
+func (h *Hub) expire(rm *room) {
+	h.mu.Lock()
+	gone := h.rooms[rm.code] == rm && rm.sender == nil
+	h.mu.Unlock()
+	if gone {
+		h.closeRoom(rm)
+	}
 }
 
 // closeRoom removes the room for good: its code is tombstoned so an old link
 // keeps saying "gone" instead of pointing at someone else's file.
 func (h *Hub) closeRoom(rm *room) {
 	h.mu.Lock()
+	if h.rooms[rm.code] != rm {
+		h.mu.Unlock()
+		return
+	}
 	delete(h.rooms, rm.code)
+	if rm.away != nil {
+		rm.away.Stop()
+		rm.away = nil
+	}
 	if len(h.tombstones) < h.cfg.MaxTombstones {
 		h.tombstones[rm.code] = time.Now().Add(h.cfg.TombstoneTTL)
 	}
-	if h.roomsPerIP[rm.ip] <= 1 {
-		delete(h.roomsPerIP, rm.ip)
-	} else {
-		h.roomsPerIP[rm.ip]--
-	}
+	h.uncountLocked(rm.net)
 	peers := rm.peers
 	rm.peers = map[string]*client{}
 	h.mu.Unlock()
@@ -279,34 +547,98 @@ func (h *Hub) closeRoom(rm *room) {
 	h.log.Debug("room closed", "code", rm.code)
 }
 
-func (h *Hub) joinRoom(c *client, code string) (*room, string, string) {
+func (h *Hub) uncountLocked(network string) {
+	if h.roomsPerNet[network] <= 1 {
+		delete(h.roomsPerNet, network)
+	} else {
+		h.roomsPerNet[network]--
+	}
+}
+
+// joinRoom adds a receiver. A network that has tried too many wrong codes is
+// told so before the code is even looked up, so it learns nothing.
+func (h *Hub) joinRoom(c *client, network, code string) (rm *room, id string, away bool, reason string) {
 	h.mu.Lock()
-	rm := h.rooms[code]
-	if rm == nil {
+	now := time.Now()
+	if h.failures.blocked(network, now) {
 		h.mu.Unlock()
-		return nil, "", "gone"
+		return nil, "", false, "limited"
+	}
+	rm = h.rooms[code]
+	if rm == nil {
+		_, dead := h.tombstones[code]
+		if !dead && now.Sub(h.started) < h.cfg.Grace {
+			// The server just started: this link's sender may be on its way back.
+			h.mu.Unlock()
+			return nil, "", false, "wait"
+		}
+		h.failures.add(network, now)
+		h.mu.Unlock()
+		return nil, "", false, "gone"
 	}
 	if len(rm.peers) >= h.cfg.MaxPeersPerRoom {
 		h.mu.Unlock()
-		return nil, "", "full"
+		return nil, "", false, "full"
 	}
 	rm.nextID++
-	id := fmt.Sprintf("p%d", rm.nextID)
+	id = fmt.Sprintf("p%d", rm.nextID)
 	rm.peers[id] = c
+	sender := rm.sender
 	h.mu.Unlock()
 
-	rm.sender.send(envelope{Type: "peer-joined", Peer: id})
-	return rm, id, ""
+	if sender != nil {
+		sender.send(envelope{Type: "peer-joined", Peer: id})
+	}
+	return rm, id, sender == nil, ""
 }
 
 func (h *Hub) leaveRoom(rm *room, id string) {
 	h.mu.Lock()
 	_, ok := rm.peers[id]
 	delete(rm.peers, id)
+	sender := rm.sender
 	h.mu.Unlock()
-	if ok {
-		rm.sender.send(envelope{Type: "peer-left", Peer: id})
+	if ok && sender != nil {
+		sender.send(envelope{Type: "peer-left", Peer: id})
 	}
+}
+
+// newToken makes what a sender takes its link back with: a random nonce and
+// an HMAC of the code with it. The server can check it without remembering
+// anything, so it works after a restart too, and the nonce tells apart two
+// links that had the same code (a restarted server that has forgotten a link
+// can give its code out again).
+func (h *Hub) newToken(code string) string {
+	nonce := make([]byte, tokenNonceBytes)
+	_, _ = rand.Read(nonce)
+	return base64.RawURLEncoding.EncodeToString(append(nonce, h.linkMAC(code, nonce)...))
+}
+
+func (h *Hub) validToken(code, token string) bool {
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil || len(raw) != tokenNonceBytes+tokenMACBytes {
+		return false
+	}
+	return hmac.Equal(raw[tokenNonceBytes:], h.linkMAC(code, raw[:tokenNonceBytes]))
+}
+
+func (h *Hub) linkMAC(code string, nonce []byte) []byte {
+	mac := hmac.New(sha256.New, h.cfg.LinkSecret)
+	mac.Write([]byte("yourfile.here/link/" + code + "/"))
+	mac.Write(nonce)
+	return mac.Sum(nil)[:tokenMACBytes]
+}
+
+func validCode(code string) bool {
+	if len(code) < 3 || len(code) > 12 {
+		return false
+	}
+	for _, r := range code {
+		if !strings.ContainsRune(codeAlphabet, r) {
+			return false
+		}
+	}
+	return true
 }
 
 func (h *Hub) clientIP(r *http.Request) string {
@@ -370,6 +702,32 @@ func (c *client) read(ctx context.Context) (*envelope, error) {
 	return &msg, nil
 }
 
+// messages reads in the background until the connection ends, so a receiver
+// can be held, and still answer pings, while it waits for its link.
+func (c *client) messages(ctx context.Context) <-chan *envelope {
+	out := make(chan *envelope)
+	go func() {
+		defer close(out)
+		for {
+			msg, err := c.read(ctx)
+			if err != nil {
+				return
+			}
+			if msg == nil {
+				continue
+			}
+			select {
+			case out <- msg:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out
+}
+
+// send queues a message from the server itself. A connection that can't
+// take even that has stopped reading, and is closed.
 func (c *client) send(e envelope) {
 	c.sendJSON(e)
 }
@@ -382,12 +740,30 @@ func (c *client) sendJSON(v any) {
 	c.sendRaw(b)
 }
 
-func (c *client) sendRaw(b []byte) {
+func (c *client) sendRaw(b []byte) bool {
+	select {
+	case <-c.closed:
+		return false
+	case c.out <- outbound{data: b}:
+		return true
+	default:
+		c.kill(websocket.StatusPolicyViolation, "too slow")
+		return false
+	}
+}
+
+// relay queues a message another connection sent. When this one can't keep
+// up, the message is dropped instead: otherwise anyone who can send it
+// messages could get it disconnected by sending too many.
+func (c *client) relay(e envelope) {
+	b, err := json.Marshal(e)
+	if err != nil {
+		return
+	}
 	select {
 	case <-c.closed:
 	case c.out <- outbound{data: b}:
 	default:
-		c.kill(websocket.StatusPolicyViolation, "too slow")
 	}
 }
 

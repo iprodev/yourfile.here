@@ -1,87 +1,173 @@
 import { useEffect, useState } from 'react'
 import { encodeLinkKey, newLinkKey } from '../lib/crypto'
 import { LinkPeer, type PeerState } from '../lib/link/sender'
-import { Signaling, loadIceServers } from '../lib/signaling'
+import { type ServerMessage, Signaling, loadIceServers } from '../lib/signaling'
 
 export interface ShareState {
   /** Full share URL, including the key fragment. Null until the server assigns a code. */
   url: string | null
   peers: PeerState[]
   error: string | null
+  /** The connection to the server dropped; the link waits while it comes back. */
+  reconnecting: boolean
 }
+
+// While the connection to the server is down, try again this often (doubling
+// up to the most), and give up after this long. The server keeps a link for
+// two minutes after its sender's connection drops, and for good after it
+// restarts, so it says itself when the link is gone.
+const RETRY_FIRST_MS = 1_000
+const RETRY_MOST_MS = 10_000
+const GIVE_UP_MS = 10 * 60_000
+
+const FINAL: PeerState['phase'][] = ['delivered', 'failed', 'left']
 
 /** Opens a link for `files` and serves them to everyone who opens it, until unmounted. */
 export function useShare(files: File[] | null): ShareState {
   const [url, setUrl] = useState<string | null>(null)
   const [peers, setPeers] = useState<Record<string, PeerState>>({})
   const [error, setError] = useState<string | null>(null)
+  const [reconnecting, setReconnecting] = useState(false)
 
   useEffect(() => {
     if (!files || files.length === 0) return
     let disposed = false
     const transfers = new Map<string, LinkPeer>()
+    const waiting = new Set<string>()
     const linkKey = newLinkKey()
+    // What it takes to get the link back after the connection drops.
+    let code: string | null = null
+    let token: string | null = null
+    let sig: Signaling | null = null
+    let ended = false
+    let retries = 0
+    let retryTimer = 0
+    let downSince = 0
 
     setUrl(null)
     setPeers({})
     setError(null)
-
-    const waiting = new Set<string>()
+    setReconnecting(false)
     void loadIceServers() // warm the cache before the first recipient arrives
 
-    const sig = new Signaling(
-      { role: 'sender' },
-      {
-        onMessage(message) {
-          switch (message.type) {
-            case 'room':
-              setUrl(`${location.origin}/${message.code}#${encodeLinkKey(linkKey)}`)
-              break
-            case 'error':
-              setError(message.reason ? capitalize(message.reason) + '.' : 'The server could not create a link.')
-              break
-            case 'peer-joined': {
-              const peer = message.peer
-              waiting.add(peer)
-              void loadIceServers().then((iceServers) => {
-                if (disposed || !waiting.delete(peer)) return // they left while we fetched the config
-                const transfer = new LinkPeer({
-                  id: peer,
-                  files,
-                  linkKey,
-                  iceServers,
-                  signal: (data) => sig.send({ type: 'signal', to: peer, data }),
-                  onState: (state) => {
-                    if (!disposed) setPeers((prev) => ({ ...prev, [state.id]: state }))
-                  },
-                })
-                transfers.set(peer, transfer)
-                void transfer.start()
-              })
-              break
-            }
-            case 'signal':
-              if (message.from) transfers.get(message.from)?.handleSignal(message.data)
-              break
-            case 'peer-left':
-              waiting.delete(message.peer)
-              transfers.get(message.peer)?.peerLeft()
-              transfers.delete(message.peer)
-              break
+    const fail = (message: string) => {
+      ended = true
+      window.clearTimeout(retryTimer)
+      setUrl(null)
+      setReconnecting(false)
+      setError(message)
+    }
+
+    const startPeer = (peer: string) => {
+      if (transfers.has(peer) || waiting.has(peer)) return
+      waiting.add(peer)
+      void loadIceServers().then((iceServers) => {
+        if (disposed || !waiting.delete(peer)) return // they left while we fetched the config
+        const transfer = new LinkPeer({
+          id: peer,
+          files,
+          linkKey,
+          iceServers,
+          // Through whichever connection to the server is current.
+          signal: (data) => sig?.send({ type: 'signal', to: peer, data }),
+          onState: (state) => {
+            if (disposed) return
+            setPeers((prev) => ({ ...prev, [state.id]: state }))
+            if (FINAL.includes(state.phase)) transfers.delete(state.id)
+          },
+        })
+        transfers.set(peer, transfer)
+        void transfer.start()
+      })
+    }
+
+    const onMessage = (message: ServerMessage) => {
+      switch (message.type) {
+        case 'room':
+          code = message.code
+          token = message.token ?? null
+          retries = 0
+          downSince = 0
+          setUrl(`${location.origin}/${message.code}#${encodeLinkKey(linkKey)}`)
+          setReconnecting(false)
+          setError(null)
+          // Taken back after a drop: whoever opened the link meanwhile is waiting.
+          for (const peer of message.peers ?? []) startPeer(peer)
+          break
+        case 'gone':
+          fail('The connection to the server was down too long, so the link stopped working. Choose the files again for a new link.')
+          break
+        case 'error':
+          if (code) {
+            // Couldn't take the link back yet (the server is busy): try again.
+            reconnect()
+          } else {
+            fail(message.reason ? capitalize(message.reason) + '.' : 'The server could not create a link.')
           }
-        },
+          break
+        case 'peer-joined':
+          startPeer(message.peer)
+          break
+        case 'signal':
+          if (message.from) transfers.get(message.from)?.handleSignal(message.data)
+          break
+        case 'peer-left':
+          waiting.delete(message.peer)
+          // A transfer that's still running stays in the list, so Stop
+          // sharing still ends it; it leaves the list when it ends.
+          transfers.get(message.peer)?.peerLeft()
+          break
+      }
+    }
+
+    const connect = () => {
+      window.clearTimeout(retryTimer)
+      // One connection at a time: a try still under way gives way to this one.
+      sig?.close()
+      sig = new Signaling(code && token ? { role: 'sender', code, token } : { role: 'sender' }, {
+        onMessage,
         onClose(unexpected) {
-          if (unexpected && !disposed) {
-            setUrl(null)
-            setError('Lost the connection to the server, so the link stopped working.')
-          }
+          if (unexpected && !disposed) reconnect()
         },
-      },
-    )
+      })
+    }
+
+    // The connection to the server dropped. Transfers already running carry
+    // on without it; the link itself waits for the connection to come back.
+    function reconnect() {
+      if (disposed || ended) return
+      if (!code || !token) {
+        fail('Lost the connection to the server, so the link stopped working.')
+        return
+      }
+      downSince ||= Date.now()
+      if (Date.now() - downSince > GIVE_UP_MS) {
+        fail('The connection to the server was down too long, so the link stopped working. Choose the files again for a new link.')
+        return
+      }
+      setReconnecting(true)
+      window.clearTimeout(retryTimer)
+      retryTimer = window.setTimeout(connect, Math.min(RETRY_MOST_MS, RETRY_FIRST_MS * 2 ** retries++))
+    }
+
+    // Back online, or back on screen: don't wait out the retry delay.
+    const now = () => {
+      if (!disposed && !ended && downSince && document.visibilityState === 'visible') {
+        retries = 0
+        connect()
+      }
+    }
+    window.addEventListener('online', now)
+    document.addEventListener('visibilitychange', now)
+
+    connect()
 
     return () => {
       disposed = true
-      sig.close()
+      window.clearTimeout(retryTimer)
+      window.removeEventListener('online', now)
+      document.removeEventListener('visibilitychange', now)
+      sig?.close(true)
       transfers.forEach((t) => t.close())
     }
   }, [files])
@@ -95,7 +181,7 @@ export function useShare(files: File[] | null): ShareState {
     return () => window.removeEventListener('beforeunload', warn)
   }, [url])
 
-  return { url, peers: Object.values(peers), error }
+  return { url, peers: Object.values(peers), error, reconnecting }
 }
 
 function capitalize(s: string): string {

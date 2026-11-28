@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { encode } from 'uqr'
+import { isolate } from '../lib/bytes'
 import { OfflineCodeError, type OfflineDiagnostics, OfflineLink, codeKind } from '../lib/nearby/offline'
 import type { Nearby } from '../pages/useNearby'
 import { Icon } from './Icon'
@@ -160,7 +161,7 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
             : step.name === 'connecting'
               ? 'Connecting…'
               : step.name === 'connected'
-                ? `Connected to ${step.peer}`
+                ? `Connected to ${isolate(step.peer)}`
                 : 'Couldn’t connect'
 
   return (
@@ -299,7 +300,7 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
             </>
           ) : (
             <p className="muted">
-              {step.peer} is in your list of devices now. Send files the usual way
+              {isolate(step.peer)} is in your list of devices now. Send files the usual way
               {linked?.route === 'local' ? ': they go straight across your network' : ''}. The connection lasts while
               the app is open on both devices.
             </p>

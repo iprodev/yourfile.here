@@ -48,11 +48,32 @@ func TestConfigIssuesExpiringTURNCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("username %q has no expiry prefix", turn.Username)
 	}
-	if left := time.Until(time.Unix(expiry, 0)); left < 59*time.Minute || left > 61*time.Minute {
-		t.Fatalf("credential expires in %v, want about 1h", left)
+	if left := time.Until(time.Unix(expiry, 0)); left < 59*time.Minute || left > 121*time.Minute {
+		t.Fatalf("credential expires in %v, want between 1 and 2 hours", left)
 	}
 	if turn.Credential != signTURNUser("north-wind", turn.Username) {
 		t.Fatal("credential does not match username")
+	}
+}
+
+func TestTURNUsernameIsOnePerNetworkAndWindow(t *testing.T) {
+	now := time.Date(2026, 11, 28, 10, 20, 0, 0, time.UTC)
+	a := turnUsername("north-wind", "198.51.100.7", now, time.Hour)
+	if b := turnUsername("north-wind", "198.51.100.7", now.Add(30*time.Minute), time.Hour); b != a {
+		t.Fatalf("same network, same hour: %s and %s", a, b)
+	}
+	if b := turnUsername("north-wind", "198.51.100.8", now, time.Hour); b == a {
+		t.Fatal("two networks got the same username")
+	}
+	if b := turnUsername("north-wind", "198.51.100.7", now.Add(time.Hour), time.Hour); b == a {
+		t.Fatal("the next window should get a new username")
+	}
+	if strings.Contains(a, "198.51") {
+		t.Fatalf("username %s shows the address", a)
+	}
+	expiry, _ := strconv.ParseInt(strings.SplitN(a, ":", 2)[0], 10, 64)
+	if got := time.Unix(expiry, 0).UTC(); !got.Equal(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)) {
+		t.Fatalf("expires %v", got)
 	}
 }
 

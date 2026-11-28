@@ -11,19 +11,37 @@ export interface Pairing {
   pairedAt: number
 }
 
+// 64 × 64 names, so that two devices on one network rarely share one (and
+// when they do, their apps still tell them apart by the session tag).
 const ADJECTIVES = [
-  'Amber', 'Brave', 'Calm', 'Clever', 'Coral', 'Cosmic', 'Crimson', 'Dapper', 'Eager', 'Fuzzy',
-  'Gentle', 'Golden', 'Happy', 'Hidden', 'Indigo', 'Jolly', 'Kind', 'Lucky', 'Mellow', 'Misty',
-  'Nimble', 'Olive', 'Plucky', 'Quiet', 'Rapid', 'Rosy', 'Silver', 'Sleepy', 'Sunny', 'Swift',
-  'Teal', 'Tidy', 'Velvet', 'Witty', 'Zesty',
+  'Amber', 'Bold', 'Brave', 'Breezy', 'Bright', 'Calm', 'Cheery', 'Clever', 'Cozy', 'Coral',
+  'Cosmic', 'Crimson', 'Curious', 'Dapper', 'Dreamy', 'Eager', 'Fancy', 'Fluffy', 'Fuzzy', 'Gentle',
+  'Giddy', 'Golden', 'Happy', 'Hidden', 'Honest', 'Humble', 'Indigo', 'Jolly', 'Jumpy', 'Kind',
+  'Lively', 'Lucky', 'Mellow', 'Merry', 'Mighty', 'Misty', 'Nimble', 'Noble', 'Olive', 'Peppy',
+  'Plucky', 'Polite', 'Proud', 'Quick', 'Quiet', 'Rapid', 'Rosy', 'Royal', 'Rusty', 'Shiny',
+  'Silver', 'Sleepy', 'Smart', 'Snowy', 'Sunny', 'Swift', 'Teal', 'Tidy', 'Tiny', 'Velvet',
+  'Wise', 'Witty', 'Zany', 'Zesty',
 ]
 
 const ANIMALS = [
-  'Badger', 'Beaver', 'Bison', 'Crane', 'Dolphin', 'Falcon', 'Ferret', 'Finch', 'Fox', 'Gecko',
-  'Heron', 'Ibex', 'Koala', 'Lark', 'Lemur', 'Lynx', 'Marten', 'Moose', 'Newt', 'Otter',
-  'Owl', 'Panda', 'Puffin', 'Quail', 'Raven', 'Robin', 'Seal', 'Sparrow', 'Stork', 'Tapir',
-  'Tiger', 'Walrus', 'Wombat', 'Yak', 'Zebra',
+  'Badger', 'Bear', 'Beaver', 'Bison', 'Camel', 'Crane', 'Deer', 'Dolphin', 'Eagle', 'Falcon',
+  'Ferret', 'Finch', 'Fox', 'Gecko', 'Gibbon', 'Goose', 'Hare', 'Hawk', 'Hedgehog', 'Heron',
+  'Hippo', 'Ibex', 'Jaguar', 'Kiwi', 'Koala', 'Lark', 'Lemur', 'Lion', 'Llama', 'Lynx',
+  'Marten', 'Meerkat', 'Mole', 'Moose', 'Newt', 'Okapi', 'Orca', 'Otter', 'Owl', 'Panda',
+  'Parrot', 'Pelican', 'Penguin', 'Puffin', 'Quail', 'Rabbit', 'Raven', 'Robin', 'Seal', 'Sloth',
+  'Sparrow', 'Stork', 'Swan', 'Tapir', 'Tiger', 'Toucan', 'Turtle', 'Walrus', 'Whale', 'Wolf',
+  'Wombat', 'Yak', 'Zebra', 'Salmon',
 ]
+
+/**
+ * A random tag for this page load, sent with the device's name (to the server
+ * and over Connect offline) so that other apps can tell one device seen two
+ * ways from two devices with the same name. Not kept: it's new every time the
+ * app opens, so it can't follow anyone around.
+ */
+export const SESSION_TAG = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) =>
+  b.toString(16).padStart(2, '0'),
+).join('')
 
 const NAME_KEY = 'yourfile.name'
 const PAIRS_KEY = 'yourfile.pairings'

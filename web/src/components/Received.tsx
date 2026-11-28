@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { formatBytes } from '../lib/bytes'
+import { formatBytes, isolate } from '../lib/bytes'
 import { type Received, download, zipName } from '../lib/transfer/sinks'
 import { Icon } from './Icon'
 import { Modal } from './Modal'
@@ -103,11 +103,13 @@ export function ReceivedSheet({ open, title, from, result, onClose }: Props) {
       {file && (
         <>
           <Preview file={file} url={urls[selected]} />
-          <p className="received__name">{file.name}</p>
+          <p className="received__name" dir="auto">
+            {file.name}
+          </p>
           <p className="received__meta">
             {several ? `${selected + 1} of ${files.length} (${formatBytes(total)} in all${result?.zip && !saved ? ', downloaded as one ZIP' : ''}), ` : ''}
             {formatBytes(file.size)}
-            {from ? `, from ${from}` : ''}
+            {from ? `, from ${isolate(from)}` : ''}
           </p>
         </>
       )}

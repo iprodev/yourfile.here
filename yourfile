@@ -174,13 +174,37 @@ cf_ranges() {
   [[ "$CF_RANGES" == "-" ]] || printf '%s\n' "$CF_RANGES"
 }
 
+# How many requests this site may have in flight at once: at two nginx
+# connections each, 40% of what nginx can hold, so the other sites on this
+# nginx always keep the rest.
+site_conn_limit() {
+  local conf workers per limit
+  conf=$(nginx -T 2>/dev/null || true)
+  workers=$(awk '$1 == "worker_processes" { sub(/;.*/, "", $2); print $2; exit }' <<<"$conf")
+  per=$(awk '$1 == "worker_connections" { sub(/;.*/, "", $2); print $2; exit }' <<<"$conf")
+  [[ -n "$workers" ]] || workers=1
+  [[ "$workers" == auto ]] && workers=$(nproc 2>/dev/null || echo 1)
+  [[ "$workers" =~ ^[0-9]+$ ]] || workers=1
+  [[ "$per" =~ ^[0-9]+$ ]] || per=512
+  limit=$((workers * per / 5))
+  ((limit >= 64)) || limit=64
+  echo "$limit"
+}
+
 render_site() { # render_site DOMAIN PORT [CERT KEY] > file
-  local cf
+  local cf geo visitor
   cf_ranges >/dev/null # fills the cache in this shell
   cf=$(cf_ranges | sed 's/^/    set_real_ip_from /; s/$/;/')
-  awk -v domain="$1" -v port="$2" -v crt="${3:-}" -v key="${4:-}" -v cf="$cf" -v ipv6="$(has_ipv6 && echo 1 || echo 0)" '
-    /# BEGIN cloudflare/ { print; if (cf != "") { print cf; skip = 1 }; next }
-    /# END cloudflare/   { skip = 0 }
+  geo=$(cf_ranges | sed 's/^/    /; s/$/ 1;/')
+  # As many sockets per visitor as the app allows one network.
+  visitor=$(env_get MAX_CONNECTIONS_PER_NETWORK)
+  [[ "$visitor" =~ ^[1-9][0-9]*$ ]] || visitor=64
+  awk -v domain="$1" -v port="$2" -v crt="${3:-}" -v key="${4:-}" -v cf="$cf" -v geo="$geo" \
+    -v site="$(site_conn_limit)" -v visitor="$visitor" -v ipv6="$(has_ipv6 && echo 1 || echo 0)" '
+    /# BEGIN cloudflare-geo$/ { print; if (geo != "") { print geo; skip = 1 }; next }
+    /# END cloudflare-geo$/   { skip = 0 }
+    /# BEGIN cloudflare$/ { print; if (cf != "") { print cf; skip = 1 }; next }
+    /# END cloudflare$/   { skip = 0 }
     /# BEGIN tls/ {
       print
       if (crt != "") {
@@ -194,7 +218,11 @@ render_site() { # render_site DOMAIN PORT [CERT KEY] > file
     /# END tls/ { skip = 0 }
     skip { next }
     /listen \[::\]:80;/ && ipv6 == "0" { next }
-    { gsub(/__DOMAIN__/, domain); gsub(/__APP_PORT__/, port); print }
+    {
+      gsub(/__DOMAIN__/, domain); gsub(/__APP_PORT__/, port)
+      gsub(/__SITE_CONN__/, site); gsub(/__VISITOR_CONN__/, visitor)
+      print
+    }
   ' "$TEMPLATE"
 }
 
@@ -1149,6 +1177,21 @@ cmd_doctor() {
     ok "nginx reaches the app"
   else
     problem "nginx doesn't pass $domain to the app." "sudo nginx -t && sudo systemctl reload nginx"
+  fi
+  if [[ -n "$ip" && -f "$site" ]]; then
+    local direct
+    direct=$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 4 -H "Host: $domain" "http://$ip/healthz" || true)
+    if [[ "$direct" == 200 ]]; then
+      problem "Anyone can reach $domain at $ip directly, around Cloudflare." "sudo ./yourfile update   (the nginx site it writes lets only Cloudflare in)"
+    else
+      ok "Only Cloudflare reaches $domain here (a direct request to $ip gets no answer)"
+    fi
+    local live listed
+    live=$(cf_ranges | sort)
+    listed=$(awk '/# BEGIN cloudflare-geo$/ { on = 1; next } /# END cloudflare-geo$/ { on = 0 } on { print $1 }' "$site" | sort)
+    if [[ -n "$live" && -n "$listed" && "$live" != "$listed" ]]; then
+      problem "Cloudflare's addresses have changed since the nginx site was written, so visitors coming through the new ones are turned away." "sudo ./yourfile update"
+    fi
   fi
 
   local app_ip turn_ip

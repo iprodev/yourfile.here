@@ -153,9 +153,11 @@ function PrivacyPage({ onOpen }: PageProps) {
         <li>the short code of a share link, and the codes and keys for pairing and rooms</li>
       </ul>
       <p>
-        We use your IP address to group devices on the same network and to limit how many links one address can open.
-        All of this lives only in the server’s memory while you’re connected and is gone when you leave. None of it is
-        written to disk.
+        We use your IP address to group devices on the same network, and to limit how many connections, links and
+        wrong codes one network gets. All of this lives only in the server’s memory while you’re connected and is gone
+        when you leave, except for two things kept in memory a little longer: when a sender’s connection drops, its link
+        waits up to two minutes for it to come back, and the count of wrong codes tried from a network is kept for ten
+        minutes. None of it is written to disk.
       </p>
 
       <h3>The relay</h3>

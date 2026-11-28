@@ -128,6 +128,9 @@ export function unzip(buf) {
   return entries
 }
 
+/** Text without the Unicode isolates the app puts around names (so a Persian name can't reorder a sentence). */
+export const plain = (text) => text.replace(/[\u2068\u2069]/g, '')
+
 export const headingContains = (page, text, timeout = 30_000) =>
   page.waitForFunction((t) => document.querySelector('h1')?.textContent?.includes(t), { timeout }, text)
 
