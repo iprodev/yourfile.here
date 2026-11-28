@@ -2,22 +2,24 @@ import { useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
 import { QrCode } from '../components/QrCode'
-import { formatBytes } from '../lib/bytes'
+import { formatBytes, speedAndRoute } from '../lib/bytes'
 import type { PeerState } from '../lib/link/sender'
 import { isolate } from '../lib/bytes'
 import { type FileEntry, totalSize } from '../lib/transfer/protocol'
-import type { ShareState } from './useShare'
+import type { SendingTo, ShareState } from './useShare'
 
 interface Props {
   share: ShareState
   files: FileEntry[]
+  /** A message, sent instead of files. */
+  text?: string
   onStop(): void
 }
 
 const LISTED = 6
 
 /** A live link: the card that is the link, what you can do with it, and who has opened it. */
-export function SharePanel({ share, files, onStop }: Props) {
+export function SharePanel({ share, files, text, onStop }: Props) {
   const { url, peers, error, reconnecting } = share
   const [copied, setCopied] = useState(false)
   const [showQr, setShowQr] = useState(false)
@@ -54,15 +56,23 @@ export function SharePanel({ share, files, onStop }: Props) {
             {url && !reconnecting && <span className="live__dot" aria-hidden="true" />}
             {reconnecting ? 'Reconnecting…' : url ? 'Your link is live' : 'Creating your link…'}
           </h1>
-          <span>{single ? '1 file' : `${files.length} files`}</span>
+          <span>{files.length === 0 ? 'Text' : single ? '1 file' : `${files.length} files`}</span>
         </div>
-        <p className="link-card__size">
-          {amount}
-          <span> {unit}</span>
-        </p>
-        <p className="link-card__name" dir="auto">
-          {single ? files[0].name : `${isolate(files[0].name)} and ${files.length - 1} more`}
-        </p>
+        {files.length === 0 ? (
+          <p className="link-card__text" dir="auto">
+            {text}
+          </p>
+        ) : (
+          <>
+            <p className="link-card__size">
+              {amount}
+              <span> {unit}</span>
+            </p>
+            <p className="link-card__name" dir="auto">
+              {single ? files[0].name : `${isolate(files[0].name)} and ${files.length - 1} more`}
+            </p>
+          </>
+        )}
       </section>
 
       {reconnecting && (
@@ -113,7 +123,9 @@ export function SharePanel({ share, files, onStop }: Props) {
 
       <p className="notice notice--box">
         <Icon name="clock" />
-        Anyone with this link can download the files while yourfile.here stays open on this device.
+        {files.length === 0
+          ? 'Anyone with this link can read the text while yourfile.here stays open on this device.'
+          : 'Anyone with this link can download the files while yourfile.here stays open on this device.'}
       </p>
 
       <section className="block" aria-labelledby="recipients-title">
@@ -134,7 +146,7 @@ export function SharePanel({ share, files, onStop }: Props) {
         )}
       </section>
 
-      {!single && (
+      {files.length > 1 && (
         <section className="block" aria-labelledby="files-title">
           <h2 className="block__title" id="files-title">
             Files
@@ -158,11 +170,12 @@ export function SharePanel({ share, files, onStop }: Props) {
         </section>
       )}
 
-      <Modal open={showQr && url !== null} title="Scan to get the files" onClose={() => setShowQr(false)} className="link-qr">
+      <Modal open={showQr && url !== null} title={files.length === 0 ? 'Scan to get the text' : 'Scan to get the files'} onClose={() => setShowQr(false)} className="link-qr">
         {url && <QrCode text={url} label="QR code of the link" />}
         <p className="muted offline__center">
-          Point the other phone’s camera at this code. It opens the link, key included, so show it only to people who
-          should get the files.
+          {files.length === 0
+            ? 'Point the other phone’s camera at this code. It opens the link, key included, so show it only to people who should read the text.'
+            : 'Point the other phone’s camera at this code. It opens the link, key included, so show it only to people who should get the files.'}
         </p>
         <div className="modal__actions">
           <button className="button" onClick={() => setShowQr(false)}>
@@ -183,7 +196,7 @@ const LABELS: Record<PeerState['phase'], string> = {
   left: 'Left before it finished',
 }
 
-function Recipient({ peer }: { peer: PeerState }) {
+function Recipient({ peer }: { peer: SendingTo }) {
   const number = peer.id.replace(/\D/g, '')
   const percent = peer.total > 0 ? Math.floor((peer.confirmed / peer.total) * 100) : 100
   const icon = peer.phase === 'delivered' ? 'check' : 'download'
@@ -196,7 +209,8 @@ function Recipient({ peer }: { peer: PeerState }) {
         <span className="row__title recipient__name">Recipient {number}</span>
         <span className="row__sub recipient__status">
           {LABELS[peer.phase]}
-          {peer.phase === 'sending' && ` ${percent}%, ${formatBytes(peer.confirmed)} of ${formatBytes(peer.total)}`}
+          {peer.phase === 'sending' &&
+            ` ${percent}%, ${formatBytes(peer.confirmed)} of ${formatBytes(peer.total)}${speedAndRoute(peer.rate, undefined, peer.total - peer.confirmed)}`}
         </span>
         {peer.phase === 'sending' && (
           <progress className="meter" max={peer.total || 1} value={peer.confirmed} aria-label={`Recipient ${number} progress`} />

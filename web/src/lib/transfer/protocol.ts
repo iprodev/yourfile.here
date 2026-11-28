@@ -1,4 +1,5 @@
 import type { Bytes } from '../bytes'
+import { pathOf } from './paths'
 
 /**
  * Data channel frames, shared by both modes.
@@ -24,6 +25,7 @@ export const Frame = {
 } as const
 
 export interface FileEntry {
+  /** The file's name, or for a file in a folder its path there: "Photos/2026/a.jpg". */
   name: string
   size: number
   type: string
@@ -69,7 +71,7 @@ export function encodeJSON(value: unknown): Bytes {
 }
 
 export function entryOf(file: File): FileEntry {
-  return { name: file.name, size: file.size, type: file.type, lastModified: file.lastModified }
+  return { name: pathOf(file), size: file.size, type: file.type, lastModified: file.lastModified }
 }
 
 export function decodeOffer(bytes: Uint8Array): Offer {
@@ -80,7 +82,7 @@ export function decodeOffer(bytes: Uint8Array): Offer {
     // JSON reads as Infinity, and which would never end).
     if (typeof f?.name !== 'string' || !Number.isSafeInteger(f.size) || f.size! < 0) throw new Error('bad file entry')
     return {
-      name: cleanFileName(f.name),
+      name: cleanFilePath(f.name),
       size: f.size!,
       type: typeof f.type === 'string' ? f.type.slice(0, 128) : '',
       lastModified: Number.isFinite(f.lastModified) ? f.lastModified! : Date.now(),
@@ -100,6 +102,22 @@ export function cleanFileName(name: string): string {
     .trim()
     .slice(0, 200)
   return cleaned || 'file'
+}
+
+// Folders inside folders, at most.
+const MAX_DEPTH = 16
+
+/**
+ * Keeps a received path safe: each part a safe name, no "." or ".." to climb
+ * out of the folder it's saved in, no empty parts, and not too deep.
+ */
+export function cleanFilePath(path: string): string {
+  const parts = path
+    .split('/')
+    .map((part) => part.trim())
+    .filter((part) => part && part !== '.' && part !== '..')
+  if (parts.length > MAX_DEPTH) parts.splice(MAX_DEPTH - 1, parts.length - MAX_DEPTH)
+  return parts.map(cleanFileName).join('/') || 'file'
 }
 
 export function totalSize(files: FileEntry[]): number {

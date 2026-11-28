@@ -8,6 +8,8 @@
 //
 //   FORCE_RELAY=1 BASE_URL=https://yourfile.here npm run e2e
 import assert from 'node:assert/strict'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { BASE, clickText, downloadReceived, headingContains, launch, makeFile, newPage, ok, scratchDir, sha256, unzip } from './helpers.mjs'
 
 const SIZE = Number(process.env.FILE_BYTES ?? 24 * 1024 * 1024 + 123)
@@ -95,6 +97,47 @@ try {
     files.map((f) => [f.name, f.sha]),
   )
   ok('three files, one of them empty, arrived intact in one ZIP')
+
+  // A folder keeps its folders: picked with the folder picker, it arrives as a
+  // ZIP with the same paths inside.
+  const tree = join(dir, 'Trip')
+  mkdirSync(join(tree, 'Day 1'), { recursive: true })
+  const inTree = [makeFile(tree, 'plan.txt', 900), makeFile(join(tree, 'Day 1'), 'beach.raw', 250_000)]
+  const folderSender = await newPage(browser)
+  await folderSender.goto(BASE)
+  await (await folderSender.$('input[aria-label="Choose a folder to share with a link"]')).uploadFile(tree)
+  await folderSender.waitForFunction(() => document.querySelector('.link-field')?.value.includes('#'))
+  const folderLink = await folderSender.$eval('.link-field', (el) => el.value)
+  const folderReceiver = await newPage(browser)
+  await folderReceiver.goto(folderLink)
+  await headingContains(folderReceiver, 'your file is here')
+  await folderReceiver.click('.button--primary')
+  const inZip = unzip(await downloadReceived(folderReceiver))
+    .map((e) => [e.name, sha256(e.data)])
+    .sort()
+  assert.deepEqual(inZip, [
+    ['Trip/Day 1/beach.raw', inTree[1].sha],
+    ['Trip/plan.txt', inTree[0].sha],
+  ])
+  ok('a folder arrived with its folders, in a ZIP')
+
+  // Text by link: written on the sender, read and copied on the other side.
+  const textSender = await newPage(browser)
+  await textSender.goto(BASE)
+  await clickText(textSender, 'Text', '.hero')
+  await textSender.waitForSelector('dialog[open] textarea')
+  const message = 'سلام! The Wi-Fi password is 7f3a-91.'
+  await textSender.type('dialog[open] textarea', message)
+  await clickText(textSender, 'Make a link', 'dialog[open]')
+  await textSender.waitForFunction(() => document.querySelector('.link-field')?.value.includes('#'))
+  assert.equal(await textSender.$eval('.link-card__text', (el) => el.textContent), message)
+  const textLink = await textSender.$eval('.link-field', (el) => el.value)
+  const textReceiver = await newPage(browser)
+  await textReceiver.goto(textLink)
+  await headingContains(textReceiver, 'Your text is here')
+  assert.equal(await textReceiver.$eval('.text-card p', (el) => el.textContent), message)
+  assert.ok(await textReceiver.$('::-p-text(Copy text)'))
+  ok('a text sent by link arrived exactly as written')
 
   console.log('  all link checks passed\n')
 } finally {

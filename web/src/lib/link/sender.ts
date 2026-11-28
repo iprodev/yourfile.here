@@ -18,6 +18,8 @@ export interface PeerState {
 interface Options {
   id: string
   files: File[]
+  /** A message instead of files (or with them). */
+  text?: string
   linkKey: Bytes
   iceServers: RTCIceServer[]
   signal(data: SignalData): void
@@ -77,6 +79,7 @@ export class LinkPeer {
       wire: wireFor(this.dc, this.link.pc),
       codec,
       files: this.opts.files,
+      text: this.opts.text,
       onProgress: (p) => {
         if (p.phase === 'offered') this.update({ phase: 'waiting' })
         else if (p.phase === 'sending') this.update({ phase: 'sending', confirmed: p.confirmed })

@@ -9,7 +9,7 @@ import {
   saveName,
   savePairings,
 } from '../lib/nearby/identity'
-import { asciiDigits } from '../lib/bytes'
+import { asciiDigits, speedometer } from '../lib/bytes'
 import { LobbyClient, type LobbyStatus, type NearbyPeer } from '../lib/nearby/lobby'
 import { type OfflineLink, offlineIceServers } from '../lib/nearby/offline'
 import { type NearbySignal, NearbySession, type SessionError } from '../lib/nearby/session'
@@ -75,16 +75,6 @@ export function isNear(peer?: NearbyPeer): boolean {
 type SessionSignal = SignalData | { open: number } | { ready: true }
 
 /** Bytes per second over the last few seconds of a transfer. */
-function speedometer() {
-  const samples: { t: number; bytes: number }[] = []
-  return (bytes: number): number | undefined => {
-    const t = performance.now()
-    samples.push({ t, bytes })
-    while (samples.length > 2 && t - samples[0].t > 3000) samples.shift()
-    const first = samples[0]
-    return t - first.t > 500 ? ((bytes - first.bytes) * 1000) / (t - first.t) : undefined
-  }
-}
 
 function randomId(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')

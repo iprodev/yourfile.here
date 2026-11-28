@@ -676,10 +676,44 @@ a {
   font-weight: 700;
 }
 
+.hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.hero__pill--soft {
+  border: 1.5px solid color-mix(in srgb, #101511 35%, transparent);
+  background: transparent;
+  color: #101511;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .hero__pill--soft:hover {
+    background: color-mix(in srgb, #101511 8%, transparent);
+  }
+}
+
+.hero__pill--soft:focus-visible {
+  outline: 3px solid #101511;
+  outline-offset: 2px;
+}
+
 .hero__hint {
   color: var(--on-gradient-soft);
   font-size: 0.8125rem;
   font-weight: 600;
+}
+
+/* Nothing to drop on a phone. */
+@media (pointer: coarse) {
+  .hero__hint {
+    display: none;
+  }
 }
 
 .hero:focus-within {
@@ -911,6 +945,19 @@ a {
   font-size: 0.55em;
   font-weight: 700;
   letter-spacing: -0.02em;
+}
+
+.link-card__text {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
 }
 
 .link-card__name {
@@ -1901,6 +1948,25 @@ a {
   max-width: 34rem;
   color: var(--ink-soft);
   font-size: 0.9375rem;
+}
+
+.text-card {
+  width: 100%;
+  max-height: 16rem;
+  overflow: auto;
+  padding: 1rem 1.125rem;
+  border-radius: 1.25rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.text-card p {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .files-card {

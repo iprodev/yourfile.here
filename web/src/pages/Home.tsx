@@ -5,19 +5,21 @@ import { AppShell, type Tab, TabBar } from '../components/AppShell'
 import { DevicePanel } from '../components/DevicePanel'
 import { Icon, type IconName } from '../components/Icon'
 import { InstallGuide } from '../components/InstallGuide'
-import { droppedFiles, NearbyStrip, Radar } from '../components/Nearby'
+import { Modal } from '../components/Modal'
+import { NearbyStrip, Radar } from '../components/Nearby'
 import { IncomingDialog, MessageComposer } from '../components/NearbyDialogs'
 import { OfflineConnect } from '../components/OfflineConnect'
 import { Pip } from '../components/Pip'
 import { ScanLink } from '../components/ScanLink'
 import type { NearbyPeer } from '../lib/nearby/lobby'
 import { takeShared, useInstall } from '../lib/pwa'
-import { entryOf } from '../lib/transfer/protocol'
+import { canPickFolders, droppedFiles } from '../lib/transfer/paths'
+import { MAX_TEXT_CHARS, entryOf } from '../lib/transfer/protocol'
 import { useBusy } from '../lib/update'
 import { useWakeLock } from '../lib/wakeLock'
 import { SharePanel } from './SharePanel'
 import { useNearby } from './useNearby'
-import { useShare } from './useShare'
+import { type Shared, useShare } from './useShare'
 
 const TABS: Tab[] = ['home', 'nearby', 'device', 'about']
 
@@ -33,10 +35,11 @@ export function Home() {
   const [page, setPage] = useState<AboutPage | null>(() => routeFromHash().page)
   // Whether the open sheet added a history entry (so Back, or Done, can drop it).
   const pushedPage = useRef(false)
-  const [files, setFiles] = useState<File[] | null>(null)
+  // What the link sends, while there is one.
+  const [shared, setShared] = useState<Shared | null>(null)
   const [composeFor, setComposeFor] = useState<NearbyPeer | null>(null)
   const [draft, setDraft] = useState('')
-  const share = useShare(files)
+  const share = useShare(shared)
   const nearby = useNearby()
   const { offer: offerInstall, install } = useInstall()
 
@@ -86,22 +89,22 @@ export function Home() {
   // device connected offline (whose connection a reload would end).
   const sending = Object.values(nearby.outgoing).some((o) => ['connecting', 'offered', 'sending'].includes(o.phase))
   const receiving = nearby.incoming !== null && ['asking', 'saving', 'message'].includes(nearby.incoming.phase)
-  useBusy('link', files !== null)
+  useBusy('link', shared !== null)
   useBusy('nearby', sending || receiving || nearby.peers.some((p) => p.via.includes('offline')))
   // And the screen stays on while a link is live or a file is on its way.
   useWakeLock(
-    (files !== null && share.url !== null) || sending || nearby.incoming?.phase === 'saving',
+    (shared !== null && share.url !== null) || sending || nearby.incoming?.phase === 'saving',
   )
 
   // Something shared to the installed app from another app's share menu.
   useEffect(() => {
-    void takeShared().then((shared) => {
-      if (!shared) return
-      if (shared.files.length) {
-        setFiles(shared.files)
+    void takeShared().then((given) => {
+      if (!given) return
+      if (given.files.length) {
+        setShared({ files: given.files })
         go('home')
-      } else if (shared.text) {
-        setDraft(shared.text)
+      } else if (given.text) {
+        setDraft(given.text)
         go('nearby')
       }
     })
@@ -127,7 +130,7 @@ export function Home() {
       actions={actions}
       nav={<TabBar tab={tab} nearbyCount={nearby.peers.length} onChange={go} />}
     >
-      {tab === 'home' && <HomeTab files={files} onFiles={setFiles} share={share} onGo={go} />}
+      {tab === 'home' && <HomeTab shared={shared} onShare={setShared} share={share} onGo={go} />}
       {tab === 'nearby' && (
         <NearbyTab
           nearby={nearby}
@@ -170,23 +173,29 @@ const PROMISES: { title: string; text: string; icon: IconName }[] = [
 ]
 
 function HomeTab({
-  files,
-  onFiles,
+  shared,
+  onShare,
   share,
   onGo,
 }: {
-  files: File[] | null
-  onFiles(files: File[] | null): void
+  shared: Shared | null
+  onShare(shared: Shared | null): void
   share: ReturnType<typeof useShare>
   onGo(tab: Tab): void
 }) {
   const [dragging, setDragging] = useState(false)
   const [scanning, setScanning] = useState(false)
+  const [writing, setWriting] = useState(false)
+  const folderInput = useRef<HTMLInputElement>(null)
+  const [folders] = useState(canPickFolders)
+  const onFiles = (files: File[]) => {
+    if (files.length) onShare({ files })
+  }
 
-  if (files) {
+  if (shared) {
     return (
       <div className="tab send">
-        <SharePanel share={share} files={files.map(entryOf)} onStop={() => onFiles(null)} />
+        <SharePanel share={share} files={shared.files.map(entryOf)} text={shared.text} onStop={() => onShare(null)} />
       </div>
     )
   }
@@ -206,8 +215,7 @@ function HomeTab({
         onDrop={(e) => {
           e.preventDefault()
           setDragging(false)
-          const dropped = droppedFiles(e)
-          if (dropped.length) onFiles(dropped)
+          void droppedFiles(e.dataTransfer).then(onFiles)
         }}
       >
         <input
@@ -215,10 +223,7 @@ function HomeTab({
           type="file"
           multiple
           aria-label="Choose files to share with a link"
-          onChange={(e) => {
-            const picked = Array.from(e.target.files ?? [])
-            if (picked.length) onFiles(picked)
-          }}
+          onChange={(e) => onFiles(Array.from(e.target.files ?? []))}
         />
         <span className="hero__top">
           <span>Send by link</span>
@@ -234,10 +239,54 @@ function HomeTab({
           </span>
         </span>
         <span className="hero__bottom">
-          <span className="hero__pill">{dragging ? 'Let go to make a link' : 'Choose files'}</span>
+          <span className="hero__actions">
+            <span className="hero__pill">{dragging ? 'Let go to make a link' : 'Choose files'}</span>
+            {folders && (
+              <button
+                type="button"
+                className="hero__pill hero__pill--soft"
+                onClick={(e) => {
+                  e.preventDefault()
+                  folderInput.current?.click()
+                }}
+              >
+                Folder
+              </button>
+            )}
+            <button
+              type="button"
+              className="hero__pill hero__pill--soft"
+              onClick={(e) => {
+                e.preventDefault()
+                setWriting(true)
+              }}
+            >
+              Text
+            </button>
+          </span>
           <span className="hero__hint">or drop them anywhere</span>
         </span>
       </label>
+      {folders && (
+        <input
+          ref={folderInput}
+          className="visually-hidden"
+          type="file"
+          multiple
+          tabIndex={-1}
+          aria-label="Choose a folder to share with a link"
+          {...{ webkitdirectory: '' }}
+          onChange={(e) => onFiles(Array.from(e.target.files ?? []))}
+        />
+      )}
+      <TextLink
+        open={writing}
+        onClose={() => setWriting(false)}
+        onShare={(text) => {
+          setWriting(false)
+          onShare({ files: [], text })
+        }}
+      />
 
       <div className="send__side">
         <nav className="tiles" aria-label="Other ways to send">
@@ -277,6 +326,46 @@ function HomeTab({
 
       <ScanLink open={scanning} onClose={() => setScanning(false)} />
     </div>
+  )
+}
+
+/** A message to send by link instead of files. */
+function TextLink({ open, onClose, onShare }: { open: boolean; onClose(): void; onShare(text: string): void }) {
+  const [text, setText] = useState('')
+  useEffect(() => {
+    if (open) setText('')
+  }, [open])
+  return (
+    <Modal open={open} title="Send text by link" onClose={onClose}>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (text.trim()) onShare(text)
+        }}
+      >
+        <textarea
+          dir="auto"
+          className="field field--area"
+          value={text}
+          maxLength={MAX_TEXT_CHARS}
+          rows={6}
+          autoFocus
+          aria-label="Text"
+          placeholder="Type or paste text, a link, a code…"
+          onChange={(e) => setText(e.target.value)}
+        />
+        <p className="muted">Whoever opens the link sees it, while yourfile.here stays open on this device.</p>
+        <div className="modal__actions">
+          <button type="button" className="button button--quiet" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="button" disabled={!text.trim()}>
+            Make a link
+          </button>
+        </div>
+      </form>
+    </Modal>
   )
 }
 

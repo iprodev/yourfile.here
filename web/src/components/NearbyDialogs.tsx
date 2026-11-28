@@ -133,7 +133,7 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
           <p className="notice">
             {total ? Math.floor((request.received / total) * 100) : 100}%, {formatBytes(request.received)} of{' '}
             {formatBytes(total)}
-            {speedAndRoute(request.rate, request.route)}
+            {speedAndRoute(request.rate, request.route, total - request.received)}
           </p>
           {request.near && request.route && request.route !== 'local' && (
             <Detour

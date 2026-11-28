@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { speedometer } from '../lib/bytes'
 import { encodeLinkKey, newLinkKey } from '../lib/crypto'
 import { LinkPeer, type PeerState } from '../lib/link/sender'
 import { type ServerMessage, Signaling, loadIceServers } from '../lib/signaling'
@@ -6,7 +7,7 @@ import { type ServerMessage, Signaling, loadIceServers } from '../lib/signaling'
 export interface ShareState {
   /** Full share URL, including the key fragment. Null until the server assigns a code. */
   url: string | null
-  peers: PeerState[]
+  peers: SendingTo[]
   error: string | null
   /** The connection to the server dropped; the link waits while it comes back. */
   reconnecting: boolean
@@ -22,15 +23,25 @@ const GIVE_UP_MS = 10 * 60_000
 
 const FINAL: PeerState['phase'][] = ['delivered', 'failed', 'left']
 
-/** Opens a link for `files` and serves them to everyone who opens it, until unmounted. */
-export function useShare(files: File[] | null): ShareState {
+/** One recipient, and how fast it's going (bytes per second, lately). */
+export type SendingTo = PeerState & { rate?: number }
+
+/** What a link sends: files, or a message. */
+export interface Shared {
+  files: File[]
+  text?: string
+}
+
+/** Opens a link for what's shared and serves it to everyone who opens it, until unmounted. */
+export function useShare(shared: Shared | null): ShareState {
   const [url, setUrl] = useState<string | null>(null)
-  const [peers, setPeers] = useState<Record<string, PeerState>>({})
+  const [peers, setPeers] = useState<Record<string, SendingTo>>({})
   const [error, setError] = useState<string | null>(null)
   const [reconnecting, setReconnecting] = useState(false)
 
   useEffect(() => {
-    if (!files || files.length === 0) return
+    if (!shared || (shared.files.length === 0 && shared.text === undefined)) return
+    const { files, text } = shared
     let disposed = false
     const transfers = new Map<string, LinkPeer>()
     const waiting = new Set<string>()
@@ -63,16 +74,19 @@ export function useShare(files: File[] | null): ShareState {
       waiting.add(peer)
       void loadIceServers().then((iceServers) => {
         if (disposed || !waiting.delete(peer)) return // they left while we fetched the config
+        const speed = speedometer()
         const transfer = new LinkPeer({
           id: peer,
           files,
+          text,
           linkKey,
           iceServers,
           // Through whichever connection to the server is current.
           signal: (data) => sig?.send({ type: 'signal', to: peer, data }),
           onState: (state) => {
             if (disposed) return
-            setPeers((prev) => ({ ...prev, [state.id]: state }))
+            const rate = state.phase === 'sending' ? speed(state.confirmed) : undefined
+            setPeers((prev) => ({ ...prev, [state.id]: { ...state, rate } }))
             if (FINAL.includes(state.phase)) transfers.delete(state.id)
           },
         })
@@ -170,7 +184,7 @@ export function useShare(files: File[] | null): ShareState {
       sig?.close(true)
       transfers.forEach((t) => t.close())
     }
-  }, [files])
+  }, [shared])
 
   useEffect(() => {
     if (!url) return

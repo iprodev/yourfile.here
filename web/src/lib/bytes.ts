@@ -23,8 +23,37 @@ export function describeRoute(route: 'local' | 'internet' | 'relay'): string {
 }
 
 /** ", 2.1 MB/s, on your network", or less when either isn't known yet. */
-export function speedAndRoute(rate?: number, route?: 'local' | 'internet' | 'relay'): string {
-  return `${rate !== undefined ? `, ${formatRate(rate)}` : ''}${route ? `, ${describeRoute(route)}` : ''}`
+/**
+ * Bytes per second over the last few seconds, from a transfer's running
+ * total; undefined until there is half a second to go on.
+ */
+export function speedometer(): (bytes: number) => number | undefined {
+  const samples: { t: number; bytes: number }[] = []
+  return (bytes) => {
+    const t = performance.now()
+    samples.push({ t, bytes })
+    while (samples.length > 2 && t - samples[0].t > 3000) samples.shift()
+    const first = samples[0]
+    return t - first.t > 500 ? ((bytes - first.bytes) * 1000) / (t - first.t) : undefined
+  }
+}
+
+/** "3 min left", at this speed; null while there's no telling. */
+export function timeLeft(bytesLeft: number, rate?: number): string | null {
+  if (!rate || rate <= 0 || bytesLeft <= 0) return null
+  const seconds = Math.ceil(bytesLeft / rate)
+  if (seconds < 60) return `${seconds} s left`
+  const minutes = Math.ceil(seconds / 60)
+  if (minutes < 60) return `${minutes} min left`
+  const hours = Math.floor(minutes / 60)
+  if (hours >= 100) return null
+  return minutes % 60 ? `${hours} h ${minutes % 60} min left` : `${hours} h left`
+}
+
+/** ", 2.1 MB/s, 3 min left, over your network": whichever of them is known. */
+export function speedAndRoute(rate?: number, route?: 'local' | 'internet' | 'relay', bytesLeft?: number): string {
+  const left = bytesLeft !== undefined ? timeLeft(bytesLeft, rate) : null
+  return `${rate !== undefined ? `, ${formatRate(rate)}` : ''}${left ? `, ${left}` : ''}${route ? `, ${describeRoute(route)}` : ''}`
 }
 
 export function toBase64Url(bytes: Uint8Array): string {

@@ -91,6 +91,9 @@ On mobile networks, many unrelated people can share one public IPv4 address (car
 ## Both modes
 
 - Several files can go at once. Chrome and Edge write them into a folder the recipient picks; other browsers keep them in memory (below).
+- A folder keeps its shape: each file's name in the offer is its path in the folder ("Trip/Day 1/beach.jpg"), from the folder picker (`webkitRelativePath`) or from walking a dropped folder. The receiver cleans every part of a path (no `.` or `..`, no empty parts, at most 16 deep), Chrome and Edge make the subfolders, and a ZIP keeps the paths.
+- A link can carry a message instead of files: an offer with text and no files, which arrives with the offer.
+- Progress shows the speed (over the last few seconds) and, from it, the time left.
 - The sender reads files in 64 KB slices (smaller if the peer's SCTP limit requires it), respects the data channel's buffered amount, and keeps at most 256 chunks (about 16 MB) unacknowledged. The recipient acknowledges every 16 chunks after writing them, so a slow disk slows the sender instead of filling memory.
 - Chrome and Edge stream straight to disk (File System Access API), so size is limited only by disk space. Chrome refuses some names there (`" * / : < > ? \ |`, control and format characters such as the zero-width non-joiner in Persian names, a trailing dot or space, names Windows reserves), so a refused name is saved as the nearest one it takes: the zero-width non-joiner becomes a space, other refused characters `_`.
 - Other browsers, which includes every phone, collect each file in memory as a `File`; the app warns before more than 2 GB. Pieces arrive in 64 KB chunks and are joined into 16 MB blobs as they come, and the file is made from those, so finishing a file never needs room for a second copy of it.

@@ -1,4 +1,5 @@
 import type { Bytes } from '../bytes'
+import { baseName } from './paths'
 import { type FileEntry, totalSize } from './protocol'
 import { ZIP_LIMIT, ZipBuilder, crc32, withSuffix } from './zip'
 
@@ -45,7 +46,7 @@ export function canStreamToDisk(files: FileEntry[]): boolean {
 export async function chooseSink(files: FileEntry[]): Promise<Sink | null> {
   try {
     if (files.length === 1 && typeof window.showSaveFilePicker === 'function') {
-      return fileSink(await window.showSaveFilePicker({ suggestedName: files[0].name }))
+      return fileSink(await window.showSaveFilePicker({ suggestedName: baseName(files[0].name) }))
     }
     if (files.length > 1 && typeof window.showDirectoryPicker === 'function') {
       return folderSink(await window.showDirectoryPicker({ mode: 'readwrite' }))
@@ -84,28 +85,52 @@ function fileSink(handle: FileSystemFileHandle): Sink {
   }
 }
 
-function folderSink(dir: FileSystemDirectoryHandle): Sink {
+/**
+ * Chrome and Edge refuse some names in a real folder ("Name is not allowed"):
+ * ones with a Persian half-space, : ? * and the like, a dot at the end, or a
+ * file type they count as dangerous. Then it's saved under a name they take,
+ * instead of the transfer failing.
+ */
+async function underAName<T>(name: string, use: (name: string) => Promise<T>): Promise<T> {
+  const names = [name, portableName(name), `${portableName(name)}_`]
+  for (const [i, candidate] of names.entries()) {
+    try {
+      return await use(candidate)
+    } catch (err) {
+      if ((err as Error)?.name !== 'TypeError' || i === names.length - 1) throw err
+    }
+  }
+  throw new Error('no name to save under')
+}
+
+function folderSink(root: FileSystemDirectoryHandle): Sink {
   let writable: FileSystemWritableFileStream | null = null
   const written: FileSystemFileHandle[] = []
+  // The folders made so far for files sent in folders, by their path.
+  const folders = new Map<string, FileSystemDirectoryHandle>([['', root]])
+  const folderFor = async (path: string): Promise<FileSystemDirectoryHandle> => {
+    const parts = path.split('/').slice(0, -1)
+    let dir = root
+    for (let i = 0; i < parts.length; i++) {
+      const key = parts.slice(0, i + 1).join('/')
+      let next = folders.get(key)
+      if (!next) {
+        const parent = dir
+        next = await underAName(parts[i], (name) => parent.getDirectoryHandle(name, { create: true }))
+        folders.set(key, next)
+      }
+      dir = next
+    }
+    return dir
+  }
   return {
     mode: 'folder',
     received: async () => ({ files: await readBack(written), saved: true }),
     startFile: async (_index, entry) => {
-      // Chrome and Edge refuse some names in a real folder ("Name is not
-      // allowed"): ones with a Persian half-space, : ? * and the like, a dot
-      // at the end, or a file type they count as dangerous. Then the file is
-      // saved under a name they take, instead of the transfer failing.
-      const names = [entry.name, portableName(entry.name), `${portableName(entry.name)}_`]
-      let handle: FileSystemFileHandle | null = null
-      for (const [i, name] of names.entries()) {
-        try {
-          handle = await dir.getFileHandle(await freeName(dir, name), { create: true })
-          break
-        } catch (err) {
-          if ((err as Error)?.name !== 'TypeError' || i === names.length - 1) throw err
-        }
-      }
-      if (!handle) throw new Error('no name to save under')
+      const dir = await folderFor(entry.name)
+      const handle = await underAName(baseName(entry.name), async (name) =>
+        dir.getFileHandle(await freeName(dir, name), { create: true }),
+      )
       written.push(handle)
       writable = await handle.createWritable()
     },
@@ -149,6 +174,8 @@ const PIECE_BYTES = 16 * 1024 * 1024
 function memorySink(files: FileEntry[]): Sink {
   const zippable = files.length > 1 && totalSize(files) <= ZIP_LIMIT
   const kept: File[] = []
+  // Where each sits, for a ZIP that keeps the folders.
+  const paths: string[] = []
   const crcs: number[] = []
   let pieces: Blob[] = []
   let parts: BlobPart[] = []
@@ -178,7 +205,9 @@ function memorySink(files: FileEntry[]): Sink {
     endFile: async () => {
       if (!entry) return
       settle()
-      kept.push(new File(pieces, entry.name, { type: typeFor(entry.name, entry.type), lastModified: entry.lastModified }))
+      const name = baseName(entry.name)
+      kept.push(new File(pieces, name, { type: typeFor(name, entry.type), lastModified: entry.lastModified }))
+      paths.push(entry.name)
       crcs.push(crc)
       pieces = []
     },
@@ -187,6 +216,7 @@ function memorySink(files: FileEntry[]): Sink {
       pieces = []
       parts = []
       kept.length = 0
+      paths.length = 0
     },
     received: async () => ({
       files: kept,
@@ -194,7 +224,7 @@ function memorySink(files: FileEntry[]): Sink {
       zip: zippable
         ? () => {
             const zip = new ZipBuilder()
-            kept.forEach((f, i) => zip.add(f.name, f.lastModified, f, crcs[i]))
+            kept.forEach((f, i) => zip.add(paths[i], f.lastModified, f, crcs[i]))
             return zip.blob()
           }
         : undefined,

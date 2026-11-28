@@ -235,7 +235,7 @@ Start with `sudo ./yourfile doctor`. If that doesn't solve it, find what you see
 
 ### Send a link
 
-1. On the **Home** tab, pick files (or drop them on the page).
+1. On the **Home** tab, pick files (or drop them on the page). On a computer, **Folder** sends a whole folder, and its folders arrive with it; dropping a folder does the same. **Text** sends a message instead.
 2. Copy the link and send it any way you like, or tap **QR code** and let someone next to you scan it, with their camera or with **Scan QR** on the app's Home tab, which opens the link right there in the app.
 3. Keep the app open until the other person has the files. Each person who opens the link gets their own copy, and you can see their progress. The screen stays on meanwhile, since a phone that locks would pause the app.
 

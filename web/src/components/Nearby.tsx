@@ -1,22 +1,11 @@
-import { type CSSProperties, type DragEvent, useEffect, useState } from 'react'
+import { type CSSProperties, useEffect, useState } from 'react'
 import { formatBytes, isolate, speedAndRoute } from '../lib/bytes'
 import { type DeviceKind, deviceType } from '../lib/nearby/identity'
 import type { NearbyPeer } from '../lib/nearby/lobby'
+import { droppedFiles } from '../lib/transfer/paths'
 import { isNear, type OutgoingView } from '../pages/useNearby'
 import { Icon } from './Icon'
 import { Pip } from './Pip'
-
-/** Files from a drop, leaving out folders (which arrive as empty, unreadable entries). */
-export function droppedFiles(e: DragEvent): File[] {
-  const items = Array.from(e.dataTransfer.items ?? [])
-  if (items.length && typeof items[0].webkitGetAsEntry === 'function') {
-    return items
-      .filter((item) => item.kind === 'file' && !item.webkitGetAsEntry()?.isDirectory)
-      .map((item) => item.getAsFile())
-      .filter((f): f is File => f !== null)
-  }
-  return Array.from(e.dataTransfer.files)
-}
 
 interface StripProps {
   peers: NearbyPeer[]
@@ -142,8 +131,9 @@ function DeviceTile({ peer, status, onFiles, onMessage }: TileProps) {
       onDrop={(e) => {
         e.preventDefault()
         setOver(false)
-        const files = droppedFiles(e)
-        if (!busy && files.length) onFiles(files)
+        void droppedFiles(e.dataTransfer).then((files) => {
+          if (!busy && files.length) onFiles(files)
+        })
       }}
     >
       <label className="device__pick" aria-disabled={busy}>
@@ -266,8 +256,9 @@ function RadarPeer({
       onDrop={(e) => {
         e.preventDefault()
         setOver(false)
-        const files = droppedFiles(e)
-        if (!busy && files.length) onFiles(files)
+        void droppedFiles(e.dataTransfer).then((files) => {
+          if (!busy && files.length) onFiles(files)
+        })
       }}
     >
       <span className={`radar__avatar device__avatar--${hue(peer.id)}`}>
@@ -302,7 +293,7 @@ function describe(peer: NearbyPeer, status?: OutgoingView): string {
         return status.isText ? 'Sending, code' : 'Waiting for them to accept, code'
       case 'sending': {
         const pct = status.total ? Math.floor((status.confirmed / status.total) * 100) : 100
-        return `Sending ${pct}%, ${formatBytes(status.confirmed)} of ${formatBytes(status.total)}${speedAndRoute(status.rate, status.route)}`
+        return `Sending ${pct}%, ${formatBytes(status.confirmed)} of ${formatBytes(status.total)}${speedAndRoute(status.rate, status.route, status.total - status.confirmed)}`
       }
       case 'delivered':
         return status.isText ? 'Message delivered' : 'Sent'

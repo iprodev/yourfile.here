@@ -4,7 +4,7 @@ import { AppShell } from '../components/AppShell'
 import { Pip } from '../components/Pip'
 import { ReceivedSheet } from '../components/Received'
 import { FilesCard, Placeholder, Slot } from '../components/Slot'
-import { formatBytes } from '../lib/bytes'
+import { formatBytes, speedAndRoute } from '../lib/bytes'
 import { decodeLinkKey } from '../lib/crypto'
 import { LinkReceiver } from '../lib/link/receiver'
 import { Signaling, loadIceServers } from '../lib/signaling'
@@ -210,7 +210,9 @@ export function Receive({ code }: { code: string }) {
     }
   }
 
-  const copy = COPY[phase]
+  // A link can carry a message instead of files: it has arrived with the offer.
+  const isText = offer !== null && offer.files.length === 0 && offer.text !== undefined
+  const copy = isText && phase === 'done' ? TEXT_COPY : COPY[phase]
   const showFile = offer !== null && (phase === 'ready' || phase === 'saving' || phase === 'done')
   const total = offer ? totalSize(offer.files) : 0
   const percent = total > 0 ? Math.floor((received / total) * 100) : 0
@@ -224,7 +226,7 @@ export function Receive({ code }: { code: string }) {
               <span className="pip-float">
                 <Pip mood={phase === 'done' ? 'happy' : phase === 'saving' ? 'look' : 'wave'} size={84} />
               </span>
-              <FilesCard files={offer!.files} />
+              {isText ? <TextCard text={offer!.text!} /> : <FilesCard files={offer!.files} />}
             </>
           ) : phase === 'connecting' ? (
             <Placeholder mood="look" text="Your file. Here." hint="Connecting to the sender…" />
@@ -245,7 +247,9 @@ export function Receive({ code }: { code: string }) {
           </p>
         )}
 
-        {phase === 'ready' && (
+        {isText && phase === 'done' && <CopyText text={offer!.text!} />}
+
+        {phase === 'ready' && !isText && (
           <div className="actions">
             <button className="button button--primary" onClick={save}>
               {offer && !canStreamToDisk(offer.files)
@@ -270,7 +274,7 @@ export function Receive({ code }: { code: string }) {
             <progress className="meter" max={total || 1} value={received} aria-label="Download progress" />
             <p className="notice">
               {percent}%, {formatBytes(received)} of {formatBytes(total)}
-              {speed > 0 && `, ${formatBytes(speed)}/s`}
+              {speed > 0 && speedAndRoute(speed, undefined, total - received)}
             </p>
           </div>
         )}
@@ -320,6 +324,38 @@ const TITLES: Record<Phase, string> = {
   interrupted: 'yourfile.here: interrupted',
   limited: 'yourfile.here: too many tries',
   failed: 'yourfile.here: could not connect',
+}
+
+const TEXT_COPY = {
+  title: 'Your text is here.',
+  body: 'Straight from the sender, with no copy kept anywhere else.',
+}
+
+/** A message that came by link. */
+function TextCard({ text }: { text: string }) {
+  return (
+    <div className="text-card">
+      <p dir="auto">{text}</p>
+    </div>
+  )
+}
+
+function CopyText({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="actions">
+      <button
+        className="button button--primary"
+        onClick={async () => {
+          await navigator.clipboard?.writeText(text).catch(() => {})
+          setCopied(true)
+          setTimeout(() => setCopied(false), 2000)
+        }}
+      >
+        {copied ? 'Copied' : 'Copy text'}
+      </button>
+    </div>
+  )
 }
 
 const COPY: Record<Phase, { title: string; body?: string }> = {
