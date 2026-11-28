@@ -38,7 +38,9 @@ const turnserver = (() => {
   }
 })()
 if (!turnserver || !existsSync(BIN)) {
-  console.log(`  --  skipped: ${turnserver ? 'build the server first (make build)' : 'coturn (turnserver) is not installed'}`)
+  console.log(
+    `  --  skipped: ${turnserver ? 'build the server first (make build)' : 'coturn (turnserver) is not installed; CI installs it and runs this suite (on a server running yourfile.here, leave coturn uninstalled: its service would take port 3478)'}`,
+  )
   process.exit(0)
 }
 

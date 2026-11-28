@@ -53,12 +53,10 @@ services:
     image: yourfile-here-turn:latest
     # deploy/turn-entrypoint.sh starts as root only to put a queue on this
     # container's own network interface (NET_ADMIN), then runs coturn as
-    # nobody (SETUID, SETGID), which leaves it no capabilities.
-    # NET_BIND_SERVICE: the turnserver binary carries it as a file
-    # capability, and Linux refuses to start a binary whose file capabilities
-    # the container doesn't allow. coturn only uses ports above 1024 here.
+    # nobody (SETUID, SETGID), which leaves it no capabilities (the image's
+    # file capability on turnserver is removed in deploy/turn.Dockerfile).
     user: "0:0"
-    cap_add: [NET_ADMIN, SETUID, SETGID, NET_BIND_SERVICE]
+    cap_add: [NET_ADMIN, SETUID, SETGID]
     entrypoint: ["/bin/bash", "/etc/coturn/entrypoint.sh"]
     environment:
       # Mbit/s for everything the relay sends, and bytes/s for one session;

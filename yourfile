@@ -922,6 +922,8 @@ cmd_update() {
   fi
 
   step "Rebuilding and restarting the app"
+  local turn_before turn_after
+  turn_before=$(compose ps -q turn 2>/dev/null || true)
   if turn_network_old; then
     bridge_free || die "A network interface called $GUARD_BRIDGE already exists, and it isn't this project's. The TURN container's bridge needs that name; nothing was changed."
     info "The TURN network gets a fixed bridge name ($GUARD_BRIDGE), so this project's containers and networks are made again (a few seconds' pause)."
@@ -931,10 +933,15 @@ cmd_update() {
   wait_healthy "$port" 90 || die "The new version didn't come up. See: sudo ./yourfile logs"
   ok "App is running"
   # coturn reads its config files only when it starts, and Compose doesn't
-  # restart a container when a mounted file changes.
-  if [[ -z "$rev" ]] || ! git -C "$ROOT" diff --quiet "$rev" HEAD -- deploy/turnserver.conf deploy/turn-entrypoint.sh; then
+  # restart a container when a mounted file changes. A container Compose just
+  # made (new image or settings) has read them already.
+  turn_after=$(compose ps -q turn 2>/dev/null || true)
+  if [[ -n "$turn_before" && "$turn_before" == "$turn_after" ]] &&
+    { [[ -z "$rev" ]] || ! git -C "$ROOT" diff --quiet "$rev" HEAD -- deploy/turnserver.conf deploy/turn-entrypoint.sh; }; then
     compose restart turn >/dev/null
     ok "TURN server restarted with its new settings"
+  elif [[ "$turn_before" != "$turn_after" ]]; then
+    ok "TURN server started with the new version"
   fi
   wait_turn || die "The TURN server isn't working after the update. See: sudo ./yourfile logs"
   if guard_possible; then

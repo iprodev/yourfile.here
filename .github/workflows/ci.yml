@@ -41,13 +41,14 @@ jobs:
           sudo systemctl disable --now coturn || true
 
       # The TURN container as docker-compose.yml runs it: it sets up its
-      # bandwidth queue, runs coturn as nobody, and answers TURN with 401.
+      # bandwidth queue, runs coturn as nobody with no capabilities, and
+      # answers TURN with 401.
       - name: TURN container
         run: |
           docker build -q -t yourfile-here-turn:test -f deploy/turn.Dockerfile deploy
           docker run -d --name turn-test -p 127.0.0.1:3478:3478/udp \
             --user 0:0 --read-only --cap-drop ALL \
-            --cap-add NET_ADMIN --cap-add SETUID --cap-add SETGID --cap-add NET_BIND_SERVICE \
+            --cap-add NET_ADMIN --cap-add SETUID --cap-add SETGID \
             --security-opt no-new-privileges:true --tmpfs /var/lib/coturn --tmpfs /tmp \
             -v "$PWD/deploy/turnserver.conf:/etc/coturn/turnserver.conf:ro" \
             -v "$PWD/deploy/turn-entrypoint.sh:/etc/coturn/entrypoint.sh:ro" \
@@ -59,6 +60,7 @@ jobs:
           grep -q "relay traffic queued to 800 Mbit/s" turn.log
           if grep -q " ERROR " turn.log; then exit 1; fi
           docker exec turn-test grep -q "^Uid:.*65534" /proc/1/status
+          docker exec turn-test grep -q "^CapEff:.*0000000000000000" /proc/1/status
           python3 - <<'PY'
           import os, socket, struct, sys
           s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(3)
