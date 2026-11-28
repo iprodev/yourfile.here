@@ -6,6 +6,8 @@ export interface NearbyPeer {
   device: DeviceKind
   via: ('network' | 'paired' | 'room' | 'offline')[]
   room?: string
+  /** For a device connected offline: how that connection's data travels. */
+  route?: 'local' | 'internet' | 'relay'
 }
 
 export type LobbyStatus = 'connecting' | 'online' | 'offline'

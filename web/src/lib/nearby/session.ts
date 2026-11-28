@@ -28,6 +28,8 @@ interface Common {
   over?: { pc: RTCPeerConnection; channel: number }
   /** How the data travels, once the two are connected. */
   onRoute?(route: Route): void
+  /** The two devices are known to share a network (see routeOf). */
+  near?: boolean
 }
 
 interface SenderOptions extends Common {
@@ -49,6 +51,8 @@ interface ReceiverOptions extends Common {
 
 const NONCE_BYTES = 32
 const VERIFY_TIMEOUT_MS = 30_000
+// How often a transfer looks at which addresses its connection is using.
+const ROUTE_MS = 5_000
 
 /**
  * One nearby transfer between two devices.
@@ -75,6 +79,7 @@ export class NearbySession {
   private incoming: Incoming | null = null
   private ended = false
   private readonly timer: number
+  private routeTimer = 0
 
   constructor(private readonly opts: SenderOptions | ReceiverOptions) {
     if (opts.over) {
@@ -138,6 +143,7 @@ export class NearbySession {
   close(): void {
     this.ended = true
     clearTimeout(this.timer)
+    clearInterval(this.routeTimer)
     this.outgoing?.stop()
     this.incoming?.abort()
     this.dc?.close()
@@ -224,7 +230,10 @@ export class NearbySession {
   private async verified(code: string): Promise<void> {
     const dc = this.dc!
     const opts = this.opts
-    void routeOf(this.pc).then((route) => route && opts.onRoute?.(route))
+    // Now, and again a little later: the browser can move to a better pair of addresses.
+    const look = () => void routeOf(this.pc, opts.near).then((route) => !this.ended && route && opts.onRoute?.(route))
+    look()
+    this.routeTimer = window.setInterval(look, ROUTE_MS)
     if (opts.role === 'sender') {
       opts.onCode(code)
       this.outgoing = new Outgoing({
@@ -261,6 +270,7 @@ export class NearbySession {
   private closeSoon(ms: number): void {
     this.ended = true
     clearTimeout(this.timer)
+    clearInterval(this.routeTimer)
     setTimeout(() => this.close(), ms)
   }
 

@@ -290,10 +290,26 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
 
       {step.name === 'connected' && (
         <>
-          <p className="muted">
-            {step.peer} is in your list of devices now. Send files the usual way: they go straight across your network.
-            The connection lasts while the app is open on both devices.
-          </p>
+          {linked?.route === 'internet' ? (
+            <>
+              <p className="notice notice--alert">
+                Connected, but not directly. The two devices couldn’t reach each other on the network they share, so
+                everything goes out over the internet and back: slower, and on a phone’s hotspot it uses mobile data.
+              </p>
+              <p className="muted">
+                If one of the two is an iPhone sharing its hotspot, that’s why: its browsers can only use its mobile
+                data, not the hotspot. Let the other device share its hotspot instead, or put both on the same Wi-Fi,
+                and connect again.
+              </p>
+            </>
+          ) : (
+            <p className="muted">
+              {step.peer} is in your list of devices now. Send files the usual way
+              {linked?.route === 'local' ? ': they go straight across your network' : ''}. The connection lasts while
+              the app is open on both devices.
+            </p>
+          )}
+          {link.current && <Details report={link.current.report()} />}
           <div className="modal__actions">
             <button className="button" onClick={onClose}>
               Done
@@ -306,7 +322,8 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
         <>
           <p className="muted">
             Check that both devices are on the same Wi-Fi or hotspot, then start again on both. Some networks keep
-            devices apart, as guest Wi-Fi often does; a phone’s hotspot works instead.
+            devices apart, as guest Wi-Fi often does. A phone’s hotspot can work instead, but an iPhone sharing its
+            hotspot can’t be one of the two.
           </p>
           {step.report && <Apart report={step.report} />}
           {step.report && <Details report={step.report} />}
@@ -369,6 +386,12 @@ function Details({ report }: { report: OfflineDiagnostics }) {
         <dd>{list(report.received)}</dd>
         <dt>Connection</dt>
         <dd>{report.states.length ? report.states.join(' → ') : 'never started'}</dd>
+        {report.using && (
+          <>
+            <dt>In use</dt>
+            <dd>{report.using}</dd>
+          </>
+        )}
         {report.pairs.length > 0 && (
           <>
             <dt>Addresses tried</dt>

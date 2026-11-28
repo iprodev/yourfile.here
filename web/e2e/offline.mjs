@@ -221,6 +221,14 @@ try {
   await alpha.waitForSelector('dialog.offline[open] ::-p-text(Connected to Beta Owl)', { timeout: 20_000 })
   await beta.waitForSelector('dialog.offline[open] ::-p-text(Connected to Alpha Fox)', { timeout: 20_000 })
   ok('and the first read the reply from a photo: connected, with no server, though the first messages were lost')
+  // The dialog says how the two reach each other, and what was tried.
+  await alpha.waitForSelector('dialog.offline[open] ::-p-text(straight across your network)', { timeout: 15_000 })
+  const using = await alpha.$$eval('dialog.offline[open] .offline__details dt', (terms) => {
+    const term = terms.find((t) => t.textContent === 'In use')
+    return term?.nextElementSibling?.textContent ?? ''
+  })
+  assert.match(using, / → /)
+  ok(`it says the connection is local, using ${using}`)
   await clickText(alpha, 'Done', 'dialog.offline[open]')
   await clickText(beta, 'Done', 'dialog.offline[open]')
 

@@ -145,32 +145,88 @@ export type Route = 'local' | 'internet' | 'relay'
 
 const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd]|fe80:)/i
 
-/** The route of a connection's selected address pair, or null if there isn't one yet. */
-export async function routeOf(pc: RTCPeerConnection): Promise<Route | null> {
+/**
+ * The route of a connection's selected address pair, or null if there isn't
+ * one yet. "near" says the two devices are known to share a network, which
+ * settles the one case the addresses can't (see routeOfPair).
+ */
+export async function routeOf(pc: RTCPeerConnection, near = false): Promise<Route | null> {
   try {
-    const stats = await pc.getStats()
-    const byId = new Map<string, Record<string, unknown>>()
-    stats.forEach((s: Record<string, unknown>) => byId.set(s.id as string, s))
-    let pair: Record<string, unknown> | undefined
-    byId.forEach((s) => {
-      if (s.type === 'transport' && s.selectedCandidatePairId) pair = byId.get(s.selectedCandidatePairId as string)
-    })
-    if (!pair) {
-      byId.forEach((s) => {
-        if (s.type === 'candidate-pair' && s.state === 'succeeded' && (s.nominated || s.selected)) pair ??= s
-      })
-    }
-    if (!pair) return null
-    const ends = [byId.get(pair.localCandidateId as string), byId.get(pair.remoteCandidateId as string)]
-    if (ends.some((c) => c?.candidateType === 'relay')) return 'relay'
-    if (ends.some((c) => c?.candidateType === 'srflx')) return 'internet'
-    const addresses = ends.map((c) => (c?.address ?? c?.ip) as string | undefined)
-    // Safari leaves addresses out: two host or peer-reflexive ends are as close as it says.
-    if (addresses.some((a) => a && !a.endsWith('.local') && !PRIVATE.test(a))) return 'internet'
-    return 'local'
+    const pair = selectedPair(await pc.getStats())
+    return pair ? routeOfPair(pair.local, pair.remote, near) : null
   } catch {
     return null
   }
+}
+
+/** One end of an address pair, as the browser's statistics describe it. */
+export interface PairEnd {
+  candidateType?: string
+  address?: string
+  ip?: string
+  port?: number
+  networkType?: string
+}
+
+/** The address pair a connection is using, from its statistics. */
+export function selectedPair(stats: RTCStatsReport): { id: string; local: PairEnd; remote: PairEnd } | null {
+  const byId = new Map<string, Record<string, unknown>>()
+  stats.forEach((s: Record<string, unknown>) => byId.set(s.id as string, s))
+  let pair: Record<string, unknown> | undefined
+  byId.forEach((s) => {
+    if (s.type === 'transport' && s.selectedCandidatePairId) pair = byId.get(s.selectedCandidatePairId as string)
+  })
+  if (!pair) {
+    byId.forEach((s) => {
+      if (s.type === 'candidate-pair' && s.state === 'succeeded' && (s.nominated || s.selected)) pair ??= s
+    })
+  }
+  if (!pair) return null
+  return {
+    id: pair.id as string,
+    local: (byId.get(pair.localCandidateId as string) ?? {}) as PairEnd,
+    remote: (byId.get(pair.remoteCandidateId as string) ?? {}) as PairEnd,
+  }
+}
+
+/**
+ * How data travels between two addresses. A relayed end means the relay, a
+ * public address the browser learned from a STUN server means the internet.
+ * Otherwise both ends are the devices' own addresses, and it's local when
+ * they're private or on the same network (as two public IPv6 addresses of one
+ * Wi-Fi are). Browsers often hide one or both (Safari leaves them out, others
+ * give a .local name): hidden ends count as local, except that one hidden end
+ * with a public address at the other could be either, and then it's local
+ * only between devices known to share a network.
+ */
+export function routeOfPair(local: PairEnd, remote: PairEnd, near = false): Route {
+  const ends = [local, remote]
+  if (ends.some((c) => c.candidateType === 'relay')) return 'relay'
+  if (ends.some((c) => c.candidateType === 'srflx')) return 'internet'
+  const shown = ends.map((c) => c.address ?? c.ip).filter((x): x is string => !!x && !x.endsWith('.local'))
+  if (shown.every((x) => PRIVATE.test(x))) return 'local'
+  if (shown.length < 2) return near ? 'local' : 'internet'
+  return sameNetwork(shown[0], shown[1]) ? 'local' : 'internet'
+}
+
+/** Whether two addresses share a network: the first 24 bits of IPv4, the first 64 of IPv6. */
+function sameNetwork(a: string, b: string): boolean {
+  if (a.includes(':') !== b.includes(':')) return false
+  if (!a.includes(':')) return a.split('.').slice(0, 3).join('.') === b.split('.').slice(0, 3).join('.')
+  const prefix = (x: string) => {
+    const [head, tail = ''] = x.toLowerCase().split('%')[0].split('::')
+    const groups = head.split(':').filter(Boolean)
+    if (x.includes('::')) {
+      const rest = tail.split(':').filter(Boolean)
+      while (groups.length + rest.length < 8) groups.push('0')
+      groups.push(...rest)
+    }
+    return groups
+      .slice(0, 4)
+      .map((g) => parseInt(g, 16))
+      .join(':')
+  }
+  return prefix(a) === prefix(b)
 }
 
 /** The DTLS certificate fingerprint from an SDP, e.g. "sha-256 AB:CD:…". */

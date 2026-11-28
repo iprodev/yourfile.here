@@ -1,3 +1,4 @@
+import { type PairEnd, type Route, routeOfPair, selectedPair } from '../rtc'
 import type { DeviceKind } from './identity'
 import type { NearbySignal } from './session'
 
@@ -25,6 +26,9 @@ const MAX_CANDIDATES = 5
 const GREET_MS = 700
 const GREET_TRIES = 30
 const KINDS: DeviceKind[] = ['desktop', 'mobile', 'tablet']
+// How often an open link looks at which addresses it's using: the browser can
+// move to a better pair after connecting.
+const ROUTE_MS = 4_000
 
 export type OfflineCodeProblem = 'not-ours' | 'is-invite' | 'is-answer'
 
@@ -63,12 +67,16 @@ export interface OfflineDiagnostics {
   states: string[]
   /** Each address pair tried: from where to where, and how the checks went. */
   pairs: string[]
+  /** The pair in use once connected. */
+  using?: string
 }
 
 interface Handlers {
   open(): void
   hello(hello: OfflineHello): void
   signal(data: NearbySignal): void
+  /** How the link's data travels, once known and whenever it changes. */
+  route(route: Route): void
   closed(): void
 }
 
@@ -84,6 +92,7 @@ export class OfflineLink {
   private greeter = 0
   private readonly diagnostics: OfflineDiagnostics = { sent: [], received: [], states: [], pairs: [] }
   private watching = 0
+  private routeNow: Route | null = null
   // Channel numbers for transfers on this connection: even on the inviting
   // side, odd on the other, so the two never pick the same one.
   private channel: number
@@ -104,7 +113,12 @@ export class OfflineLink {
     }
     this.pc.onconnectionstatechange = () => {
       note(this.pc.connectionState)
-      if (this.pc.connectionState === 'connected') window.clearInterval(this.watching)
+      if (this.pc.connectionState === 'connected') {
+        // From here on, less often: which pair is in use, and so the route.
+        window.clearInterval(this.watching)
+        this.watching = window.setInterval(() => void this.snapshot(), ROUTE_MS)
+        void this.snapshot()
+      }
       if (this.pc.connectionState === 'failed') void this.snapshot().finally(() => this.end())
       else if (this.pc.connectionState === 'closed') this.end()
     }
@@ -119,7 +133,7 @@ export class OfflineLink {
       await link.pc.setLocalDescription(await link.pc.createOffer())
       await gathered(link.pc)
       const code = pack('o', link.pc.localDescription?.sdp ?? '')
-      link.diagnostics.sent = describe(code)
+      link.diagnostics.sent = describe(code, link.pc.localDescription?.sdp)
       return { link, code }
     } catch (err) {
       link.close()
@@ -137,7 +151,7 @@ export class OfflineLink {
       await link.pc.setLocalDescription(await link.pc.createAnswer())
       await gathered(link.pc)
       const code = pack('a', link.pc.localDescription?.sdp ?? '')
-      link.diagnostics.sent = describe(code)
+      link.diagnostics.sent = describe(code, link.pc.localDescription?.sdp)
       return { link, code }
     } catch (err) {
       link.close()
@@ -155,38 +169,49 @@ export class OfflineLink {
   /** The addresses each code carried and the states the connection went through. */
   report(): OfflineDiagnostics {
     const d = this.diagnostics
-    return { sent: [...d.sent], received: [...d.received], states: [...d.states], pairs: [...d.pairs] }
+    return { sent: [...d.sent], received: [...d.received], states: [...d.states], pairs: [...d.pairs], using: d.using }
   }
 
-  /** Each address pair the browser tried, e.g. "192.168.1.20 → 192.168.1.31: failed, 9 sent, 0 answered, 0 came in". */
+  /** How the link's data travels (local, or out over the internet and back), once it's connected. */
+  get route(): Route | null {
+    return this.routeNow
+  }
+
+  /**
+   * Each address pair the browser tried, e.g. "192.168.1.20 → 192.168.1.31:
+   * failed, 9 sent, 0 answered, 0 came in", and, once connected, the pair in
+   * use and the route that makes.
+   */
   private async snapshot(): Promise<void> {
     if (this.ended) return
     try {
       const stats = await this.pc.getStats()
       const byId = new Map<string, Record<string, unknown>>()
       stats.forEach((s: Record<string, unknown>) => byId.set(s.id as string, s))
+      const chosen = selectedPair(stats)
       const lines: string[] = []
       byId.forEach((s) => {
         if (s.type !== 'candidate-pair') return
         const sent = Number(s.requestsSent ?? 0)
         const came = Number(s.requestsReceived ?? 0)
         if (!sent && !came) return
-        const local = byId.get(s.localCandidateId as string)
-        const remote = byId.get(s.remoteCandidateId as string)
-        // Safari leaves the address out of its stats; then the kind and port say what it was.
-        const where = (c?: Record<string, unknown>) => {
-          const address = (c?.address ?? c?.ip) as string | undefined
-          const type = String(c?.candidateType ?? '?')
-          const kind = type === 'prflx' ? ' (seen)' : type === 'srflx' ? ' (public)' : ''
-          const net = c?.networkType && c.networkType !== 'unknown' ? ` (${c.networkType})` : ''
-          if (!address) return `${type}${c?.port ? ` port ${c.port}` : ''}${net}`
-          return `${mask(address)}${kind}${net}`
-        }
-        lines.push(
-          `${where(local)} → ${where(remote)}: ${s.state ?? '?'}, ${sent} sent, ${Number(s.responsesReceived ?? 0)} answered, ${came} came in`,
-        )
+        const local = byId.get(s.localCandidateId as string) as PairEnd | undefined
+        const remote = byId.get(s.remoteCandidateId as string) as PairEnd | undefined
+        const line = `${where(local)} → ${where(remote)}: ${s.state ?? '?'}, ${sent} sent, ${Number(s.responsesReceived ?? 0)} answered, ${came} came in`
+        // The pair in use goes first.
+        if (s.id === chosen?.id) lines.unshift(`${line} (in use)`)
+        else lines.push(line)
       })
       if (lines.length) this.diagnostics.pairs = lines.slice(0, 8)
+      if (chosen && this.pc.connectionState === 'connected') {
+        this.diagnostics.using = `${where(chosen.local)} → ${where(chosen.remote)}`
+        // Two devices that scanned each other's code share a network.
+        const route = routeOfPair(chosen.local, chosen.remote, true)
+        if (route !== this.routeNow) {
+          this.routeNow = route
+          this.emit('route', route)
+        }
+      }
     } catch {
       // Stats aren't essential.
     }
@@ -195,6 +220,7 @@ export class OfflineLink {
   /** Adds listeners; returns a function that removes them. */
   on(handlers: Partial<Handlers>): () => void {
     this.listeners.push(handlers)
+    if (this.routeNow && !this.ended) handlers.route?.(this.routeNow)
     if (this.opened && !this.ended) handlers.open?.()
     else if (this.ended) handlers.closed?.()
     return () => {
@@ -352,16 +378,34 @@ function pickCandidates(sdp: string): string[] {
   return found.slice(0, MAX_CANDIDATES).map((f) => f.entry)
 }
 
-/** The addresses in a code, local ones in full and public ones partly hidden. */
-function describe(code: string): string[] {
+/**
+ * The addresses in a code, local ones in full and public ones partly hidden.
+ * For this device's own code the session description says more about each:
+ * whether it's the public address a STUN server reported, and whether it's on
+ * mobile data.
+ */
+function describe(code: string, sdp?: string): string[] {
+  const notes = new Map<string, string>()
+  for (const m of (sdp ?? '').matchAll(/^a=candidate:\S+ 1 udp \d+ (\S+) (\d+) typ (host|srflx)(.*)$/gim)) {
+    const [, address, port, type, rest] = m
+    const cost = Number(/network-cost (\d+)/.exec(rest)?.[1] ?? 0)
+    // Browsers give mobile data a cost of 250 (5G) to 980 (2G); Wi-Fi and cables are 0 to 50.
+    notes.set(`${address} ${port}`, `${type.toLowerCase() === 'srflx' ? ' (public)' : ''}${cost >= 200 ? ' (mobile data)' : ''}`)
+  }
   return (code.trim().split('|')[7] ?? '')
     .split(',')
     .filter(Boolean)
-    .map((candidate) => {
-      const address = candidate.split(' ')[0]
-      if (address.endsWith('.local')) return 'a name (mDNS)'
-      return mask(address)
-    })
+    .map((candidate) => `${mask(candidate.split(' ')[0])}${notes.get(candidate) ?? ''}`)
+}
+
+/** One end of an address pair. Safari leaves the address out of its stats; then the kind and port say what it was. */
+function where(c?: PairEnd): string {
+  const address = c?.address ?? c?.ip
+  const type = String(c?.candidateType ?? '?')
+  const kind = type === 'prflx' ? ' (seen)' : type === 'srflx' ? ' (public)' : ''
+  const net = c?.networkType && c.networkType !== 'unknown' ? ` (${c.networkType})` : ''
+  if (!address) return `${type}${c?.port ? ` port ${c.port}` : ''}${net}`
+  return `${mask(address)}${kind}${net}`
 }
 
 const LOCAL_V4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.)/

@@ -2,7 +2,7 @@ import { type CSSProperties, type DragEvent, useState } from 'react'
 import { formatBytes, speedAndRoute } from '../lib/bytes'
 import type { DeviceKind } from '../lib/nearby/identity'
 import type { NearbyPeer } from '../lib/nearby/lobby'
-import type { OutgoingView } from '../pages/useNearby'
+import { isNear, type OutgoingView } from '../pages/useNearby'
 import { Icon } from './Icon'
 import { Pip } from './Pip'
 
@@ -26,6 +26,11 @@ interface StripProps {
 }
 
 export function NearbyStrip({ peers, outgoing, onFiles, onMessage }: StripProps) {
+  // A transfer to a device on the same network that isn't going straight there.
+  const detour = peers.find((p) => {
+    const status = outgoing[p.id]
+    return isNear(p) && status?.phase === 'sending' && status.route !== undefined && status.route !== 'local'
+  })
   return (
     <section className="nearby" aria-labelledby="nearby-title">
       <h2 id="nearby-title" className="visually-hidden">
@@ -42,7 +47,25 @@ export function NearbyStrip({ peers, outgoing, onFiles, onMessage }: StripProps)
           />
         ))}
       </ul>
+      {detour && <Detour name={detour.name} route={outgoing[detour.id].route} />}
     </section>
+  )
+}
+
+/**
+ * Why a transfer between two devices on one network is slow: their browsers
+ * found no way across that network, so it goes out and back. The usual case
+ * is an iPhone sharing its hotspot, whose browsers only offer its mobile-data
+ * side (see docs/ARCHITECTURE.md).
+ */
+export function Detour({ name, route }: { name: string; route?: 'local' | 'internet' | 'relay' }) {
+  return (
+    <p className="notice detour" role="status">
+      <strong>Not going directly.</strong> {name} is on your network, but the two browsers only found a way{' '}
+      {route === 'relay' ? 'through the relay' : 'over the internet'}: slower, and on a phone’s hotspot it uses mobile
+      data. If one of the two is an iPhone sharing its hotspot, that’s why. Let the other device share its hotspot
+      instead, or put both on the same Wi-Fi.
+    </p>
   )
 }
 
@@ -239,7 +262,16 @@ function describe(peer: NearbyPeer, status?: OutgoingView): string {
     }
   }
   const via = peer.via.map((v) =>
-    v === 'network' ? 'On this network' : v === 'paired' ? 'Paired' : v === 'offline' ? 'Connected offline' : `Room ${peer.room}`,
+    v === 'network'
+      ? 'On this network'
+      : v === 'paired'
+        ? 'Paired'
+        : v === 'offline'
+          ? // Scanned codes connect two devices any way they can; say so when it isn't the local way.
+            peer.route === 'internet'
+            ? 'Connected over the internet'
+            : 'Connected offline'
+          : `Room ${peer.room}`,
   )
   return via.join(', ')
 }

@@ -32,6 +32,8 @@ export interface IncomingView {
   mode?: Sink['mode']
   error?: SessionError
   route?: Route
+  /** The sender shares a network with this device, so the route should be local. */
+  near?: boolean
   rate?: number
 }
 
@@ -41,6 +43,11 @@ export interface PairCode {
 }
 
 const MAX_WAITING_REQUESTS = 3
+
+/** Whether a device shares a network with this one, as far as anyone can tell: found on it, or connected offline. */
+export function isNear(peer?: NearbyPeer): boolean {
+  return !!peer && (peer.via.includes('network') || peer.via.includes('offline'))
+}
 
 type SessionSignal = SignalData | { open: number } | { ready: true }
 
@@ -160,15 +167,23 @@ export function useNearby() {
       const entry = { session: null as NearbySession | null, pending: channel === null ? [signal] : [] }
       sessions.current.set(sid, entry)
       void iceFor(from).then((iceServers) => {
-        const fromName = peersRef.current.find((p) => p.id === from)?.name ?? 'A nearby device'
+        const sender = peersRef.current.find((p) => p.id === from)
+        const fromName = sender?.name ?? 'A nearby device'
+        const near = isNear(sender)
         const speed = speedometer()
+        // The route is known before the request is on screen.
+        let known: Route | undefined
         const session = new NearbySession({
           role: 'receiver',
           sid,
           iceServers,
           over: channel !== null && link ? { pc: link.pc, channel } : undefined,
+          near,
           signal: (d) => route(from, d),
-          onRoute: (r) => patchRequest(sid, { route: r }),
+          onRoute: (r) => {
+            known = r
+            patchRequest(sid, { route: r })
+          },
           onRequest: (code, offer) => {
             setRequests((prev) =>
               prev.filter((r) => r.phase === 'asking' || r.phase === 'saving' || r.phase === 'message').length >=
@@ -176,7 +191,16 @@ export function useNearby() {
                 ? prev
                 : [
                     ...prev,
-                    { sid, from: fromName, code, offer, phase: offer.files.length ? 'asking' : 'message', received: 0 },
+                    {
+                      sid,
+                      from: fromName,
+                      code,
+                      offer,
+                      phase: offer.files.length ? 'asking' : 'message',
+                      received: 0,
+                      route: known,
+                      near,
+                    },
                   ],
             )
           },
@@ -296,6 +320,7 @@ export function useNearby() {
         text,
         iceServers: await iceFor(peerId),
         over: shared ? { pc: shared.pc, channel: shared.nextChannel() } : undefined,
+        near: isNear(peersRef.current.find((p) => p.id === peerId)),
         signal: (d) => route(peerId, d),
         onCode: (code) => patchOutgoing(peerId, sid, { code }),
         onRoute: (r) => patchOutgoing(peerId, sid, { route: r }),
@@ -323,11 +348,12 @@ export function useNearby() {
       link.on({
         hello: ({ name, device }) =>
           setOfflinePeers((prev) => {
-            const peer: NearbyPeer = { id: link.id, name, device, via: ['offline'] }
+            const peer: NearbyPeer = { id: link.id, name, device, via: ['offline'], route: link.route ?? undefined }
             return prev.some((p) => p.id === link.id)
               ? prev.map((p) => (p.id === link.id ? peer : p))
               : [...prev, peer]
           }),
+        route: (r) => setOfflinePeers((prev) => prev.map((p) => (p.id === link.id ? { ...p, route: r } : p))),
         signal: (data) => onSignal(link.id, data),
         closed: () => {
           links.current.delete(link.id)

@@ -5,6 +5,7 @@ import { MAX_TEXT_CHARS, totalSize } from '../lib/transfer/protocol'
 import { canStreamToDisk } from '../lib/transfer/sinks'
 import type { IncomingView, Nearby } from '../pages/useNearby'
 import { Modal } from './Modal'
+import { Detour } from './Nearby'
 import { Pip } from './Pip'
 
 const LISTED = 5
@@ -115,6 +116,9 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
             {formatBytes(total)}
             {speedAndRoute(request.rate, request.route)}
           </p>
+          {request.near && request.route && request.route !== 'local' && (
+            <Detour name={request.from} route={request.route} />
+          )}
           <div className="modal__actions">
             <button className="button button--quiet" onClick={nearby.dismiss}>
               Cancel
