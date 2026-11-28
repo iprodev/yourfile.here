@@ -64,6 +64,20 @@ try {
   assert.equal(await page.evaluate(() => location.hash), '#about')
   ok('Back closes a sheet')
 
+  // On a phone the sheet rises nearly to the top, even sized the way Safari
+  // on iPhone does it (the scrolling text not counted).
+  const phone = await newPage(await browser.createBrowserContext())
+  await phone.setBypassCSP(true)
+  await phone.setViewport({ width: 390, height: 844, isMobile: true })
+  await phone.goto(`${BASE}/#about`)
+  await phone.addStyleTag({ content: '.modal__body{flex-basis:0px!important}' })
+  await phone.click('a[href="#about/what"]')
+  await waitSheet(phone, 'What’s yourfile.here')
+  await new Promise((r) => setTimeout(r, 900))
+  const box = await phone.$eval('dialog[open]', (d) => d.getBoundingClientRect().toJSON())
+  assert.ok(box.top < 100 && box.bottom >= 843, `sheet at ${Math.round(box.top)}-${Math.round(box.bottom)}`)
+  ok('on a phone the sheet rises nearly to the top')
+
   await page.goto('about:blank')
   await page.goto(`${BASE}/#about/terms`)
   await waitSheet(page, 'Terms of use')
