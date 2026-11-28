@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from 'react'
+import { resetSheet, useSheetDrag } from '../lib/sheetDrag'
 
 // Longer than the opening animation (380 ms in styles.css).
 const SETTLE_MS = 700
@@ -22,21 +23,35 @@ interface Props {
    * the text scrolls underneath.
    */
   variant?: 'dialog' | 'page'
+  /** False while closing would interrupt something, such as a file arriving. */
+  dismissible?: boolean
   children: ReactNode
 }
 
 /**
  * A native modal <dialog>: focus trapping, Escape and the backdrop come with it.
- * On phones it rises from the bottom as a sheet; on wider screens it's a card.
+ * On phones it rises from the bottom as a sheet that can be dragged down to
+ * close; on wider screens it's a card.
  */
-export function Modal({ open, title, onClose, className = '', icon, variant = 'dialog', children }: Props) {
+export function Modal({
+  open,
+  title,
+  onClose,
+  className = '',
+  icon,
+  variant = 'dialog',
+  dismissible = true,
+  children,
+}: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
+  useSheetDrag(ref, bodyRef, open, dismissible, onClose)
 
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
     if (open && !dialog.open) {
+      resetSheet(dialog)
       dialog.style.animation = ''
       dialog.showModal()
       // Start on the sheet itself rather than its first button: screen
@@ -52,6 +67,7 @@ export function Modal({ open, title, onClose, className = '', icon, variant = 'd
     }
     if (!open && dialog.open) {
       dialog.close()
+      resetSheet(dialog)
       // Closing puts focus back on what opened the dialog. That helps keyboard
       // users; after a tap, Safari would draw a focus ring around it.
       if (pointerLast && document.activeElement instanceof HTMLElement) document.activeElement.blur()

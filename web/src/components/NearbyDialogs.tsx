@@ -72,6 +72,7 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
       open
       title={title}
       onClose={phase === 'asking' ? nearby.decline : nearby.dismiss}
+      dismissible={phase !== 'saving'}
       className="incoming"
       icon={<Pip mood={phase === 'failed' ? 'sad' : phase === 'done' ? 'happy' : 'wave'} size={58} />}
     >

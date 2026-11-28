@@ -45,8 +45,7 @@
   --avatar-ink: #101511;
 
   --radar-bg: #f2f6cf;
-  --radar-ring: #dce4a6;
-  --radar-ripple: #9fcb3e;
+  --radar-ring: #d2dc93;
   --radar-me: #ffffff;
   --radar-shadow: rgb(80 100 20 / 0.18);
 
@@ -96,8 +95,7 @@
     --tile-grey: #242a23;
     --row-icon-bg: #242a23;
     --radar-bg: #181e14;
-    --radar-ring: rgb(201 240 106 / 0.16);
-    --radar-ripple: rgb(201 240 106 / 0.6);
+    --radar-ring: rgb(201 240 106 / 0.22);
     --radar-me: #242a23;
     --radar-shadow: rgb(0 0 0 / 0.35);
     --nav-active: #3deb92;
@@ -139,8 +137,7 @@
   --tile-grey: #242a23;
   --row-icon-bg: #242a23;
   --radar-bg: #181e14;
-  --radar-ring: rgb(201 240 106 / 0.16);
-  --radar-ripple: rgb(201 240 106 / 0.6);
+  --radar-ring: rgb(201 240 106 / 0.22);
   --radar-me: #242a23;
   --radar-shadow: rgb(0 0 0 / 0.35);
   --nav-active: #3deb92;
@@ -1258,12 +1255,12 @@ a {
   border-radius: 1.75rem;
   background: var(--radar-bg);
   overflow: hidden;
+  contain: layout paint;
   user-select: none;
   -webkit-user-select: none;
 }
 
-.radar__ring,
-.radar__ripple,
+.radar__wave,
 .radar__me {
   position: absolute;
   left: 50%;
@@ -1272,39 +1269,47 @@ a {
   transform: translate(-50%, -50%);
 }
 
-.radar__ring {
-  border: 1.3px solid var(--radar-ring);
-}
-
-.radar__ring--1 {
-  width: 6.5rem;
-  height: 6.5rem;
-}
-
-.radar__ring--2 {
-  width: 13rem;
-  height: 13rem;
-}
-
-.radar__ring--3 {
-  width: 19.5rem;
-  height: 19.5rem;
-}
-
-.radar__ripple {
+/* Waves leave you and roll out past the edges, one after another, for as long
+   as the tab is open. Their size grows, not a scale, so the line stays hairline. */
+.radar__wave {
   width: 4.5rem;
   height: 4.5rem;
-  border: 1.5px solid var(--radar-ripple);
-  animation: ripple 3s ease-out infinite;
+  border: 1.3px solid var(--radar-ring);
+  animation: radar-wave 10s linear infinite;
+  pointer-events: none;
 }
 
-@keyframes ripple {
-  from {
-    transform: translate(-50%, -50%) scale(0.8);
-    opacity: 0.9;
+.radar__wave--2 {
+  animation-delay: -2s;
+}
+
+.radar__wave--3 {
+  animation-delay: -4s;
+}
+
+.radar__wave--4 {
+  animation-delay: -6s;
+}
+
+.radar__wave--5 {
+  animation-delay: -8s;
+}
+
+@keyframes radar-wave {
+  0% {
+    width: 4.5rem;
+    height: 4.5rem;
+    opacity: 0;
   }
-  to {
-    transform: translate(-50%, -50%) scale(2.8);
+  6% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    width: 38rem;
+    height: 38rem;
     opacity: 0;
   }
 }
@@ -1761,7 +1766,9 @@ a {
 }
 
 .modal::backdrop {
+  opacity: calc(1 - var(--drag, 0));
   background: var(--backdrop);
+  transition: opacity 260ms ease;
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
 }
@@ -2557,5 +2564,31 @@ a {
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+
+  /* Still waves: rings at fixed distances. */
+  .radar__wave--1 {
+    width: 6.5rem;
+    height: 6.5rem;
+  }
+
+  .radar__wave--2 {
+    width: 13rem;
+    height: 13rem;
+  }
+
+  .radar__wave--3 {
+    width: 19.5rem;
+    height: 19.5rem;
+  }
+
+  .radar__wave--4 {
+    width: 26rem;
+    height: 26rem;
+  }
+
+  .radar__wave--5 {
+    width: 32.5rem;
+    height: 32.5rem;
   }
 }

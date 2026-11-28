@@ -142,10 +142,11 @@ export function Radar({ peers, outgoing, onFiles }: RadarProps) {
   const shown = peers.slice(0, SLOTS.length)
   return (
     <div className="radar" aria-hidden="true">
-      <span className="radar__ring radar__ring--1" />
-      <span className="radar__ring radar__ring--2" />
-      <span className="radar__ring radar__ring--3" />
-      <span className="radar__ripple" />
+      <span className="radar__wave radar__wave--1" />
+      <span className="radar__wave radar__wave--2" />
+      <span className="radar__wave radar__wave--3" />
+      <span className="radar__wave radar__wave--4" />
+      <span className="radar__wave radar__wave--5" />
       <span className="radar__me">
         <Pip mood={peers.length ? 'happy' : 'look'} size={40} />
       </span>

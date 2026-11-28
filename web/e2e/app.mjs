@@ -68,7 +68,7 @@ try {
   // on iPhone does it (the scrolling text not counted).
   const phone = await newPage(await browser.createBrowserContext())
   await phone.setBypassCSP(true)
-  await phone.setViewport({ width: 390, height: 844, isMobile: true })
+  await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
   await phone.goto(`${BASE}/#about`)
   await phone.addStyleTag({ content: '.modal__body{flex-basis:0px!important}' })
   await phone.click('a[href="#about/what"]')
@@ -77,6 +77,25 @@ try {
   const box = await phone.$eval('dialog[open]', (d) => d.getBoundingClientRect().toJSON())
   assert.ok(box.top < 100 && box.bottom >= 843, `sheet at ${Math.round(box.top)}-${Math.round(box.bottom)}`)
   ok('on a phone the sheet rises nearly to the top')
+
+  // Like a phone's own sheets: a short drag springs back, a long one closes it.
+  const drag = async (from, to) => {
+    await phone.touchscreen.touchStart(195, from)
+    for (let i = 1; i <= 12; i++) {
+      await phone.touchscreen.touchMove(195, from + ((to - from) * i) / 12)
+      await new Promise((r) => setTimeout(r, 16))
+    }
+    await phone.touchscreen.touchEnd()
+    await new Promise((r) => setTimeout(r, 700))
+  }
+  const grab = box.top + 30
+  await drag(grab, grab + 80)
+  assert.equal(await openSheet(phone), 'What’s yourfile.here')
+  assert.ok((await phone.$eval('dialog[open]', (d) => d.getBoundingClientRect().top)) < 100, 'springs back')
+  await drag(grab, grab + 420)
+  assert.equal(await openSheet(phone), null)
+  assert.equal(await phone.evaluate(() => location.hash), '#about')
+  ok('dragging a sheet down closes it; a short drag springs back')
 
   await page.goto('about:blank')
   await page.goto(`${BASE}/#about/terms`)
