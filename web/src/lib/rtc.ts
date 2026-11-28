@@ -229,6 +229,80 @@ function sameNetwork(a: string, b: string): boolean {
   return prefix(a) === prefix(b)
 }
 
+const SHOWN_V4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.|192\.0\.0\.)/
+
+/** A local address as it is; a public one with its middle hidden, since screenshots of reports get shared. */
+export function maskAddress(address: string): string {
+  if (address.endsWith('.local')) return 'a name (mDNS)'
+  if (address.includes(':')) {
+    const parts = address.split(':')
+    return /^f[cd]|^fe80/i.test(address) ? `IPv6 ${address}` : `IPv6 ${parts[0]}:…:${parts[parts.length - 1]}`
+  }
+  if (SHOWN_V4.test(address)) return address
+  const parts = address.split('.')
+  return parts.length === 4 ? `${parts[0]}.x.x.${parts[3]}` : address
+}
+
+/** One end of an address pair. Safari leaves the address out of its stats; then the kind and port say what it was. */
+function describeEnd(c?: PairEnd): string {
+  const address = c?.address ?? c?.ip
+  const type = String(c?.candidateType ?? '?')
+  const kind = type === 'prflx' ? ' (seen)' : type === 'srflx' ? ' (public)' : type === 'relay' ? ' (relay)' : ''
+  const net = c?.networkType && c.networkType !== 'unknown' ? ` (${c.networkType})` : ''
+  if (!address) return `${type}${c?.port ? ` port ${c.port}` : ''}${net}`
+  return `${maskAddress(address)}${kind}${net}`
+}
+
+/**
+ * What a connection's statistics say, for a report: each address pair tried,
+ * e.g. "192.168.1.20 → 192.168.1.31: failed, 9 sent, 0 answered, 0 came in",
+ * the pair in use first, and the route that pair makes.
+ */
+export function pairLines(stats: RTCStatsReport, near = false): { lines: string[]; using?: string; route: Route | null } {
+  const byId = new Map<string, Record<string, unknown>>()
+  stats.forEach((s: Record<string, unknown>) => byId.set(s.id as string, s))
+  const chosen = selectedPair(stats)
+  const lines: string[] = []
+  byId.forEach((s) => {
+    if (s.type !== 'candidate-pair') return
+    const sent = Number(s.requestsSent ?? 0)
+    const came = Number(s.requestsReceived ?? 0)
+    if (!sent && !came) return
+    const local = byId.get(s.localCandidateId as string) as PairEnd | undefined
+    const remote = byId.get(s.remoteCandidateId as string) as PairEnd | undefined
+    const [a, b] = [local, remote].map((c) => c?.address ?? c?.ip)
+    const together = a && b && !a.endsWith('.local') && !b.endsWith('.local') && sameNetwork(a, b) ? ' (same network)' : ''
+    const line = `${describeEnd(local)} → ${describeEnd(remote)}${together}: ${s.state ?? '?'}, ${sent} sent, ${Number(s.responsesReceived ?? 0)} answered, ${came} came in`
+    if (s.id === chosen?.id) lines.unshift(`${line} (in use)`)
+    else lines.push(line)
+  })
+  return {
+    lines,
+    using: chosen ? `${describeEnd(chosen.local)} → ${describeEnd(chosen.remote)}` : undefined,
+    route: chosen ? routeOfPair(chosen.local, chosen.remote, near) : null,
+  }
+}
+
+/** The addresses a session description offers, for a report: each with its kind and whether it's on mobile data. */
+export function offered(sdp: string | undefined): string[] {
+  const found = new Set<string>()
+  for (const m of (sdp ?? '').matchAll(/^a=candidate:\S+ 1 udp \d+ (\S+) \d+ typ (\w+)(.*)$/gim)) {
+    const [, address, type, rest] = m
+    const cost = Number(/network-cost (\d+)/.exec(rest)?.[1] ?? 0)
+    const kind = type === 'srflx' ? ' (public)' : type === 'relay' ? ' (relay)' : ''
+    // Browsers give mobile data a cost of 250 (5G) to 980 (2G); Wi-Fi and cables are 0 to 50.
+    found.add(`${maskAddress(address)}${kind}${cost >= 200 ? ' (mobile data)' : ''}`)
+  }
+  return [...found]
+}
+
+/** The browser and how the app is running, for a report: an installed app and a browser tab aren't always treated alike. */
+export function environment(): string {
+  const installed =
+    window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
+  return `${installed ? 'Installed app' : 'Browser tab'}; ${navigator.userAgent}`
+}
+
 /** The DTLS certificate fingerprint from an SDP, e.g. "sha-256 AB:CD:…". */
 export function fingerprintOf(sdp: string | undefined): string {
   const match = sdp?.match(/^a=fingerprint:(\S+) (\S+)/im)

@@ -1,5 +1,5 @@
 import type { Bytes } from '../bytes'
-import { PeerLink, type Route, fingerprintOf, routeOf } from '../rtc'
+import { PeerLink, type Route, environment, fingerprintOf, offered, pairLines } from '../rtc'
 import { SerialQueue, type SignalData } from '../signaling'
 import { plainCodec, sendOn, wireFor } from '../transfer/channel'
 import { Incoming, type IncomingError } from '../transfer/incoming'
@@ -27,7 +27,8 @@ interface Common {
    */
   over?: { pc: RTCPeerConnection; channel: number }
   /** How the data travels, once the two are connected. */
-  onRoute?(route: Route): void
+  /** How the data travels and, when that isn't the local way, what was offered and tried. */
+  onRoute?(route: Route, details?: string[]): void
   /** The two devices are known to share a network (see routeOf). */
   near?: boolean
 }
@@ -231,7 +232,7 @@ export class NearbySession {
     const dc = this.dc!
     const opts = this.opts
     // Now, and again a little later: the browser can move to a better pair of addresses.
-    const look = () => void routeOf(this.pc, opts.near).then((route) => !this.ended && route && opts.onRoute?.(route))
+    const look = () => void this.look()
     look()
     this.routeTimer = window.setInterval(look, ROUTE_MS)
     if (opts.role === 'sender') {
@@ -264,6 +265,25 @@ export class NearbySession {
         },
         onError: (kind) => this.fail(kind),
       })
+    }
+  }
+
+  private async look(): Promise<void> {
+    try {
+      const seen = pairLines(await this.pc.getStats(), this.opts.near)
+      if (this.ended || !seen.route) return
+      const details =
+        seen.route === 'local'
+          ? undefined
+          : [
+              `This device offered: ${offered(this.pc.localDescription?.sdp).join(', ') || 'nothing'}`,
+              `The other offered: ${offered(this.pc.remoteDescription?.sdp).join(', ') || 'nothing'}`,
+              ...seen.lines.slice(0, 10),
+              environment(),
+            ]
+      this.opts.onRoute?.(seen.route, details)
+    } catch {
+      // Stats aren't essential.
     }
   }
 

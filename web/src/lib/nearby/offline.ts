@@ -1,4 +1,4 @@
-import { type PairEnd, type Route, routeOfPair, selectedPair } from '../rtc'
+import { type Route, environment, maskAddress as mask, pairLines } from '../rtc'
 import type { DeviceKind } from './identity'
 import type { NearbySignal } from './session'
 
@@ -69,6 +69,8 @@ export interface OfflineDiagnostics {
   pairs: string[]
   /** The pair in use once connected. */
   using?: string
+  /** The browser and how the app is running. */
+  where?: string
 }
 
 interface Handlers {
@@ -169,7 +171,14 @@ export class OfflineLink {
   /** The addresses each code carried and the states the connection went through. */
   report(): OfflineDiagnostics {
     const d = this.diagnostics
-    return { sent: [...d.sent], received: [...d.received], states: [...d.states], pairs: [...d.pairs], using: d.using }
+    return {
+      sent: [...d.sent],
+      received: [...d.received],
+      states: [...d.states],
+      pairs: [...d.pairs],
+      using: d.using,
+      where: environment(),
+    }
   }
 
   /** How the link's data travels (local, or out over the internet and back), once it's connected. */
@@ -185,31 +194,13 @@ export class OfflineLink {
   private async snapshot(): Promise<void> {
     if (this.ended) return
     try {
-      const stats = await this.pc.getStats()
-      const byId = new Map<string, Record<string, unknown>>()
-      stats.forEach((s: Record<string, unknown>) => byId.set(s.id as string, s))
-      const chosen = selectedPair(stats)
-      const lines: string[] = []
-      byId.forEach((s) => {
-        if (s.type !== 'candidate-pair') return
-        const sent = Number(s.requestsSent ?? 0)
-        const came = Number(s.requestsReceived ?? 0)
-        if (!sent && !came) return
-        const local = byId.get(s.localCandidateId as string) as PairEnd | undefined
-        const remote = byId.get(s.remoteCandidateId as string) as PairEnd | undefined
-        const line = `${where(local)} → ${where(remote)}: ${s.state ?? '?'}, ${sent} sent, ${Number(s.responsesReceived ?? 0)} answered, ${came} came in`
-        // The pair in use goes first.
-        if (s.id === chosen?.id) lines.unshift(`${line} (in use)`)
-        else lines.push(line)
-      })
-      if (lines.length) this.diagnostics.pairs = lines.slice(0, 8)
-      if (chosen && this.pc.connectionState === 'connected') {
-        this.diagnostics.using = `${where(chosen.local)} → ${where(chosen.remote)}`
-        // Two devices that scanned each other's code share a network.
-        const route = routeOfPair(chosen.local, chosen.remote, true)
-        if (route !== this.routeNow) {
-          this.routeNow = route
-          this.emit('route', route)
+      const seen = pairLines(await this.pc.getStats(), true)
+      if (seen.lines.length) this.diagnostics.pairs = seen.lines.slice(0, 8)
+      if (seen.route && this.pc.connectionState === 'connected') {
+        this.diagnostics.using = seen.using
+        if (seen.route !== this.routeNow) {
+          this.routeNow = seen.route
+          this.emit('route', seen.route)
         }
       }
     } catch {
@@ -396,30 +387,6 @@ function describe(code: string, sdp?: string): string[] {
     .split(',')
     .filter(Boolean)
     .map((candidate) => `${mask(candidate.split(' ')[0])}${notes.get(candidate) ?? ''}`)
-}
-
-/** One end of an address pair. Safari leaves the address out of its stats; then the kind and port say what it was. */
-function where(c?: PairEnd): string {
-  const address = c?.address ?? c?.ip
-  const type = String(c?.candidateType ?? '?')
-  const kind = type === 'prflx' ? ' (seen)' : type === 'srflx' ? ' (public)' : ''
-  const net = c?.networkType && c.networkType !== 'unknown' ? ` (${c.networkType})` : ''
-  if (!address) return `${type}${c?.port ? ` port ${c.port}` : ''}${net}`
-  return `${mask(address)}${kind}${net}`
-}
-
-const LOCAL_V4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.)/
-
-/** A local address as it is; a public one with its middle hidden, since screenshots of this get shared. */
-function mask(address: string): string {
-  if (address.endsWith('.local')) return 'a name (mDNS)'
-  if (address.includes(':')) {
-    const parts = address.split(':')
-    return /^f[cd]|^fe80/i.test(address) ? `IPv6 ${address}` : `IPv6 ${parts[0]}:…:${parts[parts.length - 1]}`
-  }
-  if (LOCAL_V4.test(address)) return address
-  const parts = address.split('.')
-  return parts.length === 4 ? `${parts[0]}.x.x.${parts[3]}` : address
 }
 
 /** Rebuilds a session description from a code. Everything is checked: a code is something anyone can show. */

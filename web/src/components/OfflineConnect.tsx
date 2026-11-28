@@ -296,11 +296,7 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
                 Connected, but not directly. The two devices couldn’t reach each other on the network they share, so
                 everything goes out over the internet and back: slower, and on a phone’s hotspot it uses mobile data.
               </p>
-              <p className="muted">
-                If one of the two is an iPhone sharing its hotspot, that’s why: its browsers can only use its mobile
-                data, not the hotspot. Let the other device share its hotspot instead, or put both on the same Wi-Fi,
-                and connect again.
-              </p>
+              <p className="muted">The details below show what each device offered and what was tried.</p>
             </>
           ) : (
             <p className="muted">
@@ -322,8 +318,7 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
         <>
           <p className="muted">
             Check that both devices are on the same Wi-Fi or hotspot, then start again on both. Some networks keep
-            devices apart, as guest Wi-Fi often does. A phone’s hotspot can work instead, but an iPhone sharing its
-            hotspot can’t be one of the two.
+            devices apart, as guest Wi-Fi often does; a phone’s hotspot works instead.
           </p>
           {step.report && <Apart report={step.report} />}
           {step.report && <Details report={step.report} />}
@@ -398,6 +393,12 @@ function Details({ report }: { report: OfflineDiagnostics }) {
             {report.pairs.map((pair) => (
               <dd key={pair}>{pair}</dd>
             ))}
+          </>
+        )}
+        {report.where && (
+          <>
+            <dt>Running as</dt>
+            <dd>{report.where}</dd>
           </>
         )}
       </dl>

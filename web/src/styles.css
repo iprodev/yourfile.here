@@ -1210,6 +1210,26 @@ a {
   line-height: 1.45;
 }
 
+.detour p {
+  margin: 0;
+}
+
+.detour details {
+  margin-top: 0.5rem;
+}
+
+.detour summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.detour ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
 .notice--live {
   color: var(--live);
   font-weight: 700;
