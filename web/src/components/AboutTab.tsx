@@ -1,5 +1,5 @@
 import { applyUpdate, checkForUpdate, type UpdateState, useUpdate } from '../lib/update'
-import { ABOUT_PAGES, type AboutPage, OPERATOR } from './AboutPages'
+import { ABOUT_PAGES, type AboutPage } from './AboutPages'
 import { Pip } from './Pip'
 
 const ROWS: { page: AboutPage; hint: string }[] = [
@@ -60,7 +60,7 @@ export function AboutTab() {
       </section>
 
       <p className="colophon">
-        © {new Date().getFullYear()} {OPERATOR}
+        © {new Date().getFullYear()} yourfile.here
       </p>
     </div>
   )

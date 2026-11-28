@@ -297,4 +297,4 @@ To release: change `VERSION` (it's the version people see in **About**), commit,
 
 ---
 
-© 2026 Hemin Chawroka Yekshava
+© 2026 yourfile.here

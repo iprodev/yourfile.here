@@ -13,8 +13,6 @@ export function isAboutPage(value: string | undefined): value is AboutPage {
   return value === 'what' || value === 'privacy' || value === 'terms'
 }
 
-/** Who runs the service, as named in Privacy and Terms of use. */
-export const OPERATOR = 'Hemin Chawroka Yekshava'
 /** An email address for questions and data requests. Shown in Privacy and Terms of use when set. */
 export const CONTACT = ''
 const UPDATED = '28 November 2026'
@@ -110,7 +108,7 @@ function WhatPage({ onOpen }: PageProps) {
         <PageLink to="terms" onOpen={onOpen}>Terms of use</PageLink>.
       </p>
       <p className="prose__meta">
-        Version {__APP_VERSION__}. © {new Date().getFullYear()} {OPERATOR}
+        Version {__APP_VERSION__}. © {new Date().getFullYear()} yourfile.here
       </p>
     </article>
   )
@@ -124,7 +122,8 @@ function PrivacyPage({ onOpen }: PageProps) {
         Your files and messages go straight to the other device, encrypted. We never see them and never keep them.
       </p>
       <p>
-        yourfile.here is run by {OPERATOR} (“we”). This page explains exactly what happens to your data when you use it.
+        yourfile.here (“we”) is built to know as little about you as possible. This page explains exactly what happens
+        to your data when you use it.
       </p>
 
       <h3>What we never get</h3>
@@ -220,7 +219,7 @@ function TermsPage({ onOpen }: PageProps) {
     <article className="prose">
       <p className="prose__meta">Last updated {UPDATED}</p>
       <p className="prose__lede">
-        yourfile.here is a free service run by {OPERATOR} (“we”). By using it, you agree to these terms.
+        yourfile.here (“we”) is a free service. By using it, you agree to these terms.
       </p>
 
       <h3>What the service does</h3>
