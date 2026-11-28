@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type Pairing, deviceKind, loadName, loadPairings, saveName, savePairings } from '../lib/nearby/identity'
 import { LobbyClient, type LobbyStatus, type NearbyPeer } from '../lib/nearby/lobby'
-import type { OfflineLink } from '../lib/nearby/offline'
+import { type OfflineLink, offlineIceServers } from '../lib/nearby/offline'
 import { type NearbySignal, NearbySession, type SessionError } from '../lib/nearby/session'
 import { type SignalData, loadIceServers } from '../lib/signaling'
 import type { OutgoingPhase } from '../lib/transfer/outgoing'
@@ -112,10 +112,10 @@ export function useNearby() {
     else lobby.current?.send({ type: 'signal', to, data })
   }, [])
 
-  // Offline devices are on the same network with no way out: they only need
-  // their local addresses.
+  // Devices connected offline find each other the way their link did.
   const iceFor = useCallback(
-    (peerId: string): Promise<RTCIceServer[]> => (links.current.has(peerId) ? Promise.resolve([]) : loadIceServers()),
+    (peerId: string): Promise<RTCIceServer[]> =>
+      links.current.has(peerId) ? Promise.resolve(offlineIceServers()) : loadIceServers(),
     [],
   )
 
@@ -285,8 +285,8 @@ export function useNearby() {
   const adoptOffline = useCallback(
     (link: OfflineLink) => {
       links.current.set(link.id, link)
+      link.introduce({ name: nameRef.current, device: deviceKind() })
       link.on({
-        open: () => link.sendHello({ name: nameRef.current, device: deviceKind() }),
         hello: ({ name, device }) =>
           setOfflinePeers((prev) => {
             const peer: NearbyPeer = { id: link.id, name, device, via: ['offline'] }
@@ -323,7 +323,7 @@ export function useNearby() {
       const saved = saveName(name)
       setMyName(saved)
       lobby.current?.send({ type: 'rename', name: saved })
-      links.current.forEach((link) => link.sendHello({ name: saved, device: deviceKind() }))
+      links.current.forEach((link) => link.introduce({ name: saved, device: deviceKind() }))
     },
     sendFiles: (peerId: string, files: File[]) => sendTo(peerId, files),
     sendText: (peerId: string, text: string) => sendTo(peerId, [], text),

@@ -138,6 +138,19 @@ try {
   await waitHealthy()
   const alpha = await newPage(await browser.createBrowserContext(), { name: 'Alpha Fox' })
   const beta = await newPage(await browser.createBrowserContext(), { name: 'Beta Owl' })
+  // What can happen on phones: the first messages a device sends as the link
+  // opens get lost. The link has to recover by itself.
+  await beta.evaluateOnNewDocument(() => {
+    const send = RTCDataChannel.prototype.send
+    let dropped = 0
+    RTCDataChannel.prototype.send = function (data) {
+      if (this.label === 'yourfile-offline' && dropped < 2) {
+        dropped++
+        return
+      }
+      return send.call(this, data)
+    }
+  })
   await alpha.goto(`${BASE}/#nearby`)
   await beta.goto(`${BASE}/#nearby`)
   await tile(alpha, 'Beta Owl')
@@ -192,7 +205,7 @@ try {
   await photo.uploadFile(qrPhoto(join(dir, 'reply.png'), answer))
   await alpha.waitForSelector('dialog.offline[open] ::-p-text(Connected to Beta Owl)', { timeout: 20_000 })
   await beta.waitForSelector('dialog.offline[open] ::-p-text(Connected to Alpha Fox)', { timeout: 20_000 })
-  ok('and the first read the reply from a photo: connected, with no server')
+  ok('and the first read the reply from a photo: connected, with no server, though the first messages were lost')
   await clickText(alpha, 'Done', 'dialog.offline[open]')
   await clickText(beta, 'Done', 'dialog.offline[open]')
 
@@ -222,7 +235,8 @@ try {
   // 4. The server comes back: still one entry per device, the direct one.
   server = startServer()
   await waitHealthy()
-  await alpha.waitForSelector('.chip__dot--online', { timeout: 15_000 })
+  // The lobby retries with backoff, up to every 30 s.
+  await alpha.waitForSelector('.chip__dot--online', { timeout: 45_000 })
   // "Sent" shows for a few seconds after a transfer, then the usual status.
   await waitStatus(alpha, 'Beta Owl', /^Connected offline$/, 15_000)
   await new Promise((r) => setTimeout(r, 1500))

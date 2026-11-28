@@ -19,7 +19,11 @@ import type { NearbySignal } from './session'
 
 const PREFIX = 'YF1'
 const GATHER_MS = 3_000
-const MAX_CANDIDATES = 4
+const MAX_CANDIDATES = 5
+// Until the other side's hello arrives, ours is repeated this often: a message
+// sent the moment a channel opens can be lost.
+const GREET_MS = 700
+const GREET_TRIES = 30
 const KINDS: DeviceKind[] = ['desktop', 'mobile', 'tablet']
 
 export type OfflineCodeProblem = 'not-ours' | 'is-invite' | 'is-answer'
@@ -35,7 +39,27 @@ export interface OfflineHello {
   device: DeviceKind
 }
 
-type Control = { t: 'hello'; name: string; device: DeviceKind } | { t: 'signal'; data: NearbySignal } | { t: 'bye' }
+type Control =
+  | { t: 'hello'; name: string; device: DeviceKind; ask?: boolean }
+  | { t: 'signal'; data: NearbySignal }
+  | { t: 'bye' }
+
+/**
+ * Where the two devices look for each other: their local addresses, plus,
+ * when the device thinks it's online, Cloudflare's STUN server for its public
+ * address, which can help when the network keeps devices apart. Transfers
+ * between devices connected offline use the same.
+ */
+export function offlineIceServers(): RTCIceServer[] {
+  return typeof navigator !== 'undefined' && navigator.onLine ? [{ urls: 'stun:stun.cloudflare.com:3478' }] : []
+}
+
+/** What happened, for the "technical details" of a failed attempt. */
+export interface OfflineDiagnostics {
+  sent: string[]
+  received: string[]
+  states: string[]
+}
 
 interface Handlers {
   open(): void
@@ -46,13 +70,24 @@ interface Handlers {
 
 export class OfflineLink {
   readonly id = `offline-${hex(crypto.getRandomValues(new Uint8Array(6)))}`
-  readonly pc = new RTCPeerConnection({ iceServers: [] })
+  readonly pc = new RTCPeerConnection({ iceServers: offlineIceServers() })
   private control: RTCDataChannel | null = null
   private listeners: Partial<Handlers>[] = []
   private ended = false
+  private opened = false
+  private me: OfflineHello | null = null
+  private heard = false
+  private greeter = 0
+  private readonly diagnostics: OfflineDiagnostics = { sent: [], received: [], states: [] }
 
   private constructor(role: 'invite' | 'join') {
+    const note = (state: string) => {
+      const states = this.diagnostics.states
+      if (states[states.length - 1] !== state) states.push(state)
+    }
+    this.pc.oniceconnectionstatechange = () => note(`ice ${this.pc.iceConnectionState}`)
     this.pc.onconnectionstatechange = () => {
+      note(this.pc.connectionState)
       if (this.pc.connectionState === 'failed' || this.pc.connectionState === 'closed') this.end()
     }
     if (role === 'invite') this.attach(this.pc.createDataChannel('yourfile-offline', { ordered: true }))
@@ -65,7 +100,9 @@ export class OfflineLink {
     try {
       await link.pc.setLocalDescription(await link.pc.createOffer())
       await gathered(link.pc)
-      return { link, code: pack('o', link.pc.localDescription?.sdp ?? '') }
+      const code = pack('o', link.pc.localDescription?.sdp ?? '')
+      link.diagnostics.sent = describe(code)
+      return { link, code }
     } catch (err) {
       link.close()
       throw err
@@ -77,10 +114,13 @@ export class OfflineLink {
     const sdp = unpack(invitation, 'o')
     const link = new OfflineLink('join')
     try {
+      link.diagnostics.received = describe(invitation)
       await link.pc.setRemoteDescription({ type: 'offer', sdp })
       await link.pc.setLocalDescription(await link.pc.createAnswer())
       await gathered(link.pc)
-      return { link, code: pack('a', link.pc.localDescription?.sdp ?? '') }
+      const code = pack('a', link.pc.localDescription?.sdp ?? '')
+      link.diagnostics.sent = describe(code)
+      return { link, code }
     } catch (err) {
       link.close()
       throw err
@@ -89,13 +129,20 @@ export class OfflineLink {
 
   /** The inviter, after scanning the answer. */
   async accept(answer: string): Promise<void> {
-    await this.pc.setRemoteDescription({ type: 'answer', sdp: unpack(answer, 'a') })
+    const sdp = unpack(answer, 'a')
+    this.diagnostics.received = describe(answer)
+    await this.pc.setRemoteDescription({ type: 'answer', sdp })
+  }
+
+  /** The addresses each code carried and the states the connection went through. */
+  report(): OfflineDiagnostics {
+    return { sent: [...this.diagnostics.sent], received: [...this.diagnostics.received], states: [...this.diagnostics.states] }
   }
 
   /** Adds listeners; returns a function that removes them. */
   on(handlers: Partial<Handlers>): () => void {
     this.listeners.push(handlers)
-    if (this.control?.readyState === 'open') handlers.open?.()
+    if (this.opened && !this.ended) handlers.open?.()
     else if (this.ended) handlers.closed?.()
     return () => {
       this.listeners = this.listeners.filter((h) => h !== handlers)
@@ -106,8 +153,14 @@ export class OfflineLink {
     return this.control?.readyState === 'open'
   }
 
-  sendHello(hello: OfflineHello): void {
-    this.send({ t: 'hello', name: hello.name, device: hello.device })
+  /**
+   * Who this device is, for the other side: sent once the link opens (and
+   * repeated until the other side's hello arrives), and again whenever it
+   * changes.
+   */
+  introduce(hello: OfflineHello): void {
+    this.me = hello
+    if (this.opened) this.greet(!this.heard)
   }
 
   sendSignal(data: NearbySignal): void {
@@ -123,9 +176,31 @@ export class OfflineLink {
     if (this.control?.readyState === 'open') this.control.send(JSON.stringify(message))
   }
 
+  private greet(ask: boolean): void {
+    if (this.me) this.send({ t: 'hello', name: this.me.name, device: this.me.device, ask })
+  }
+
+  private onOpen(): void {
+    if (this.opened || this.ended) return
+    this.opened = true
+    this.diagnostics.states.push('channel open')
+    this.emit('open')
+    // Both sides say hello and ask for one back, again and again until it comes.
+    let tries = 0
+    const tick = () => {
+      if (this.heard || this.ended || tries++ >= GREET_TRIES) return
+      this.greet(true)
+      this.greeter = window.setTimeout(tick, GREET_MS)
+    }
+    tick()
+  }
+
   private attach(dc: RTCDataChannel): void {
     this.control = dc
-    dc.onopen = () => this.emit('open')
+    dc.onopen = () => this.onOpen()
+    // A channel the other side opened can arrive already open, without an
+    // open event in some browsers.
+    if (dc.readyState === 'open') queueMicrotask(() => this.onOpen())
     dc.onclose = () => this.end()
     dc.onmessage = (e) => {
       let message: Control
@@ -137,6 +212,10 @@ export class OfflineLink {
       if (message.t === 'hello' && typeof message.name === 'string') {
         const name = message.name.trim().slice(0, 40) || 'A nearby device'
         const device = KINDS.includes(message.device) ? message.device : 'desktop'
+        if (!this.heard) this.diagnostics.states.push('hello received')
+        this.heard = true
+        window.clearTimeout(this.greeter)
+        if (message.ask) this.greet(false)
         this.emit('hello', { name, device })
       } else if (message.t === 'signal' && message.data && typeof message.data.sid === 'string') {
         this.emit('signal', message.data)
@@ -149,6 +228,7 @@ export class OfflineLink {
   private end(): void {
     if (this.ended) return
     this.ended = true
+    window.clearTimeout(this.greeter)
     this.control?.close()
     this.pc.close()
     this.emit('closed')
@@ -177,14 +257,45 @@ function pack(kind: 'o' | 'a', sdp: string): string {
   const fingerprint = line(sdp, /^a=fingerprint:sha-256 (\S+)/im)
   const setup = SETUP[line(sdp, /^a=setup:(\w+)/m) as keyof typeof SETUP]
   const mid = line(sdp, /^a=mid:(\S+)/m)
-  const candidates: string[] = []
-  for (const m of sdp.matchAll(/^a=candidate:\S+ 1 udp \d+ (\S+) (\d+) typ (host|srflx)/gim)) {
-    const entry = `${m[1]} ${m[2]}`
-    if (!candidates.includes(entry)) candidates.push(entry)
-  }
+  const candidates = pickCandidates(sdp)
   if (!setup || candidates.length === 0) throw new Error('nothing to connect to')
   const fp = new Uint8Array(fingerprint.split(':').map((h) => parseInt(h, 16)))
-  return [PREFIX, kind, ufrag, pwd, base64url(fp), setup, mid, candidates.slice(0, MAX_CANDIDATES).join(',')].join('|')
+  return [PREFIX, kind, ufrag, pwd, base64url(fp), setup, mid, candidates.join(',')].join('|')
+}
+
+/**
+ * The addresses worth putting in a code, best first: Wi-Fi and wired before
+ * mobile data (the browser's network-cost), local before public, and IPv4
+ * before IPv6, which home networks route less reliably. A phone can list
+ * mobile-data and IPv6 addresses first, and a code only has room for a few.
+ */
+function pickCandidates(sdp: string): string[] {
+  const found: { entry: string; cost: number; rank: number; order: number }[] = []
+  for (const m of sdp.matchAll(/^a=candidate:\S+ 1 udp \d+ (\S+) (\d+) typ (host|srflx)(.*)$/gim)) {
+    const [, address, port, type, rest] = m
+    const entry = `${address} ${port}`
+    if (found.some((f) => f.entry === entry) || /^fe80:/i.test(address)) continue
+    const cost = Number(/network-cost (\d+)/.exec(rest)?.[1] ?? 50)
+    const ipv6 = address.includes(':')
+    const rank = (type.toLowerCase() === 'srflx' ? 4 : 0) + (ipv6 ? 2 : 0) + (address.endsWith('.local') ? 1 : 0)
+    found.push({ entry, cost, rank, order: found.length })
+  }
+  found.sort((a, b) => a.cost - b.cost || a.rank - b.rank || a.order - b.order)
+  return found.slice(0, MAX_CANDIDATES).map((f) => f.entry)
+}
+
+/** The kinds of address in a code, e.g. ["IPv4 (local)", "name (mDNS)"]. */
+function describe(code: string): string[] {
+  return (code.trim().split('|')[7] ?? '')
+    .split(',')
+    .filter(Boolean)
+    .map((candidate) => {
+      const address = candidate.split(' ')[0]
+      if (address.endsWith('.local')) return 'name (mDNS)'
+      if (address.includes(':')) return 'IPv6'
+      const local = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(address)
+      return local ? 'IPv4 (local)' : 'IPv4 (public)'
+    })
 }
 
 /** Rebuilds a session description from a code. Everything is checked: a code is something anyone can show. */

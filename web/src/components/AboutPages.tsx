@@ -184,10 +184,13 @@ function PrivacyPage({ onOpen }: PageProps) {
 
       <h3>Connect offline</h3>
       <p>
-        Connecting offline uses your camera only to read the other device’s QR code, and only while the scanner is
-        open; or it reads a photo of the code that you choose. Either way the picture is read on your device and never
-        recorded or sent anywhere. The codes contain what a direct
-        connection needs (local network addresses and one-time connection keys) and pass only between the two devices.
+        Connecting offline uses your camera to read the other device’s QR code, only while the scanner is open, or it
+        reads a photo of the code that you choose. Either way the picture is read on your device and never recorded or
+        sent anywhere. The camera also turns on for a moment when you show your own code: with it allowed, your browser
+        puts your device’s local network address in the code, which makes connecting more reliable. The codes contain
+        what a direct connection needs (network addresses and one-time connection keys) and pass only between the two
+        devices. When your device is online, your browser also asks Cloudflare’s STUN server for its public address, as
+        described above.
       </p>
 
       <h3>On your device</h3>

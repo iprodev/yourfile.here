@@ -2768,6 +2768,24 @@ a {
   justify-items: stretch;
 }
 
+.offline__details dl {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.75rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.offline__details dt {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.offline__details dd {
+  margin: 0 0 0.375rem;
+}
+
 .offline__field {
   min-height: 5.5rem;
   font-size: 0.8125rem;

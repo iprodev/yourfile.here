@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { encode } from 'uqr'
-import { OfflineCodeError, OfflineLink, codeKind } from '../lib/nearby/offline'
+import { OfflineCodeError, type OfflineDiagnostics, OfflineLink, codeKind } from '../lib/nearby/offline'
 import type { Nearby } from '../pages/useNearby'
 import { Icon } from './Icon'
 import { Modal } from './Modal'
@@ -14,7 +14,7 @@ type Step =
   | { name: 'answer'; code: string } // second device: show the reply, wait
   | { name: 'connecting' }
   | { name: 'connected'; peer: string }
-  | { name: 'failed' }
+  | { name: 'failed'; report?: OfflineDiagnostics }
 
 const CONNECT_TIMEOUT_MS = 20_000
 
@@ -47,7 +47,7 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
   // The first device has both codes now: it either connects soon or not at all.
   useEffect(() => {
     if (step.name !== 'connecting') return
-    const timer = window.setTimeout(() => setStep({ name: 'failed' }), CONNECT_TIMEOUT_MS)
+    const timer = window.setTimeout(() => setStep({ name: 'failed', report: link.current?.report() }), CONNECT_TIMEOUT_MS)
     return () => window.clearTimeout(timer)
   }, [step.name])
 
@@ -64,7 +64,7 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
     adoptOffline(next)
     next.on({
       closed: () => {
-        if (link.current === next) setStep((s) => (s.name === 'connected' ? s : { name: 'failed' }))
+        if (link.current === next) setStep((s) => (s.name === 'connected' ? s : { name: 'failed', report: next.report() }))
       },
     })
   }
@@ -72,6 +72,10 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
   async function showCode() {
     setWorking(true)
     setHint(null)
+    // With the camera allowed, phones put their real local addresses in the
+    // code instead of mDNS names, which some Wi-Fi networks don't pass on.
+    // It's needed anyway to scan the reply; if it's refused, carry on.
+    const camera = await openCamera()
     try {
       const { link: next, code } = await OfflineLink.invite()
       track(next)
@@ -79,6 +83,7 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
     } catch {
       setStep({ name: 'failed' })
     } finally {
+      camera?.getTracks().forEach((t) => t.stop())
       setWorking(false)
     }
   }
@@ -303,6 +308,7 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
             Check that both devices are on the same Wi-Fi or hotspot, then start again on both. Some networks keep
             devices apart, as guest Wi-Fi often does; a phone’s hotspot works instead.
           </p>
+          {step.report && <Details report={step.report} />}
           <div className="modal__actions">
             <button className="button button--quiet" onClick={close}>
               Close
@@ -322,6 +328,33 @@ export function OfflineConnect({ open, onClose, nearby }: { open: boolean; onClo
       )}
     </Modal>
   )
+}
+
+/** What each code carried and how far the connection got, to help find out why. */
+function Details({ report }: { report: OfflineDiagnostics }) {
+  const list = (items: string[]) => (items.length ? items.join(', ') : 'none')
+  return (
+    <details className="offline__paste offline__details">
+      <summary>Technical details</summary>
+      <dl>
+        <dt>This device’s code</dt>
+        <dd>{list(report.sent)}</dd>
+        <dt>The other device’s code</dt>
+        <dd>{list(report.received)}</dd>
+        <dt>Connection</dt>
+        <dd>{report.states.length ? report.states.join(' → ') : 'never started'}</dd>
+      </dl>
+    </details>
+  )
+}
+
+/** The camera, briefly; null if it isn't available or allowed. */
+async function openCamera(): Promise<MediaStream | null> {
+  try {
+    return (await navigator.mediaDevices?.getUserMedia({ video: true, audio: false })) ?? null
+  } catch {
+    return null
+  }
 }
 
 /** A QR code as crisp SVG, always dark on white so every camera reads it. */
