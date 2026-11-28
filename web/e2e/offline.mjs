@@ -23,6 +23,10 @@ const BASE = `http://${ADDR}`
 const CHROME = process.env.CHROME_PATH ?? '/usr/bin/google-chrome'
 
 console.log('offline')
+if (process.env.FORCE_RELAY === '1') {
+  console.log('  --  skipped: devices connected offline never use the relay')
+  process.exit(0)
+}
 if (!existsSync(BIN)) {
   console.log('  --  skipped: build the server first (make build)')
   process.exit(0)

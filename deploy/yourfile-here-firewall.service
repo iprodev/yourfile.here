@@ -1,0 +1,18 @@
+# Installed by ./yourfile (install and update) as
+# /etc/systemd/system/yourfile-here-firewall.service; removed by uninstall.
+[Unit]
+Description=yourfile.here: drop oversized and fragmented UDP from the TURN relay
+Documentation=file://__ROOT__/deploy/udp-guard.nft
+After=network-pre.target nftables.service
+# A restart of nftables.service may flush the whole ruleset; load ours again after it.
+PartOf=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=__NFT__ -f __ROOT__/deploy/udp-guard.nft
+ExecReload=__NFT__ -f __ROOT__/deploy/udp-guard.nft
+ExecStop=-__NFT__ delete table inet yourfile_here
+
+[Install]
+WantedBy=multi-user.target

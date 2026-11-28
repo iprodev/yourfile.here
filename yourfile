@@ -29,6 +29,9 @@ CF_API_BASE="${CF_API_BASE:-https://api.cloudflare.com/client/v4}"
 PROJECT="yourfile-here"
 IMAGE="yourfile-here:latest"
 TURN_IMAGE="yourfile-here-turn:latest"
+GUARD_UNIT="yourfile-here-firewall.service"
+GUARD_FILE="/etc/systemd/system/$GUARD_UNIT"
+GUARD_BRIDGE="yf-turn"
 ASSUME_YES=0
 PURGE=0
 
@@ -269,6 +272,51 @@ fw_open() { # fw_open RULE... (ufw style: 3478/udp, 49160:49200/udp)
   ok "Firewall: $* allowed"
 }
 
+# -------------------------------------------------------------- UDP guard ----
+# deploy/udp-guard.nft drops oversized and fragmented UDP coming out of the TURN
+# container's bridge (yf-turn), in its own nftables table "inet yourfile_here";
+# yourfile-here-firewall.service loads it at boot. Nothing else is touched.
+
+guard_possible() { command -v nft >/dev/null && command -v systemctl >/dev/null && [[ -d /run/systemd/system ]]; }
+guard_loaded() { nft list table inet yourfile_here >/dev/null 2>&1; }
+
+guard_install() { # writes the unit if it changed, then (re)loads the table
+  local unit
+  unit=$(sed -e "s|__ROOT__|$ROOT|g" -e "s|__NFT__|$(command -v nft)|g" "$ROOT/deploy/$GUARD_UNIT")
+  nft -c -f "$ROOT/deploy/udp-guard.nft" || return 1
+  if [[ ! -f "$GUARD_FILE" || "$(cat "$GUARD_FILE")" != "$unit" ]]; then
+    printf '%s\n' "$unit" >"$GUARD_FILE"
+    systemctl daemon-reload
+  fi
+  systemctl enable --quiet "$GUARD_UNIT" && systemctl restart "$GUARD_UNIT" && guard_loaded
+}
+
+guard_remove() {
+  if [[ -f "$GUARD_FILE" ]]; then
+    systemctl disable --now --quiet "$GUARD_UNIT" 2>/dev/null || true
+    rm -f "$GUARD_FILE"
+    systemctl daemon-reload
+  fi
+  nft delete table inet yourfile_here 2>/dev/null || true
+}
+
+guard_dropped() { # packets the guard has dropped since it was loaded
+  nft list table inet yourfile_here 2>/dev/null | awk '/counter packets/ {for (i = 1; i < NF; i++) if ($i == "packets") n += $(i + 1)} END {print n + 0}'
+}
+
+# The TURN bridge must be called yf-turn: free, or already this project's.
+bridge_free() {
+  ip link show "$GUARD_BRIDGE" >/dev/null 2>&1 || return 0
+  [[ "$(docker network inspect "${PROJECT}_turn" -f '{{index .Options "com.docker.network.bridge.name"}}' 2>/dev/null)" == "$GUARD_BRIDGE" ]]
+}
+
+# Whether the TURN network still has Docker's random bridge name (from before
+# the guard), so it has to be made again.
+turn_network_old() {
+  docker network inspect "${PROJECT}_turn" >/dev/null 2>&1 || return 1
+  [[ "$(docker network inspect "${PROJECT}_turn" -f '{{index .Options "com.docker.network.bridge.name"}}' 2>/dev/null)" != "$GUARD_BRIDGE" ]]
+}
+
 # ------------------------------------------------------------- cloudflare ----
 # The API token comes from CF_API_TOKEN. It's passed to curl on stdin, so it
 # never shows up in the process list, and it's never written to disk.
@@ -463,6 +511,76 @@ sys.exit(1)
 PY
 }
 
+turn_allocates() { # one authenticated relay session from 127.0.0.1:3478, freed again
+  # Prints "ok LIFETIME", "full" (coturn said 486), "auth CODE", "error CODE"
+  # or "silent". The secret goes to python through the environment only.
+  command -v python3 >/dev/null || { echo "unchecked"; return 0; }
+  TURN_SECRET=$(env_get TURN_SECRET) python3 - 2>/dev/null <<'PY' || true
+import base64, hashlib, hmac, os, socket, struct, sys, time
+
+host, port = "127.0.0.1", 3478
+secret = os.environ["TURN_SECRET"].encode()
+user = f"{int(time.time()) + 120}:doctor".encode()
+password = base64.b64encode(hmac.new(secret, user, hashlib.sha1).digest())
+MAGIC = 0x2112A442
+
+def attr(kind, value):
+    return struct.pack("!HH", kind, len(value)) + value + b"\0" * (-len(value) % 4)
+
+def message(method, attrs, key=None):
+    tid = os.urandom(12)
+    body = b"".join(attrs)
+    if key is not None:
+        head = struct.pack("!HHI", method, len(body) + 24, MAGIC) + tid
+        body += attr(0x0008, hmac.new(key, head + body, hashlib.sha1).digest())
+    return tid, struct.pack("!HHI", method, len(body), MAGIC) + tid + body
+
+def parse(data):
+    kind, length = struct.unpack("!HH", data[:4])
+    found, i = {}, 20
+    while i + 4 <= 20 + length:
+        t, n = struct.unpack("!HH", data[i:i + 4])
+        found.setdefault(t, data[i + 4:i + 4 + n])
+        i += 4 + n + (-n % 4)
+    return kind, found
+
+def ask(sock, method, attrs, key=None):
+    tid, packet = message(method, attrs, key)
+    for _ in range(3):
+        sock.sendto(packet, (host, port))
+        try:
+            data, _ = sock.recvfrom(4096)
+        except OSError:
+            continue
+        if data[8:20] == tid:
+            return parse(data)
+    return None, None
+
+def error_code(found):
+    v = found.get(0x0009, b"\0\0\0\0")
+    return v[2] * 100 + v[3]
+
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.settimeout(2)
+udp = attr(0x0019, bytes([17, 0, 0, 0]))
+kind, found = ask(s, 0x0003, [udp])
+if kind is None:
+    print("silent"); sys.exit(3)
+realm, nonce = found.get(0x0014, b""), found.get(0x0015, b"")
+key = hashlib.md5(user + b":" + realm + b":" + password).digest()
+creds = [attr(0x0006, user), attr(0x0014, realm), attr(0x0015, nonce)]
+kind, found = ask(s, 0x0003, [udp] + creds, key)
+if kind == 0x0103:
+    lifetime = struct.unpack("!I", found.get(0x000D, b"\0\0\0\0"))[0]
+    ask(s, 0x0004, [attr(0x000D, b"\0\0\0\0")] + creds, key)  # free it again
+    print(f"ok {lifetime}"); sys.exit(0)
+code = error_code(found or {})
+if code == 486:
+    print("full"); sys.exit(1)
+print(f"{'auth' if code in (401, 438) else 'error'} {code}"); sys.exit(2)
+PY
+}
+
 # A container that keeps crashing still "exists", so this watches TURN for a
 # few seconds and asks it for an answer. Says what's wrong and returns 1 if
 # it isn't working.
@@ -607,6 +725,7 @@ Then run the install again."
   [[ -n "$relay_min" ]] || die "Couldn't find 41 free UDP ports for TURN relaying."
   local relay_max=$((relay_min + 40))
   ok "TURN relay ports $relay_min-$relay_max (UDP)"
+  bridge_free || die "A network interface called $GUARD_BRIDGE already exists, and it isn't this project's. This installer names the TURN container's bridge that; stop here so nothing breaks."
 
   step "4/6  nginx"
   site_paths "$domain"
@@ -642,6 +761,13 @@ Then run the install again."
   else
     info "  • no firewall changes (no active ufw or firewalld found)"
   fi
+  if guard_possible; then
+    info "  • add the nftables table 'inet yourfile_here' and the service $GUARD_UNIT,"
+    info "    which loads it at boot: UDP leaving the TURN container larger than 1500 bytes,"
+    info "    or fragmented, is dropped (hosting companies treat that as an attack)"
+  else
+    info "  • no UDP guard (needs nft and systemd)"
+  fi
   info "Other containers, sites and firewall rules are not touched."
   ask_yes "Go ahead?" || die "Stopped. Nothing was changed."
 
@@ -663,6 +789,9 @@ Then run the install again."
 $(compose logs --tail 12 app 2>&1 | sed 's/^/    /')"
   ok "App is running"
   wait_turn || install_failed "The TURN server isn't working."
+  if guard_possible; then
+    if guard_install; then ok "UDP guard loaded ($GUARD_UNIT)"; else warn "Couldn't load the UDP guard (deploy/udp-guard.nft). Everything else works; run: sudo ./yourfile doctor"; fi
+  fi
 
   local crt="" key=""
   if ((tls)); then
@@ -793,6 +922,11 @@ cmd_update() {
   fi
 
   step "Rebuilding and restarting the app"
+  if turn_network_old; then
+    bridge_free || die "A network interface called $GUARD_BRIDGE already exists, and it isn't this project's. The TURN container's bridge needs that name; nothing was changed."
+    info "The TURN network gets a fixed bridge name ($GUARD_BRIDGE), so this project's containers and networks are made again (a few seconds' pause)."
+    compose down
+  fi
   compose up -d --build
   wait_healthy "$port" 90 || die "The new version didn't come up. See: sudo ./yourfile logs"
   ok "App is running"
@@ -803,6 +937,9 @@ cmd_update() {
     ok "TURN server restarted with its new settings"
   fi
   wait_turn || die "The TURN server isn't working after the update. See: sudo ./yourfile logs"
+  if guard_possible; then
+    if guard_install; then ok "UDP guard loaded ($GUARD_UNIT)"; else warn "Couldn't load the UDP guard (deploy/udp-guard.nft); see: sudo ./yourfile doctor"; fi
+  fi
 
   SITE_FILE=$(env_get NGINX_SITE) SITE_LINK=$(env_get NGINX_LINK)
   if [[ -n "$SITE_FILE" && -f "$SITE_FILE" ]]; then
@@ -836,7 +973,7 @@ cmd_uninstall() {
   site=$(env_get NGINX_SITE)
   link=$(env_get NGINX_LINK)
   fw=$(env_get FIREWALL)
-  info "This removes yourfile.here's containers, its nginx site${fw:+ and its firewall ports}."
+  info "This removes yourfile.here's containers, its nginx site, its UDP guard${fw:+ and its firewall ports}."
   info "Other apps are not touched.$( ((PURGE)) && echo ' Settings (.env) are deleted too.')"
   ask_yes "Uninstall?" || die "Stopped. Nothing was changed."
 
@@ -844,6 +981,10 @@ cmd_uninstall() {
   compose down --remove-orphans || true
   docker image rm "$IMAGE" "$TURN_IMAGE" >/dev/null 2>&1 || true
   ok "Containers removed"
+  if [[ -f "$GUARD_FILE" ]] || guard_loaded; then
+    guard_remove
+    ok "UDP guard removed ($GUARD_UNIT and the nftables table)"
+  fi
 
   if [[ -n "$site" && -f "$site" ]]; then
     rm -f "$site" ${link:+"$link"}
@@ -972,6 +1113,28 @@ cmd_doctor() {
       2) ok "TURN server is running" ;;
       *) problem "The TURN server runs but doesn't answer on port 3478." "sudo ./yourfile logs" ;;
     esac
+    local relay
+    relay=$(turn_allocates)
+    case $relay in
+      ok*) ok "TURN hands out relay sessions (each lasts ${relay#ok }s unless refreshed)" ;;
+      full) problem "The relay is full: TURN refused a new session (486). Connections that need the relay fail until sessions end." \
+        "sudo docker compose -f $ROOT/docker-compose.yml logs turn | grep turn-entrypoint   (with the queue the limits are user/total quota and the relay ports TURN_MIN_PORT-TURN_MAX_PORT; without it also TURN_FALLBACK_MAX_BPS, see .env.example)" ;;
+      auth*) problem "TURN refuses the app's credentials (${relay#auth })." "TURN_SECRET in .env must be the same for both containers: sudo ./yourfile update" ;;
+      unchecked) ;;
+      *) problem "TURN didn't hand out a relay session (${relay})." "sudo ./yourfile logs" ;;
+    esac
+  fi
+  if guard_possible; then
+    if guard_loaded && systemctl is-enabled --quiet "$GUARD_UNIT" 2>/dev/null; then
+      ok "UDP guard is loaded and starts at boot ($(guard_dropped) oversized or fragmented packets dropped so far)"
+    else
+      problem "The UDP guard isn't loaded, or won't load at boot." "sudo ./yourfile update"
+    fi
+    if ip link show "$GUARD_BRIDGE" >/dev/null 2>&1; then
+      ok "TURN traffic goes through the $GUARD_BRIDGE bridge"
+    else
+      problem "The TURN container's bridge isn't called $GUARD_BRIDGE, so the UDP guard can't see its traffic." "sudo ./yourfile update"
+    fi
   fi
   if [[ -f "$site" ]]; then ok "nginx site is in place ($site)"; else problem "The nginx site is missing." "sudo ./yourfile update"; fi
   if nginx -t >/dev/null 2>&1; then ok "nginx configuration is valid"; else problem "nginx's configuration has an error." "sudo nginx -t   (it names the file and line)"; fi

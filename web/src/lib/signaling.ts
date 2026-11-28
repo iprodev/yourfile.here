@@ -71,6 +71,21 @@ export function loadIceServers(): Promise<RTCIceServer[]> {
   return iceCache.servers
 }
 
+export const isRelayServer = (server: RTCIceServer) =>
+  (Array.isArray(server.urls) ? server.urls : [server.urls]).some((url) => /^turns?:/i.test(url))
+
+/**
+ * Fresh TURN credentials for one connection that needs the relay. Each
+ * connection gets its own, so the relay's per-credential limit (user-quota)
+ * counts per connection, not per page. Empty if there are none to be had.
+ */
+export function loadRelayServers(): Promise<RTCIceServer[]> {
+  return fetch('/api/config', { cache: 'no-store' })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((config) => (Array.isArray(config?.iceServers) ? (config.iceServers as RTCIceServer[]).filter(isRelayServer) : []))
+    .catch(() => [])
+}
+
 /** Runs async work strictly in arrival order. */
 export class SerialQueue {
   private tail: Promise<void> = Promise.resolve()

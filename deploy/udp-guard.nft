@@ -1,0 +1,24 @@
+# yourfile.here: the TURN relay may only send ordinary-sized, unfragmented UDP.
+#
+# WebRTC keeps its packets around 1,200 bytes, but a relay passes on whatever
+# a client gives it, and hosting companies (OVHcloud among them) treat
+# fragmented UDP as an attack. This drops UDP that comes out of the TURN
+# container's bridge (yf-turn, named in docker-compose.yml) when it's a
+# fragment or larger than 1,500 bytes. The kernel reassembles fragments for
+# connection tracking before this runs, so an oversized datagram is caught by
+# its length either way.
+#
+# Loaded at boot by yourfile-here-firewall.service. It only ever touches its
+# own table; everything else passes on to the rest of the firewall unchanged.
+
+table inet yourfile_here
+delete table inet yourfile_here
+
+table inet yourfile_here {
+	chain forward {
+		type filter hook forward priority -10; policy accept;
+		iifname "yf-turn" ip protocol udp ip frag-off & 0x3fff != 0 counter drop comment "IPv4 fragment"
+		iifname "yf-turn" meta nfproto ipv6 exthdr frag exists counter drop comment "IPv6 fragment"
+		iifname "yf-turn" meta l4proto udp meta length > 1500 counter drop comment "larger than 1500 bytes"
+	}
+}

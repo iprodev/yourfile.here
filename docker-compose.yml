@@ -65,6 +65,7 @@ services:
       # see .env.example.
       TURN_BANDWIDTH: ${TURN_BANDWIDTH:-800}
       TURN_MAX_BPS: ${TURN_MAX_BPS:-25000000}
+      TURN_FALLBACK_MAX_BPS: ${TURN_FALLBACK_MAX_BPS:-}
     command:
       - -c
       - /etc/coturn/turnserver.conf
@@ -89,4 +90,8 @@ services:
 
 networks:
   app: {}
-  turn: {}
+  turn:
+    driver_opts:
+      # A fixed name for the TURN container's bridge, so the UDP guard
+      # (deploy/udp-guard.nft) can tell its traffic apart.
+      com.docker.network.bridge.name: yf-turn

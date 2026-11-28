@@ -10,8 +10,13 @@
 # speed when the relay isn't busy, and the relay never takes more than its
 # share of the server's connection. Packets wait in the queue instead of being
 # dropped: coturn's own limits drop them, and a transfer then slows to about
-# half the limit. If the queue can't be set up, coturn's own limits are used
-# instead. TURN_MAX_BPS caps one relay session (bytes per second).
+# half the limit. TURN_MAX_BPS caps one relay session (bytes per second).
+#
+# If the queue can't be set up, coturn's own limits are used instead: the
+# total becomes --bps-capacity, and each session reserves TURN_FALLBACK_MAX_BPS
+# of it when it starts (by default a 32nd, so 32 sessions at once); when it's
+# all reserved, coturn refuses new sessions (486). With the queue, sessions
+# reserve nothing.
 #
 # Peers. When both browsers use the relay, each one's peer is the other's
 # relay address on this server. coturn maps that public address back to the
@@ -64,16 +69,17 @@ shape() {
 
 rate=${TURN_BANDWIDTH:-800}
 session=${TURN_MAX_BPS:-25000000}
+fallback=${TURN_FALLBACK_MAX_BPS:-}
 [[ "$rate" =~ ^[0-9]+$ ]] || rate=800
 [[ "$session" =~ ^[0-9]+$ ]] || session=25000000
+[[ "$fallback" =~ ^[1-9][0-9]*$ ]] || fallback=$((rate * 125000 / 32))
 limits=(--max-bps="$session")
 if ((rate > 0)); then
   if dev=$(shape "$rate" 2>/dev/null); then
     echo "turn-entrypoint: relay traffic queued to $rate Mbit/s on $dev"
   else
-    # Each session reserves its share of the total when it starts.
-    limits=(--max-bps=5000000 --bps-capacity=$((rate * 125000)))
-    echo "turn-entrypoint: couldn't set up the queue; using coturn's own limits instead (5 MB/s per session, $rate Mbit/s in total)" >&2
+    limits=(--max-bps="$fallback" --bps-capacity=$((rate * 125000)))
+    echo "turn-entrypoint: couldn't set up the queue; using coturn's own limits instead ($fallback bytes/s per session, $rate Mbit/s in total, $((rate * 125000 / fallback)) sessions at once)" >&2
   fi
 fi
 

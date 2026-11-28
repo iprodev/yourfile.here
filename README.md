@@ -40,7 +40,7 @@ Files never touch the server. The server only introduces the two devices to each
 
 This takes about 15 minutes. You copy and paste a few commands; the installer does the rest and **asks before it changes anything**.
 
-It is safe on a server that already runs other websites or apps. It only adds its own containers, one nginx site and firewall rules for its own ports. It never restarts nginx, never touches other containers, and checks afterwards that your other sites still answer exactly as before.
+It is safe on a server that already runs other websites or apps. It only adds its own containers, one nginx site, firewall rules for its own ports, and its own small nftables table (with a service that loads it at boot) that stops the relay from sending oversized or fragmented UDP. It never restarts nginx, never touches other containers, and checks afterwards that your other sites still answer exactly as before.
 
 ### What you need
 
@@ -202,7 +202,7 @@ Run these from the app's folder: `cd /opt/yourfile.here`
 | `sudo ./yourfile https` | Switches an install that uses Flexible to Full (strict). Asks for the API token from Step 1b. |
 | `sudo ./yourfile update` | Gets the newest version and restarts only this app. Links that are open at that moment stop working, so update when nobody is sending. Open and installed apps then switch to the new version by themselves (see [Updates](#updates)). |
 | `sudo ./yourfile logs` | Shows what the app is doing. Press **Ctrl+C** to stop watching. |
-| `sudo ./yourfile uninstall` | Removes the app, its nginx site and its firewall rules. Your settings are kept in case you reinstall. |
+| `sudo ./yourfile uninstall` | Removes the app, its nginx site, its UDP guard and its firewall rules. Your settings are kept in case you reinstall. |
 | `sudo ./yourfile uninstall --purge` | The same, and also deletes the settings |
 | `./yourfile version` | Shows the installed version |
 

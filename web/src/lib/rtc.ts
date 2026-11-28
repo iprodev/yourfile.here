@@ -1,13 +1,10 @@
-import { SerialQueue, type SignalData } from './signaling'
+import { SerialQueue, type SignalData, isRelayServer, loadRelayServers } from './signaling'
 
 // A direct connection normally forms within a second or two. Past this, the
 // side that made the offer brings in the relay.
 const DIRECT_MS = 4_000
 // Once the relay is in, how long a connection may take before it counts as failed.
 const RELAY_MS = 20_000
-
-const isRelay = (server: RTCIceServer) =>
-  (Array.isArray(server.urls) ? server.urls : [server.urls]).some((url) => /^turns?:/i.test(url))
 
 /**
  * An RTCPeerConnection wired to a signaling callback, with ordered signal handling.
@@ -17,6 +14,8 @@ const isRelay = (server: RTCIceServer) =>
  * direct attempt fails, the offering side adds the relay and restarts ICE.
  * The answering side adds it when that second offer arrives. So the relay is
  * only used, and only holds a relay session, when a connection needs it.
+ * Each side then fetches fresh TURN credentials for this connection alone
+ * (falling back to the ones it was given).
  */
 export class PeerLink {
   readonly pc: RTCPeerConnection
@@ -34,7 +33,7 @@ export class PeerLink {
     private readonly onFailed: () => void,
   ) {
     this.servers = iceServers
-    const direct = iceServers.filter((s) => !isRelay(s))
+    const direct = iceServers.filter((s) => !isRelayServer(s))
     this.relayed = direct.length === iceServers.length
     this.pc = new RTCPeerConnection({ iceServers: direct })
     this.pc.onicecandidate = (e) => send({ candidate: e.candidate ? e.candidate.toJSON() : null })
@@ -67,8 +66,8 @@ export class PeerLink {
         // A second offer is the other side bringing in the relay (an ICE
         // restart): answer with relay addresses too.
         if (data.sdp.type === 'offer' && this.pc.remoteDescription && !this.relayed) {
-          this.useRelay()
           this.startTimer(RELAY_MS, () => this.fail())
+          await this.useRelay()
         }
         await this.pc.setRemoteDescription(data.sdp)
         if (data.sdp.type === 'offer') {
@@ -95,19 +94,22 @@ export class PeerLink {
     this.stopTimer()
     this.signals.push(async () => {
       if (this.relayed || this.done || this.connected()) return
-      this.useRelay()
       this.startTimer(RELAY_MS, () => this.fail())
+      await this.useRelay()
       await this.pc.setLocalDescription(await this.pc.createOffer({ iceRestart: true }))
       this.send({ sdp: this.pc.localDescription!.toJSON() })
     })
   }
 
-  private useRelay(): void {
+  private async useRelay(): Promise<void> {
     this.relayed = true
+    const fresh = await loadRelayServers()
+    const relay = fresh.length ? fresh : this.servers.filter(isRelayServer)
+    const direct = this.servers.filter((s) => !isRelayServer(s))
     // Certificates can't change; leaving them out keeps the ones in use.
     const { certificates: _kept, ...config } = this.pc.getConfiguration()
     try {
-      this.pc.setConfiguration({ ...config, iceServers: this.servers })
+      this.pc.setConfiguration({ ...config, iceServers: [...direct, ...relay] })
     } catch {
       // A browser that can't add servers later carries on without the relay.
     }

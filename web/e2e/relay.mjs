@@ -1,13 +1,17 @@
 // The relay, with the production coturn settings (deploy/turnserver.conf):
-// it answers TURN and ignores STUN, a direct connection never touches it,
-// and a connection that can't go direct switches to it by itself.
+// it answers TURN and ignores STUN, a direct connection never touches it, a
+// connection that can't go direct switches to it by itself, and the link and
+// nearby suites pass with every byte relayed. coturn runs with the limits the
+// TURN container falls back to without its queue (each session reserves a
+// 32nd of 800 Mbit/s), and production's 41 relay ports, so a change that
+// makes connections hold more relay sessions than they should fails here.
 //
 // Runs its own coturn (needs `turnserver` installed) and server
 // (bin/yourfile-here, built by `make build`); skipped when either is missing.
 //
 //   node e2e/relay.mjs
 import assert from 'node:assert/strict'
-import { execSync, spawn } from 'node:child_process'
+import { execSync, spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { createSocket } from 'node:dgram'
 import { existsSync, readFileSync } from 'node:fs'
@@ -22,6 +26,10 @@ const ADDR = '127.0.0.1:18093'
 const BASE = `http://${ADDR}`
 
 console.log('relay')
+if (process.env.FORCE_RELAY === '1') {
+  console.log('  --  skipped: runs its own relay-only checks against its own coturn')
+  process.exit(0)
+}
 const turnserver = (() => {
   try {
     return execSync('command -v turnserver', { shell: '/bin/sh' }).toString().trim()
@@ -60,8 +68,8 @@ const turn = spawn(
     `--static-auth-secret=${secret}`,
     '--min-port=49160',
     '--max-port=49200',
-    '--max-bps=5000000',
-    '--bps-capacity=60000000',
+    '--max-bps=3125000',
+    '--bps-capacity=100000000',
     `--pidfile=${join(dir, 'turn.pid')}`,
     '--verbose',
   ],
@@ -168,6 +176,21 @@ try {
   const relayed = await transfer('Relayed', true)
   assert.ok(relayed.relaySessions > 0, 'no relay session opened')
   ok(`with direct blocked it switched to the relay and arrived intact (asked after ${relayed.seconds.toFixed(1)} s)`)
+
+  // 4. The whole link and nearby suites, every byte through the relay.
+  for (const suite of ['link', 'nearby']) {
+    const run = spawnSync(process.execPath, [fileURLToPath(new URL(`./${suite}.mjs`, import.meta.url))], {
+      env: { ...process.env, FORCE_RELAY: '1', BASE_URL: BASE },
+      encoding: 'utf8',
+      timeout: 600_000,
+    })
+    const passed = (run.stdout.match(/^ {2}ok /gm) ?? []).length
+    if (run.status !== 0) {
+      process.stdout.write(run.stdout + run.stderr)
+      throw new Error(`${suite} suite failed relay-only`)
+    }
+    ok(`the ${suite} suite passed relay-only (${passed} checks)`)
+  }
 } finally {
   await browser.close()
   server.kill('SIGKILL')

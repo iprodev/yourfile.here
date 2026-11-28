@@ -24,12 +24,13 @@ Follow the manual phases only if the installer can't be used, and get the owner'
 
 This project owns only:
 
-- the Docker Compose project `yourfile-here` (services `app` and `turn`, the `yourfile-here:latest` and `yourfile-here-turn:latest` images and the `yourfile-here_*` networks)
+- the Docker Compose project `yourfile-here` (services `app` and `turn`, the `yourfile-here:latest` and `yourfile-here-turn:latest` images and the `yourfile-here_*` networks, including the TURN network's bridge `yf-turn`)
 - one nginx site file for `yourfile.here` (and its `sites-enabled` symlink)
 - firewall allow rules for the TURN ports, if a firewall is active
+- the nftables table `inet yourfile_here` (the UDP guard, `deploy/udp-guard.nft`: drops UDP leaving `yf-turn` that is fragmented or larger than 1500 bytes) and the systemd unit `yourfile-here-firewall.service` that loads it at boot (`/etc/systemd/system/yourfile-here-firewall.service`)
 - this repository directory and its `.env`
 
-Everything else on the server belongs to someone else. Never stop, restart, remove or edit other containers, images, volumes, networks, systemd services, nginx files or firewall rules.
+Everything else on the server belongs to someone else. Never stop, restart, remove or edit other containers, images, volumes, networks, systemd services, nginx files or firewall rules, or other nftables tables (only ever `nft ... table inet yourfile_here`, never `nft flush ruleset`).
 
 Never run:
 
@@ -117,16 +118,18 @@ sudo docker compose logs --tail 20 turn
 
 Re-run the Phase 1 baseline for every other site and confirm nothing changed. Report the results.
 
-From a machine with Chrome, `FORCE_RELAY=1 BASE_URL=https://yourfile.here npm --prefix web run e2e` proves TURN works end to end.
+From a machine with Chrome, `FORCE_RELAY=1 BASE_URL=https://yourfile.here npm --prefix web run e2e` proves TURN works end to end: the link, nearby and app suites run with every byte relayed (the offline and relay suites skip themselves). `sudo ./yourfile doctor` also asks the relay for a session and reports when it's full (486), and checks the UDP guard.
 
 ### Rollback
 
-`sudo ./yourfile uninstall` removes the containers, the nginx site (then tests and reloads nginx) and the firewall rules recorded in `.env`. By hand:
+`sudo ./yourfile uninstall` removes the containers, the nginx site (then tests and reloads nginx), the UDP guard and the firewall rules recorded in `.env`. By hand:
 
 ```sh
 sudo docker compose down
 sudo rm /etc/nginx/sites-enabled/yourfile.here /etc/nginx/sites-available/yourfile.here
 sudo nginx -t && sudo systemctl reload nginx
+sudo systemctl disable --now yourfile-here-firewall.service    # also deletes table inet yourfile_here
+sudo rm /etc/systemd/system/yourfile-here-firewall.service && sudo systemctl daemon-reload
 sudo ufw delete allow 3478/tcp; sudo ufw delete allow 3478/udp; sudo ufw delete allow 49160:49200/udp
 ```
 
