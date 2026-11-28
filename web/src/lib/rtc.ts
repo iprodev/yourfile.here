@@ -1,23 +1,62 @@
 import { SerialQueue, type SignalData } from './signaling'
 
-/** An RTCPeerConnection wired to a signaling callback, with ordered signal handling. */
+// A direct connection normally forms within a second or two. Past this, the
+// side that made the offer brings in the relay.
+const DIRECT_MS = 4_000
+// Once the relay is in, how long a connection may take before it counts as failed.
+const RELAY_MS = 20_000
+
+const isRelay = (server: RTCIceServer) =>
+  (Array.isArray(server.urls) ? server.urls : [server.urls]).some((url) => /^turns?:/i.test(url))
+
+/**
+ * An RTCPeerConnection wired to a signaling callback, with ordered signal handling.
+ *
+ * It tries a direct connection first and only brings in the TURN relay when
+ * that doesn't work: after DIRECT_MS without a connection, or when the
+ * direct attempt fails, the offering side adds the relay and restarts ICE.
+ * The answering side adds it when that second offer arrives. So the relay is
+ * only used, and only holds a relay session, when a connection needs it.
+ */
 export class PeerLink {
   readonly pc: RTCPeerConnection
   private readonly signals = new SerialQueue()
+  private readonly servers: RTCIceServer[]
+  // The relay is in use, or there is none to add.
+  private relayed: boolean
+  private offerer = false
+  private timer = 0
+  private done = false
 
   constructor(
     iceServers: RTCIceServer[],
     private readonly send: (data: SignalData) => void,
-    onFailed: () => void,
+    private readonly onFailed: () => void,
   ) {
-    this.pc = new RTCPeerConnection({ iceServers })
+    this.servers = iceServers
+    const direct = iceServers.filter((s) => !isRelay(s))
+    this.relayed = direct.length === iceServers.length
+    this.pc = new RTCPeerConnection({ iceServers: direct })
     this.pc.onicecandidate = (e) => send({ candidate: e.candidate ? e.candidate.toJSON() : null })
+    // Older browsers without connectionState only report the ICE state.
+    this.pc.oniceconnectionstatechange = () => {
+      if (this.connected()) this.stopTimer()
+    }
     this.pc.onconnectionstatechange = () => {
-      if (this.pc.connectionState === 'failed') onFailed()
+      const state = this.pc.connectionState
+      if (state === 'connected') {
+        this.stopTimer()
+      } else if (state === 'failed') {
+        if (this.relayed) this.fail()
+        else if (this.offerer) this.addRelay()
+        // The answering side waits for the other side's offer with the relay.
+        else this.startTimer(RELAY_MS, () => this.fail())
+      }
     }
   }
 
   async offer(): Promise<void> {
+    this.offerer = true
     await this.pc.setLocalDescription(await this.pc.createOffer())
     this.send({ sdp: this.pc.localDescription!.toJSON() })
   }
@@ -25,10 +64,18 @@ export class PeerLink {
   handle(data: SignalData): void {
     this.signals.push(async () => {
       if ('sdp' in data) {
+        // A second offer is the other side bringing in the relay (an ICE
+        // restart): answer with relay addresses too.
+        if (data.sdp.type === 'offer' && this.pc.remoteDescription && !this.relayed) {
+          this.useRelay()
+          this.startTimer(RELAY_MS, () => this.fail())
+        }
         await this.pc.setRemoteDescription(data.sdp)
         if (data.sdp.type === 'offer') {
           await this.pc.setLocalDescription(await this.pc.createAnswer())
           this.send({ sdp: this.pc.localDescription!.toJSON() })
+        } else if (data.sdp.type === 'answer' && !this.relayed && !this.connected()) {
+          this.startTimer(DIRECT_MS, () => this.addRelay())
         }
       } else if (data.candidate) {
         await this.pc.addIceCandidate(data.candidate).catch(() => {})
@@ -37,7 +84,57 @@ export class PeerLink {
   }
 
   close(): void {
+    this.done = true
+    this.stopTimer()
     this.pc.close()
+  }
+
+  /** Offering side: add the relay and restart ICE, unless it connected directly meanwhile. */
+  private addRelay(): void {
+    if (this.relayed || this.done) return
+    this.stopTimer()
+    this.signals.push(async () => {
+      if (this.relayed || this.done || this.connected()) return
+      this.useRelay()
+      this.startTimer(RELAY_MS, () => this.fail())
+      await this.pc.setLocalDescription(await this.pc.createOffer({ iceRestart: true }))
+      this.send({ sdp: this.pc.localDescription!.toJSON() })
+    })
+  }
+
+  private useRelay(): void {
+    this.relayed = true
+    // Certificates can't change; leaving them out keeps the ones in use.
+    const { certificates: _kept, ...config } = this.pc.getConfiguration()
+    try {
+      this.pc.setConfiguration({ ...config, iceServers: this.servers })
+    } catch {
+      // A browser that can't add servers later carries on without the relay.
+    }
+  }
+
+  private startTimer(ms: number, then: () => void): void {
+    this.stopTimer()
+    this.timer = window.setTimeout(() => {
+      if (!this.connected()) then()
+    }, ms)
+  }
+
+  private connected(): boolean {
+    const state = this.pc.connectionState
+    if (state) return state === 'connected'
+    return this.pc.iceConnectionState === 'connected' || this.pc.iceConnectionState === 'completed'
+  }
+
+  private stopTimer(): void {
+    window.clearTimeout(this.timer)
+  }
+
+  private fail(): void {
+    if (this.done) return
+    this.done = true
+    this.stopTimer()
+    this.onFailed()
   }
 }
 

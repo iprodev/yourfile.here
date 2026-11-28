@@ -303,4 +303,6 @@ To release: change `VERSION` (it's the version people see in **About**), commit,
 
 ---
 
+Contact: [info@yourfile.here](mailto:info@yourfile.here)
+
 © 2026 yourfile.here

@@ -13,8 +13,8 @@ export function isAboutPage(value: string | undefined): value is AboutPage {
   return value === 'what' || value === 'privacy' || value === 'terms'
 }
 
-/** An email address for questions and data requests. Shown in Privacy and Terms of use when set. */
-export const CONTACT = ''
+/** The email address for questions, data requests and notices (also the EU DSA point of contact). */
+export const CONTACT = 'info@yourfile.here'
 const UPDATED = '28 November 2026'
 
 interface SheetProps {
@@ -113,6 +113,9 @@ function WhatPage({ onOpen }: PageProps) {
       <p className="prose__meta">
         How your data is handled: <PageLink to="privacy" onOpen={onOpen}>Privacy</PageLink>. The rules for using it:{' '}
         <PageLink to="terms" onOpen={onOpen}>Terms of use</PageLink>.
+      </p>
+      <p className="prose__meta">
+        Contact: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
       </p>
       <p className="prose__meta">
         Version {__APP_VERSION__}. © {new Date().getFullYear()} yourfile.here
@@ -289,7 +292,13 @@ function TermsPage({ onOpen }: PageProps) {
         </PageLink>
         .
       </p>
-      <Contact before="Questions? Write to" />
+
+      <h3>Contact</h3>
+      <p>
+        Write to <a href={`mailto:${CONTACT}`}>{CONTACT}</a>, in English or Swedish, with questions, reports of misuse or
+        legal notices. This address is also our single point of contact for users and for authorities under the EU
+        Digital Services Act (articles 11 and 12).
+      </p>
     </article>
   )
 }

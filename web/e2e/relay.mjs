@@ -1,0 +1,181 @@
+// The relay, with the production coturn settings (deploy/turnserver.conf):
+// it answers TURN and ignores STUN, a direct connection never touches it,
+// and a connection that can't go direct switches to it by itself.
+//
+// Runs its own coturn (needs `turnserver` installed) and server
+// (bin/yourfile-here, built by `make build`); skipped when either is missing.
+//
+//   node e2e/relay.mjs
+import assert from 'node:assert/strict'
+import { execSync, spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { createSocket } from 'node:dgram'
+import { existsSync, readFileSync } from 'node:fs'
+import { networkInterfaces } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { clickText, launch, makeFile, newPage, ok, savedBytes, scratchDir, sha256 } from './helpers.mjs'
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url))
+const BIN = join(ROOT, 'bin/yourfile-here')
+const ADDR = '127.0.0.1:18093'
+const BASE = `http://${ADDR}`
+
+console.log('relay')
+const turnserver = (() => {
+  try {
+    return execSync('command -v turnserver', { shell: '/bin/sh' }).toString().trim()
+  } catch {
+    return ''
+  }
+})()
+if (!turnserver || !existsSync(BIN)) {
+  console.log(`  --  skipped: ${turnserver ? 'build the server first (make build)' : 'coturn (turnserver) is not installed'}`)
+  process.exit(0)
+}
+
+// The machine's own network address: browsers don't use loopback relay
+// addresses, so the relay has to sit on a real interface.
+const HOST =
+  Object.values(networkInterfaces())
+    .flat()
+    .find((a) => a?.family === 'IPv4' && !a.internal)?.address ?? '127.0.0.1'
+
+const { dir, cleanup } = scratchDir()
+const secret = randomBytes(16).toString('hex')
+const turnLog = join(dir, 'turn.log')
+const turn = spawn(
+  'sh',
+  [
+    '-c',
+    `exec "$0" "$@" > "${turnLog}" 2>&1`,
+    turnserver,
+    '-c',
+    join(ROOT, 'deploy/turnserver.conf'),
+    `--listening-ip=${HOST}`,
+    `--relay-ip=${HOST}`,
+    // Production relays only to public addresses; here both ends are this machine.
+    `--allowed-peer-ip=${HOST}`,
+    '--realm=e2e.local',
+    `--static-auth-secret=${secret}`,
+    '--min-port=49160',
+    '--max-port=49200',
+    '--max-bps=5000000',
+    '--bps-capacity=60000000',
+    `--pidfile=${join(dir, 'turn.pid')}`,
+    '--verbose',
+  ],
+  { stdio: 'ignore' },
+)
+const server = spawn(BIN, [], {
+  env: {
+    ...process.env,
+    ADDR,
+    ICE_SERVERS: '[]',
+    TURN_URLS: `turn:${HOST}:3478?transport=udp,turn:${HOST}:3478?transport=tcp`,
+    TURN_SECRET: secret,
+  },
+  stdio: 'ignore',
+})
+const allocations = () => (readFileSync(turnLog, 'utf8').match(/ALLOCATE processed, success/g) ?? []).length
+
+/** Sends one STUN-format request to coturn; resolves with the answer's message type, or null. */
+function ask(type, attrs = Buffer.alloc(0)) {
+  return new Promise((resolve) => {
+    const socket = createSocket('udp4')
+    const head = Buffer.alloc(20)
+    head.writeUInt16BE(type, 0)
+    head.writeUInt16BE(attrs.length, 2)
+    head.writeUInt32BE(0x2112a442, 4)
+    randomBytes(12).copy(head, 8)
+    const timer = setTimeout(() => {
+      socket.close()
+      resolve(null)
+    }, 1500)
+    socket.on('message', (msg) => {
+      clearTimeout(timer)
+      socket.close()
+      resolve(msg.subarray(8, 20).equals(head.subarray(8, 20)) ? msg.readUInt16BE(0) : -1)
+    })
+    socket.send(Buffer.concat([head, attrs]), 3478, HOST)
+  })
+}
+
+const browser = await launch()
+try {
+  for (let i = 0; i < 50; i++) {
+    try {
+      if ((await fetch(`${BASE}/healthz`)).ok && (await ask(0x0003)) !== null) break
+    } catch {
+      // not up yet
+    }
+    await new Promise((r) => setTimeout(r, 100))
+  }
+
+  // 1. TURN only: no answer to STUN (what reflection attacks need), and a
+  //    request for a relay without credentials gets "401", which is also
+  //    what `./yourfile doctor` checks.
+  assert.equal(await ask(0x0001), null, 'coturn answered a STUN binding request')
+  const udp = Buffer.from([0x00, 0x19, 0x00, 0x04, 17, 0, 0, 0]) // REQUESTED-TRANSPORT: UDP
+  assert.equal(await ask(0x0003, udp), 0x0113)
+  ok('coturn ignores STUN and asks for credentials for TURN')
+
+  async function transfer(label, directBlocked) {
+    const pages = []
+    for (const name of [`${label} A`, `${label} B`]) {
+      const page = await newPage(await browser.createBrowserContext(), { name })
+      if (directBlocked) {
+        // Only relay addresses get through, as between two strict NATs.
+        await page.evaluateOnNewDocument(() => {
+          const direct = / typ (host|srflx|prflx)/
+          const add = RTCPeerConnection.prototype.addIceCandidate
+          RTCPeerConnection.prototype.addIceCandidate = function (c) {
+            return c && direct.test(c.candidate ?? '') ? Promise.resolve() : add.call(this, c)
+          }
+          const setRemote = RTCPeerConnection.prototype.setRemoteDescription
+          RTCPeerConnection.prototype.setRemoteDescription = function (d) {
+            const sdp = d?.sdp?.replace(/^a=candidate:.* typ (host|srflx|prflx).*\r\n/gm, '')
+            return setRemote.call(this, d && { type: d.type, sdp })
+          }
+        })
+      }
+      await page.goto(`${BASE}/#nearby`)
+      pages.push(page)
+    }
+    const [a, b] = pages
+    const before = allocations()
+    const tile = await (await a.waitForSelector(`.device ::-p-text(${label} B)`, { timeout: 15_000 })).evaluateHandle(
+      (n) => n.closest('.device'),
+    )
+    const file = makeFile(dir, `${label}.bin`, 2_000_000)
+    const t0 = Date.now()
+    await (await tile.$('input[type=file]')).uploadFile(file.path)
+    await b.waitForSelector('dialog.incoming[open]', { timeout: 45_000 })
+    const seconds = (Date.now() - t0) / 1000
+    await clickText(b, 'Save file', 'dialog.incoming[open]')
+    assert.equal(sha256(await savedBytes(b)), file.sha)
+    const relaySessions = allocations() - before
+    for (const page of pages) await page.close()
+    return { seconds, relaySessions }
+  }
+
+  // 2. A direct connection never takes a relay session.
+  const direct = await transfer('Direct', false)
+  assert.equal(direct.relaySessions, 0)
+  ok('a direct transfer arrived and opened no relay session')
+
+  // 3. When direct can't work, the relay comes in after a few seconds.
+  const relayed = await transfer('Relayed', true)
+  assert.ok(relayed.relaySessions > 0, 'no relay session opened')
+  ok(`with direct blocked it switched to the relay and arrived intact (asked after ${relayed.seconds.toFixed(1)} s)`)
+} finally {
+  await browser.close()
+  server.kill('SIGKILL')
+  turn.kill('SIGKILL')
+  try {
+    process.kill(+readFileSync(join(dir, 'turn.pid'), 'utf8'), 'SIGKILL')
+  } catch {
+    // already gone
+  }
+  cleanup()
+}

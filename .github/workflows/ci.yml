@@ -33,6 +33,13 @@ jobs:
       - name: Lint the installer
         run: shellcheck -S warning yourfile deploy/turn-entrypoint.sh
 
+      # For e2e/relay.mjs, which runs coturn itself with deploy/turnserver.conf.
+      - name: Install coturn
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq coturn
+          sudo systemctl disable --now coturn || true
+
       - name: End-to-end tests (real browsers, real transfers)
         run: make e2e
         env:
