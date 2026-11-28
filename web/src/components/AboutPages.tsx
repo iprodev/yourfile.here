@@ -198,6 +198,11 @@ function PrivacyPage({ onOpen }: PageProps) {
         Scan QR on the Home tab uses the camera, or a photo you choose, the same way: only while the scanner is open, to
         read the QR code of a download link, on your device.
       </p>
+      <p>
+        When a transfer between two devices on your network isn’t going directly, Try a direct connection turns the
+        camera on for a moment for the same reason as showing your code: with it allowed, your browser can show the
+        other device your local network address. Nothing is recorded.
+      </p>
 
       <h3>On your device</h3>
       <p>

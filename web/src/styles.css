@@ -1223,6 +1223,21 @@ a {
   font-weight: 600;
 }
 
+.detour__retry {
+  margin-top: 0.625rem;
+}
+
+.detour__retry .button {
+  min-height: 2.5rem;
+  font-size: 0.875rem;
+}
+
+.detour__hint {
+  margin: 0.375rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+}
+
 .detour ul {
   margin: 0.5rem 0 0;
   padding-left: 1.1rem;

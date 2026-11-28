@@ -1,5 +1,6 @@
 export type SignalData =
-  | { sdp: RTCSessionDescriptionInit }
+  // "retry": an ICE restart to try again for a direct path, not to bring in the relay.
+  | { sdp: RTCSessionDescriptionInit; retry?: boolean }
   | { candidate: RTCIceCandidateInit | null }
 
 export type ServerMessage =

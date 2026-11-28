@@ -1,4 +1,4 @@
-import { type CSSProperties, type DragEvent, useState } from 'react'
+import { type CSSProperties, type DragEvent, useEffect, useState } from 'react'
 import { formatBytes, isolate, speedAndRoute } from '../lib/bytes'
 import { type DeviceKind, deviceType } from '../lib/nearby/identity'
 import type { NearbyPeer } from '../lib/nearby/lobby'
@@ -23,9 +23,11 @@ interface StripProps {
   outgoing: Record<string, OutgoingView>
   onFiles(peerId: string, files: File[]): void
   onMessage(peer: NearbyPeer): void
+  /** Try again for a direct path, for the transfer with this id. */
+  onRetry?(sid: string): Promise<boolean>
 }
 
-export function NearbyStrip({ peers, outgoing, onFiles, onMessage }: StripProps) {
+export function NearbyStrip({ peers, outgoing, onFiles, onMessage, onRetry }: StripProps) {
   // A transfer to a device on the same network that isn't going straight there.
   const detour = peers.find((p) => {
     const status = outgoing[p.id]
@@ -48,7 +50,15 @@ export function NearbyStrip({ peers, outgoing, onFiles, onMessage }: StripProps)
         ))}
       </ul>
       {detour && (
-        <Detour name={detour.name} route={outgoing[detour.id].route} details={outgoing[detour.id].details} />
+        <Detour
+          key={outgoing[detour.id].sid}
+          name={detour.name}
+          route={outgoing[detour.id].route}
+          details={outgoing[detour.id].details}
+          onRetry={
+            outgoing[detour.id].canRetry && onRetry ? () => onRetry(outgoing[detour.id].sid) : undefined
+          }
+        />
       )}
     </section>
   )
@@ -62,11 +72,21 @@ export function Detour({
   name,
   route,
   details,
+  onRetry,
 }: {
   name: string
   route?: 'local' | 'internet' | 'relay'
   details?: string[]
+  /** Offered when this device hid its local addresses: try again with them. */
+  onRetry?: () => Promise<boolean>
 }) {
+  const [retry, setRetry] = useState<'idle' | 'asking' | 'trying' | 'refused'>('idle')
+  // A retry that didn't find a direct way can be tried once more.
+  useEffect(() => {
+    if (retry !== 'trying') return
+    const timer = window.setTimeout(() => setRetry('idle'), 15_000)
+    return () => window.clearTimeout(timer)
+  }, [retry])
   return (
     <div className="notice detour" role="status">
       <p>
@@ -74,6 +94,27 @@ export function Detour({
         {route === 'relay' ? 'through the relay' : 'over the internet'}: slower, and on a phone’s hotspot it uses
         mobile data.
       </p>
+      {onRetry && (
+        <div className="detour__retry">
+          <button
+            className="button"
+            disabled={retry === 'asking' || retry === 'trying'}
+            onClick={async () => {
+              setRetry('asking')
+              setRetry((await onRetry()) ? 'trying' : 'refused')
+            }}
+          >
+            {retry === 'asking' ? 'Asking for the camera…' : retry === 'trying' ? 'Trying…' : 'Try a direct connection'}
+          </button>
+          <p className="detour__hint">
+            {retry === 'refused'
+              ? 'Without the camera, this device can’t show its address on your network.'
+              : retry === 'trying'
+                ? 'If they reach each other across your network, this notice goes away.'
+                : 'Your browser shows this device’s address on your network only while the page may use the camera, so it turns on for a moment; nothing is recorded. On a phone’s hotspot, tap it on the device that joined the hotspot.'}
+          </p>
+        </div>
+      )}
       {details && details.length > 0 && (
         <details>
           <summary>Technical details</summary>

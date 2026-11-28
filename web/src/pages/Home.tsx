@@ -346,6 +346,7 @@ function NearbyTab({
                 outgoing={nearby.outgoing}
                 onFiles={nearby.sendFiles}
                 onMessage={onMessage}
+                onRetry={nearby.retryDirect}
               />
               <p className="sheet-card__text">
                 Tap a device to send it files, or drop files on it. They’re asked before anything arrives, and both

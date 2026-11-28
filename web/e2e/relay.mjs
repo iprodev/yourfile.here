@@ -18,6 +18,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import puppeteer from 'puppeteer-core'
 import { clickText, downloadReceived, launch, makeFile, newPage, ok, scratchDir, sha256 } from './helpers.mjs'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
@@ -52,6 +53,8 @@ const HOST =
     .find((a) => a?.family === 'IPv4' && !a.internal)?.address ?? '127.0.0.1'
 
 const { dir, cleanup } = scratchDir()
+const IPHONE =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.7 Mobile/15E148 Safari/604.1'
 const secret = randomBytes(16).toString('hex')
 const turnLog = join(dir, 'turn.log')
 const turn = spawn(
@@ -130,10 +133,11 @@ try {
   assert.equal(await ask(0x0003, udp), 0x0113)
   ok('coturn ignores STUN and asks for credentials for TURN')
 
-  async function transfer(label, directBlocked) {
+  async function transfer(label, directBlocked, { on = browser, retry = false } = {}) {
     const pages = []
     for (const name of [`${label} A`, `${label} B`]) {
-      const page = await newPage(await browser.createBrowserContext(), { name })
+      const page = await newPage(await on.createBrowserContext(), { name })
+      if (retry) await page.setUserAgent(IPHONE)
       if (directBlocked) {
         // Only relay addresses get through, as between two strict NATs.
         await page.evaluateOnNewDocument(() => {
@@ -158,14 +162,22 @@ try {
       (n) => n.closest('.device'),
     )
     // Through the relay it takes a few seconds, long enough to read its notice.
-    const file = makeFile(dir, `${label}.bin`, directBlocked ? 10_000_000 : 2_000_000)
+    const file = makeFile(dir, `${label}.bin`, retry ? 40_000_000 : directBlocked ? 10_000_000 : 2_000_000)
     const t0 = Date.now()
     await (await tile.$('input[type=file]')).uploadFile(file.path)
     await b.waitForSelector('dialog.incoming[open]', { timeout: 45_000 })
     const seconds = (Date.now() - t0) / 1000
     await clickText(b, 'Accept', 'dialog.incoming[open]')
     let report = null
-    if (directBlocked) {
+    if (retry) {
+      // The sender tries again with its local addresses, in the middle of it.
+      await a.bringToFront()
+      // Allowed only now: a page that may use the camera shows its addresses from the start.
+      await a.browserContext().overridePermissions(BASE, ['camera'])
+      await clickText(a, 'Try a direct connection', '.detour')
+      await a.waitForSelector('.detour ::-p-text(Trying…)', { timeout: 15_000 })
+      await b.bringToFront()
+    } else if (directBlocked) {
       // Two devices on one network that don't go directly: while it arrives,
       // the notice says so, with a report of how the connection came about.
       await b.waitForSelector('dialog.incoming[open] .detour details', { timeout: 10_000 })
@@ -190,6 +202,23 @@ try {
   assert.match(relayed.report, /the relay was brought in \(ICE restart\)/)
   assert.match(relayed.report, /This device offered: .*\(relay\)/)
   ok(`with direct blocked it switched to the relay and arrived intact (asked after ${relayed.seconds.toFixed(1)} s)`)
+
+  // 3b. Safari on an iPhone hides its local addresses behind .local names, and
+  //     can try again with them: the camera turns on for a moment (which makes
+  //     WebKit show them on existing connections too) and ICE restarts. Here
+  //     Chrome, hiding its addresses and calling itself an iPhone, checks that
+  //     the transfer carries on through that restart.
+  const hiding = await puppeteer.launch({
+    executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome',
+    headless: true,
+    args: ['--no-sandbox', '--use-fake-device-for-media-stream'],
+  })
+  try {
+    await transfer('Retried', true, { on: hiding, retry: true })
+  } finally {
+    await hiding.close()
+  }
+  ok('Try a direct connection restarts ICE in the middle of a transfer, and the file still arrives intact')
 
   // 4. The whole link and nearby suites, every byte through the relay.
   for (const suite of ['link', 'nearby']) {

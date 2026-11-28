@@ -1,5 +1,15 @@
 import type { Bytes } from '../bytes'
-import { PeerLink, type Route, environment, fingerprintOf, offered, pairLines } from '../rtc'
+import {
+  PeerLink,
+  type Route,
+  environment,
+  fingerprintOf,
+  hidesAddresses,
+  offered,
+  pairLines,
+  revealAddresses,
+  revealWorksHere,
+} from '../rtc'
 import { SerialQueue, type SignalData } from '../signaling'
 import { plainCodec, sendOn, wireFor } from '../transfer/channel'
 import { Incoming, type IncomingError } from '../transfer/incoming'
@@ -26,8 +36,12 @@ interface Common {
    * connection already found the best way between them.
    */
   over?: { pc: RTCPeerConnection; channel: number }
-  /** How the data travels and, when that isn't the local way, what was offered and tried. */
-  onRoute?(route: Route, details?: string[]): void
+  /**
+   * How the data travels and, when that isn't the local way, what was offered
+   * and tried, and whether this device hid its local addresses (so that
+   * retryDirect could help).
+   */
+  onRoute?(route: Route, details?: string[], hidden?: boolean): void
   /** The two devices are known to share a network (see routeOf). */
   near?: boolean
 }
@@ -130,6 +144,21 @@ export class NearbySession {
       this.beginOnShared()
     } else if ('sdp' in data || 'candidate' in data) {
       this.link?.handle(data)
+    }
+  }
+
+  /**
+   * Tries again for a direct path, with this device's real local addresses:
+   * the camera turns on while they're gathered. False if it isn't allowed.
+   */
+  async retryDirect(): Promise<boolean> {
+    if (!this.link || this.ended) return false
+    const stop = await revealAddresses()
+    if (!stop) return false
+    try {
+      return await this.link.retry()
+    } finally {
+      stop()
     }
   }
 
@@ -286,7 +315,12 @@ export class NearbySession {
               ...seen.lines.slice(0, 10),
               environment(),
             ]
-      this.opts.onRoute?.(seen.route, details)
+      const hidden =
+        seen.route !== 'local' &&
+        this.link !== null &&
+        revealWorksHere() &&
+        hidesAddresses(this.pc.localDescription?.sdp)
+      this.opts.onRoute?.(seen.route, details, hidden)
     } catch {
       // Stats aren't essential.
     }

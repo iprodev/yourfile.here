@@ -9,6 +9,8 @@ import { SerialQueue, type SignalData, isRelayServer, loadRelayServers } from '.
 const DIRECT_MS = 4_000
 const DIRECT_STEP_MS = 2_000
 const DIRECT_MAX_MS = 12_000
+// How long to keep the camera on while a retry gathers its addresses.
+const GATHER_MS = 8_000
 // Once the relay is in, how long a connection may take before it counts as failed.
 const RELAY_MS = 20_000
 
@@ -37,6 +39,7 @@ export class PeerLink {
   private answeredAt = 0
   private relayAt = 0
   private connectedAt = 0
+  private retriedAt = 0
 
   constructor(
     iceServers: RTCIceServer[],
@@ -79,7 +82,7 @@ export class PeerLink {
       if ('sdp' in data) {
         // A second offer is the other side bringing in the relay (an ICE
         // restart): answer with relay addresses too.
-        if (data.sdp.type === 'offer' && this.pc.remoteDescription && !this.relayed) {
+        if (data.sdp.type === 'offer' && this.pc.remoteDescription && !this.relayed && !data.retry) {
           this.startTimer(RELAY_MS, () => this.fail())
           this.relayAt = performance.now()
           await this.useRelay()
@@ -112,12 +115,38 @@ export class PeerLink {
   timeline(): string {
     const s = (ms: number) => `${(Math.max(0, ms) / 1000).toFixed(1)} s`
     const since = (t: number) => s(t - this.answeredAt)
-    if (!this.answeredAt) return 'Not connected yet'
-    if (!this.relayAt) {
-      return this.connectedAt ? `Connected after ${since(this.connectedAt)}, without the relay` : 'Not connected yet'
+    let line: string
+    if (!this.answeredAt) line = 'Not connected yet'
+    else if (!this.relayAt) {
+      line = this.connectedAt ? `Connected after ${since(this.connectedAt)}, without the relay` : 'Not connected yet'
+    } else {
+      const brought = `No connection after ${since(this.relayAt)}, so the relay was brought in (ICE restart)`
+      line = this.connectedAt > this.relayAt ? `${brought}; connected ${s(this.connectedAt - this.relayAt)} later` : brought
     }
-    const brought = `No connection after ${since(this.relayAt)}, so the relay was brought in (ICE restart)`
-    return this.connectedAt > this.relayAt ? `${brought}; connected ${s(this.connectedAt - this.relayAt)} later` : brought
+    return this.retriedAt ? `${line}; tried again with this device's local addresses` : line
+  }
+
+  /**
+   * Starts ICE again from this side, to try for a better path: after the
+   * camera has let the browser show this device's real local addresses (see
+   * revealAddresses). Resolves once the new addresses are gathered, or after
+   * a few seconds. The connection keeps its current path meanwhile.
+   */
+  async retry(): Promise<boolean> {
+    const sent = await new Promise<boolean>((resolve) =>
+      this.signals.push(async () => {
+        if (this.done || this.pc.signalingState !== 'stable') return resolve(false)
+        this.retriedAt = performance.now()
+        await this.pc.setLocalDescription(await this.pc.createOffer({ iceRestart: true }))
+        this.send({ sdp: this.pc.localDescription!.toJSON(), retry: true })
+        resolve(true)
+      }),
+    )
+    if (!sent) return false
+    for (let waited = 0; waited < GATHER_MS && this.pc.iceGatheringState !== 'complete'; waited += 250) {
+      await new Promise((r) => setTimeout(r, 250))
+    }
+    return true
   }
 
   /** Waits longer for a direct path that is still forming; otherwise brings in the relay. */
@@ -345,6 +374,40 @@ export function pairLines(stats: RTCStatsReport, near = false): { lines: string[
     lines,
     route: chosen ? routeOfPair(chosen.local, chosen.remote, near) : null,
   }
+}
+
+/**
+ * Browsers show WebRTC a device's real local addresses only while the page
+ * may use the camera; otherwise they hide them behind .local names, which
+ * another iPhone often can't look up (two iPhones on one's hotspot then only
+ * find a way out over the mobile network and back). Turns the camera on and
+ * returns what turns it off again; null if it isn't there or isn't allowed.
+ */
+export async function revealAddresses(): Promise<(() => void) | null> {
+  try {
+    const stream = await navigator.mediaDevices?.getUserMedia({ video: true, audio: false })
+    return stream ? () => stream.getTracks().forEach((t) => t.stop()) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Whether revealAddresses helps a connection that already exists: WebKit
+ * (Safari, and every browser on iPhone and iPad) stops hiding addresses on a
+ * page's existing connections once it may use the camera. Chrome decides when
+ * a connection is made, so there an ICE restart still gathers .local names.
+ */
+export function revealWorksHere(): boolean {
+  const ua = navigator.userAgent
+  const iOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+  return iOS || (/AppleWebKit/.test(ua) && /Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\/|OPR\//.test(ua))
+}
+
+/** Whether a session description hides this device's local addresses behind .local names, showing none of them. */
+export function hidesAddresses(sdp: string | undefined): boolean {
+  const hosts = [...(sdp ?? '').matchAll(/^a=candidate:\S+ 1 udp \d+ (\S+) \d+ typ host/gim)].map((m) => m[1])
+  return hosts.length > 0 && hosts.every((address) => address.endsWith('.local'))
 }
 
 /** The addresses a session description offers, for a report: each with its kind and whether it's on mobile data. */
