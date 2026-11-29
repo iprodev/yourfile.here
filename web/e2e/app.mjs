@@ -140,6 +140,44 @@ try {
   await iphone.close()
   ok('on an iPhone, Install shows the Home Screen steps; the button at the top goes once they’re seen')
 
+  // On Android, Choose files opens the system's document picker (every file
+  // on the phone) instead of the file input's chooser, which on some phones
+  // offers only the camera and the photo picker. Here the picker is a
+  // stand-in: cancelled the first time, then picks a file.
+  const android = await newPage(await browser.createBrowserContext())
+  await android.setUserAgent(
+    'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36',
+  )
+  await android.evaluateOnNewDocument(() => {
+    window.pickerCalls = 0
+    window.showOpenFilePicker = async (options) => {
+      window.pickerCalls++
+      if (!options?.multiple) throw new Error('expected multiple')
+      if (window.pickerCalls === 1) throw new DOMException('The user aborted a request.', 'AbortError')
+      const file = new File(['sent from the document picker'], 'from-android.txt', { type: 'text/plain' })
+      return [{ getFile: async () => file }]
+    }
+  })
+  await android.goto(BASE)
+  const noChooser = () =>
+    android.waitForFileChooser({ timeout: 1500 }).then(
+      () => assert.fail("the file input's own chooser opened"),
+      () => {},
+    )
+  let chooser = noChooser()
+  await android.click('.hero__pill ::-p-text(Choose files)')
+  await chooser
+  assert.equal(await android.evaluate(() => window.pickerCalls), 1)
+  assert.equal(await android.$('.link-field'), null)
+  chooser = noChooser()
+  await android.click('.hero__pill ::-p-text(Choose files)')
+  await android.waitForFunction(() => document.querySelector('.link-field')?.value.includes('#'))
+  await chooser
+  assert.equal(await android.evaluate(() => window.pickerCalls), 2)
+  assert.ok(await android.$('::-p-text(from-android.txt)'), 'the picked file is listed')
+  await android.close()
+  ok('on Android, Choose files opens the document picker; cancelling it does nothing, and a picked file gets a link')
+
   await page.click('a[href="#about/privacy"]')
   await waitSheet(page, 'Privacy')
   assert.equal(await page.evaluate(() => location.hash), '#about/privacy')

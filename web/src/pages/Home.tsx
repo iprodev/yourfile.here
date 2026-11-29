@@ -15,6 +15,7 @@ import { msg, t, tx } from '../lib/i18n'
 import type { NearbyPeer } from '../lib/nearby/lobby'
 import { takeShared, useInstall } from '../lib/pwa'
 import { canPickFolders, droppedFiles } from '../lib/transfer/paths'
+import { pickDocuments } from '../lib/transfer/pick'
 import { MAX_TEXT_CHARS, entryOf } from '../lib/transfer/protocol'
 import { useBusy } from '../lib/update'
 import { useWakeLock } from '../lib/wakeLock'
@@ -224,6 +225,7 @@ function HomeTab({
           type="file"
           multiple
           aria-label={t('Choose files to share with a link')}
+          onClick={(e) => pickDocuments(e, onFiles)}
           onChange={(e) => onFiles(Array.from(e.target.files ?? []))}
         />
         <span className="hero__top">

@@ -3,6 +3,7 @@ import { formatBytes, isolate, speedAndRoute } from '../lib/bytes'
 import { type DeviceKind, deviceType } from '../lib/nearby/identity'
 import type { NearbyPeer } from '../lib/nearby/lobby'
 import { droppedFiles } from '../lib/transfer/paths'
+import { pickDocuments } from '../lib/transfer/pick'
 import { isNear, type OutgoingView } from '../pages/useNearby'
 import { Icon } from './Icon'
 import { Pip } from './Pip'
@@ -154,6 +155,11 @@ function DeviceTile({ peer, status, onFiles, onMessage }: TileProps) {
           multiple
           disabled={busy}
           aria-label={t('Send files to {name}', { name: peer.name })}
+          onClick={(e) =>
+            pickDocuments(e, (files) => {
+              if (!busy) onFiles(files)
+            })
+          }
           onChange={(e) => {
             const files = Array.from(e.target.files ?? [])
             e.target.value = ''
