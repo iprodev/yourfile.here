@@ -139,6 +139,18 @@ A public relay is an attractive tool for attacks, and a hosting company sees att
 - coturn doesn't name its software or version in answers (`no-software-attribute`).
 - **The secret** comes to the TURN container in its environment, never on coturn's command line, where anyone on the host could read it with `ps`. The entrypoint writes it into a copy of `turnserver.conf` on the container's own `/tmp`, readable only by `nobody`, and removes it from the environment before coturn starts.
 
+**Relay speed** (`web/e2e/relay-bench.mjs`, `tools/netsim`). A data channel is SCTP, whose congestion control works like TCP Reno: its speed falls with the round trip and with any loss, whatever the line's speed. Through the relay a transfer crosses the path to the server twice, so two phones in one home talking through a server a country away see a round trip of around 100 ms. The bench sends between two Chrome pages through coturn (production settings, relay only), with `tools/netsim` between them and coturn adding the delay, random loss and a 43/33 Mbit/s home line with a 100 ms router queue. Middle of three runs, in KiB/s, with one, two, four and eight connections, each a peer connection of its own:
+
+| Path | 1 | 2 | 4 | 8 |
+| --- | --- | --- | --- | --- |
+| no delay, no loss, no limit (the test machine's ceiling) | 14,900 | | | |
+| 100 ms, 0.1% loss | 320 | 550 | 960 | 2,320 |
+| 100 ms, 0.5% loss | 141 | 256 | 537 | 1,085 |
+| 200 ms, 0.1% loss | 115 | 217 | 467 | 1,045 |
+| 100 ms, no random loss (only the queue drops) | 19 | 58 | 2,220 | 2,820 |
+
+One connection at 100 ms and 0.1% loss gets what a phone on a home network sees through the relay (about 300 KB/s). Several connections share the loss between their own congestion windows, so the speed grows almost in step with their number, up to the line. Without random loss, one connection fills the router queue, loses a burst and then mostly sits out retransmission timeouts; from four connections on it runs near the line's speed. Messages of 224 KiB instead of 64 KiB, and a send buffer of 256 KiB or 1 MiB instead of 8 MiB, made no clear difference.
+
 **UDP guard** (`deploy/udp-guard.nft`). Real traffic doesn't produce IP fragments: WebRTC keeps its packets around 1,200 bytes and the relay adds 4 to 36 bytes, well under the usual 1,500-byte MTU. But a relay passes on whatever a client sends it, so someone with a credential could make the server send large, fragmented UDP, which hosting companies such as OVHcloud treat as an attack. The TURN network's bridge has a fixed name (`yf-turn`), and an nftables table of this project's own, `inet yourfile_here`, drops UDP coming out of it that is a fragment or larger than 1,500 bytes (connection tracking reassembles fragments first, so the length rule catches an oversized datagram either way; its counters show how many). `yourfile-here-firewall.service` loads it at boot, after `nftables.service` and again whenever that restarts. Install and update set it up, uninstall removes it, and `doctor` checks it and shows the counter. Nothing else in the firewall is touched.
 
 ## Server configuration
@@ -230,6 +242,7 @@ web/
   src/i18n/          translations, one catalog per language (checked by scripts/i18n.mjs)
   e2e/               end-to-end tests in real browsers
 deploy/              coturn config and the nginx site template
+tools/netsim/        a path with delay, loss and a line speed, for web/e2e/relay-bench.mjs
 docker-compose.yml   app + coturn, hardened and isolated
 .github/workflows/   tests on every push, releases on version tags
 ```
