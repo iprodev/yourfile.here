@@ -20,7 +20,10 @@ export type PeerPhase = 'connecting' | 'waiting' | 'sending' | 'delivered' | 'fa
 export interface PeerState {
   id: string
   phase: PeerPhase
+  /** Bytes the recipient has written. */
   confirmed: number
+  /** Bytes that have reached it, written or not yet (see OutgoingProgress): for its speed. */
+  arrived: number
   total: number
   /** The connection dropped and is being brought back; the transfer waits. */
   reconnecting?: boolean
@@ -50,7 +53,7 @@ export class LinkPeer {
 
   constructor(private readonly opts: Options) {
     const total = opts.files.reduce((sum, f) => sum + f.size, 0)
-    this.state = { id: opts.id, phase: 'connecting', confirmed: 0, total }
+    this.state = { id: opts.id, phase: 'connecting', confirmed: 0, arrived: 0, total }
     this.link = new PeerLink(opts.iceServers, opts.signal, () => this.finish('failed'))
     this.link.onRecovering = (reconnecting) => this.update({ reconnecting })
     this.dc = this.link.pc.createDataChannel('file', { ordered: true })
@@ -98,7 +101,7 @@ export class LinkPeer {
       text: this.opts.text,
       onProgress: (p) => {
         if (p.phase === 'offered') this.update({ phase: 'waiting' })
-        else if (p.phase === 'sending') this.update({ phase: 'sending', confirmed: p.confirmed })
+        else if (p.phase === 'sending') this.update({ phase: 'sending', confirmed: p.confirmed, arrived: p.arrived })
         else if (p.phase === 'delivered') this.finish('delivered')
         else if (p.phase === 'failed') this.finish('failed')
         else if (p.phase === 'declined') this.finish('left')
@@ -133,7 +136,7 @@ export class LinkPeer {
 
   private finish(phase: PeerPhase): void {
     if (FINAL.includes(this.state.phase)) return
-    this.update(phase === 'delivered' ? { phase, confirmed: this.state.total } : { phase })
+    this.update(phase === 'delivered' ? { phase, confirmed: this.state.total, arrived: this.state.total } : { phase })
     if (phase === 'delivered') setTimeout(() => this.close(), 1500)
     else this.close()
   }

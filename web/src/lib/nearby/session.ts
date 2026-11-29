@@ -76,7 +76,8 @@ interface SenderOptions extends Common {
 interface ReceiverOptions extends Common {
   role: 'receiver'
   onRequest(code: string, offer: Offer): void
-  onProgress(bytes: number): void
+  /** Bytes written in order, and bytes arrived (see Incoming). */
+  onProgress(written: number, arrived: number): void
   onDone(): void
   onError(kind: SessionError): void
 }
@@ -337,7 +338,7 @@ export class NearbySession {
           iceServers: opts.iceServers,
           signal: (data) => this.send(data),
           accepting: () => incoming.receiving && !this.ended,
-          onMessage: (_id, raw) => this.inbox.push(() => incoming.receiveLane(new Uint8Array(raw))),
+          onMessage: (id, raw) => this.inbox.push(() => incoming.receiveLane(new Uint8Array(raw), id)),
         })
       }
     }

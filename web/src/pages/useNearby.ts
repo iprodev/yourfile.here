@@ -24,7 +24,10 @@ import type { LaneSignal } from '../lib/transfer/lanes'
 export interface OutgoingView {
   sid: string
   phase: 'connecting' | OutgoingPhase
+  /** Bytes the receiver has written. */
   confirmed: number
+  /** Bytes that have reached it, written or not yet: what the speed and time left go by. */
+  arrived?: number
   total: number
   code?: string
   isText: boolean
@@ -44,7 +47,10 @@ export interface IncomingView {
   code: string
   offer: Offer
   phase: 'asking' | 'saving' | 'done' | 'failed' | 'message'
+  /** Bytes written, in order. */
   received: number
+  /** Bytes arrived, written or waiting for an earlier part: what the speed and time left go by. */
+  arrived?: number
   mode?: Sink['mode']
   error?: SessionError
   route?: Route
@@ -227,7 +233,7 @@ export function useNearby() {
                   ],
             )
           },
-          onProgress: (bytes) => patchRequest(sid, { received: bytes, rate: speed(bytes) }),
+          onProgress: (written, arrived) => patchRequest(sid, { received: written, arrived, rate: speed(arrived) }),
           onDone: () => {
             forget(sid, 2000)
             const sink = sinks.current.get(sid)
@@ -364,7 +370,7 @@ export function useNearby() {
         onReconnecting: (reconnecting) => patchOutgoing(peerId, sid, { reconnecting }),
         onProgress: (p) => {
           if (p.phase === 'delivered' || p.phase === 'declined' || p.phase === 'failed') finish({ ...p })
-          else patchOutgoing(peerId, sid, { ...p, rate: p.phase === 'sending' ? speed(p.confirmed) : undefined })
+          else patchOutgoing(peerId, sid, { ...p, rate: p.phase === 'sending' ? speed(p.arrived) : undefined })
         },
         onError: (kind) => finish({ phase: 'failed', error: kind }),
       })

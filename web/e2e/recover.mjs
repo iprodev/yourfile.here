@@ -2,6 +2,7 @@
 // nearby: the network between the two browsers goes away, the server restarts
 // while it's down (so both sides need it again to find each other), and once
 // the network is back the file carries on where it stopped and arrives intact.
+// While it's down, the speed on both screens falls to nothing.
 //
 // It cuts the network with iptables, in a chain of its own on the loopback
 // interface (UDP only, never DNS), so it needs root or passwordless sudo, and
@@ -108,6 +109,9 @@ async function dropAndRestore(receiver, sender, senderShows) {
   await shows(receiver, 'Reconnecting…')
   await sender.bringToFront()
   await senderShows()
+  // Nothing has arrived for a while: no speed but nothing, on either screen.
+  await sleep(Math.max(0, downAt + 6_000 - Date.now()))
+  for (const page of [receiver, sender]) assert.equal(await shownSpeed(page), 0, 'a speed is still shown with nothing arriving')
   const stoppedAt = await progress(receiver)
   await stop()
   await sleep(2_000)
@@ -120,6 +124,16 @@ async function dropAndRestore(receiver, sender, senderShows) {
 
 const shows = (page, text, timeout = 20_000) =>
   page.waitForFunction((t) => document.body.innerText.includes(t), { timeout }, text)
+/** The highest speed on the page ("1.2 MB/s"), in bytes per second; 0 if none. */
+const shownSpeed = (page) =>
+  page.evaluate(() => {
+    const units = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3 }
+    let top = 0
+    for (const m of document.body.innerText.matchAll(/([\d.,]+)\s*(B|KB|MB|GB)\/s/g)) {
+      top = Math.max(top, Number(m[1].replace(',', '')) * units[m[2]])
+    }
+    return top
+  })
 const progress = (page) =>
   page.evaluate(() => {
     const m = document.querySelector('progress.meter')

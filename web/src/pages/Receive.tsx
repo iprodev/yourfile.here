@@ -4,7 +4,7 @@ import { AppShell } from '../components/AppShell'
 import { Pip } from '../components/Pip'
 import { ReceivedSheet } from '../components/Received'
 import { FilesCard, Placeholder, Slot } from '../components/Slot'
-import { formatBytes, speedAndRoute } from '../lib/bytes'
+import { formatBytes, speedAndRoute, speedometer } from '../lib/bytes'
 import { decodeLinkKey } from '../lib/crypto'
 import { msg, t } from '../lib/i18n'
 import { LinkReceiver } from '../lib/link/receiver'
@@ -44,6 +44,8 @@ export function Receive({ code }: { code: string }) {
   const [phase, setPhase] = useState<Phase>(linkKey ? 'connecting' : 'no-key')
   const [offer, setOffer] = useState<Offer | null>(null)
   const [received, setReceived] = useState(0)
+  // Bytes arrived, written or waiting for an earlier part: what the speed goes by.
+  const [arrived, setArrived] = useState(0)
   const [speed, setSpeed] = useState(0)
   const [page, setPage] = useState<AboutPage | null>(null)
   // Why it's still waiting: the sender's connection dropped, or this page's.
@@ -148,7 +150,10 @@ export function Receive({ code }: { code: string }) {
                     setOffer(o)
                     set('ready')
                   },
-                  onProgress: setReceived,
+                  onProgress: (written, got) => {
+                    setReceived(written)
+                    setArrived(got)
+                  },
                   onDone: () => {
                     signaling?.close()
                     void (sinkRef.current?.received() ?? Promise.resolve(null)).then((got) => {
@@ -233,17 +238,14 @@ export function Receive({ code }: { code: string }) {
     }
   }, [code, linkKey])
 
-  // Rolling transfer speed, sampled once a second.
-  const receivedRef = useRef(received)
-  receivedRef.current = received
+  // The speed over the last few seconds of arrivals, looked at once a second.
+  const arrivedRef = useRef(arrived)
+  arrivedRef.current = arrived
   useEffect(() => {
     if (phase !== 'saving') return
-    let last = { at: performance.now(), bytes: receivedRef.current }
-    const id = setInterval(() => {
-      const now = { at: performance.now(), bytes: receivedRef.current }
-      setSpeed(((now.bytes - last.bytes) * 1000) / (now.at - last.at))
-      last = now
-    }, 1000)
+    const speed = speedometer()
+    speed(arrivedRef.current)
+    const id = setInterval(() => setSpeed(speed(arrivedRef.current) ?? 0), 1000)
     return () => clearInterval(id)
   }, [phase])
 
@@ -335,7 +337,7 @@ export function Receive({ code }: { code: string }) {
             <progress className="meter" max={total || 1} value={received} aria-label={t('Download progress')} />
             <p className="notice">
               {t('{percent}%, {done} of {total}', { percent, done: formatBytes(received), total: formatBytes(total) })}
-              {speed > 0 && speedAndRoute(speed, undefined, total - received)}
+              {speed > 0 && speedAndRoute(speed, undefined, total - arrived)}
             </p>
           </div>
         )}

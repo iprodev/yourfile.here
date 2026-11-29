@@ -17,6 +17,15 @@ import { pathOf } from './paths'
  * a transfer's extra lanes (lanes.ts), so they arrive out of order; Acks
  * still count the chunks written in order, and End means every part has
  * been sent at least once.
+ *
+ * An Ack is the count of chunks written in order and their bytes, then
+ * (from 0.6.3) a report: the bytes that have arrived, written or still
+ * waiting for one before them, and how many parts have come on each channel
+ * (the main one is 0, lanes by their number). Every channel is ordered, so
+ * the sender knows from that count which of the parts it sent on a channel
+ * have arrived, and which one the channel is still delivering. An older
+ * sender reads the first two and ignores the rest; an older receiver sends
+ * no report, and the sender then goes by the first two alone.
  */
 export const Frame = {
   Hello: 0x00,
@@ -79,17 +88,55 @@ export function decodePart(payload: Bytes): { seq: number; data: Bytes } {
   return { seq, data: payload.subarray(4) }
 }
 
-export function encodeAck(chunks: number, bytes: number): Bytes {
-  const out = new Uint8Array(12)
+/**
+ * What a receiver says beyond what it has written: the bytes that have
+ * arrived (written, or waiting for an earlier part), and the parts that have
+ * come on each channel, duplicates too: [channel, count].
+ */
+export interface AckReport {
+  arrived: number
+  channels: [number, number][]
+}
+
+export interface Ack {
+  /** Chunks written, in order. */
+  chunks: number
+  /** Their bytes. */
+  bytes: number
+  /** Absent from a receiver older than 0.6.3. */
+  report?: AckReport
+}
+
+/** [u32 chunks][f64 bytes], then the report: [f64 arrived][u8 n], n × [u8 channel][u32 parts]. */
+export function encodeAck(chunks: number, bytes: number, report?: AckReport): Bytes {
+  const channels = report?.channels.slice(0, 255) ?? []
+  const out = new Uint8Array(report ? 21 + channels.length * 5 : 12)
   const view = new DataView(out.buffer)
   view.setUint32(0, chunks)
   view.setFloat64(4, bytes)
+  if (report) {
+    view.setFloat64(12, report.arrived)
+    view.setUint8(20, channels.length)
+    channels.forEach(([id, count], i) => {
+      view.setUint8(21 + i * 5, id)
+      view.setUint32(22 + i * 5, count)
+    })
+  }
   return out
 }
 
-export function decodeAck(payload: Uint8Array): { chunks: number; bytes: number } {
+export function decodeAck(payload: Uint8Array): Ack {
   const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength)
-  return { chunks: view.getUint32(0), bytes: view.getFloat64(4) }
+  const ack: Ack = { chunks: view.getUint32(0), bytes: view.getFloat64(4) }
+  if (payload.byteLength >= 21) {
+    const n = view.getUint8(20)
+    if (payload.byteLength >= 21 + n * 5) {
+      const channels: [number, number][] = []
+      for (let i = 0; i < n; i++) channels.push([view.getUint8(21 + i * 5), view.getUint32(22 + i * 5)])
+      ack.report = { arrived: view.getFloat64(12), channels }
+    }
+  }
+  return ack
 }
 
 export function encodeJSON(value: unknown): Bytes {

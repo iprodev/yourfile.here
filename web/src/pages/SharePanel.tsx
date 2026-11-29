@@ -223,7 +223,7 @@ function Recipient({ peer }: { peer: SendingTo }) {
             : t(LABELS[peer.phase])}
           {peer.phase === 'sending' &&
             !peer.reconnecting &&
-            ` ${t('{percent}%, {done} of {total}', { percent, done: formatBytes(peer.confirmed), total: formatBytes(peer.total) })}${speedAndRoute(peer.rate, undefined, peer.total - peer.confirmed)}`}
+            ` ${t('{percent}%, {done} of {total}', { percent, done: formatBytes(peer.confirmed), total: formatBytes(peer.total) })}${speedAndRoute(peer.rate, undefined, peer.total - peer.arrived)}`}
         </span>
         {peer.phase === 'sending' && (
           <progress className="meter" max={peer.total || 1} value={peer.confirmed} aria-label={t('Recipient {number} progress', { number: Number(number) })} />

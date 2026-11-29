@@ -302,7 +302,7 @@ You need Go 1.24 or newer (the Docker image, CI and releases build with the newe
 ```sh
 make web        # build the web app into server/public
 make run        # run on http://localhost:8080
-make test       # Go vet and tests, TypeScript check
+make test       # Go vet and tests, TypeScript check, translations, transfer unit tests
 make e2e        # end-to-end tests in Chrome
 ```
 

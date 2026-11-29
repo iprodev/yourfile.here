@@ -144,7 +144,7 @@ sudo ufw delete allow 3479/udp; sudo ufw delete allow 49300:49499/udp
 
 ## Changing the code
 
-- Run `make test` (Go vet and tests, TypeScript check, translations) and `make e2e` before pushing.
+- Run `make test` (Go vet and tests, TypeScript check, translations, the transfer unit tests) and `make e2e` before pushing.
 - Every text on screen goes through `t()` from `web/src/lib/i18n.ts`, written in English. A new or changed text needs its translation in every catalog in `web/src/i18n/` (`node web/scripts/i18n.mjs missing <lang>` lists them); `make test` fails until it has them.
 - The service worker is built from `web/sw.js`; don't add one to `web/public/`. Installed apps reload into every new build by themselves (`web/src/lib/update.ts`), so anything that must not be interrupted by an update (a new kind of transfer, say) has to call `useBusy`.
 - Bump `VERSION` for a release; it's what people see in About. The privacy text (`web/src/components/AboutPages.tsx`) describes what the server, the relay and nginx log: update it when that changes.

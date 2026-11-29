@@ -352,7 +352,7 @@ function describe(peer: NearbyPeer, status?: OutgoingView): string {
             percent: pct,
             done: formatBytes(status.confirmed),
             total: formatBytes(status.total),
-          }) + speedAndRoute(status.rate, status.route, status.total - status.confirmed)
+          }) + speedAndRoute(status.rate, status.route, status.total - (status.arrived ?? status.confirmed))
         )
       }
       case 'delivered':

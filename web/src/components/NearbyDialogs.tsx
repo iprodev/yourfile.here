@@ -144,7 +144,7 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
               done: formatBytes(request.received),
               total: formatBytes(total),
             })}
-            {speedAndRoute(request.rate, request.route, total - request.received)}
+            {speedAndRoute(request.rate, request.route, total - (request.arrived ?? request.received))}
           </p>
           {request.reconnecting && (
             <p className="notice" role="status">

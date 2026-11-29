@@ -20,7 +20,13 @@ interface Options {
   wire: Pick<Wire, 'send'>
   codec: Codec
   onOffer(offer: Offer): void
-  onProgress(bytes: number): void
+  /**
+   * Bytes written so far, in order, and bytes arrived (written, or waiting
+   * for a part before them): what the progress bar shows, and what the
+   * speed is measured from. Also once a second while it runs, so a speed
+   * worked out from it falls when nothing arrives.
+   */
+  onProgress(written: number, arrived: number): void
   onDone(): void
   onError(kind: IncomingError): void
 }
@@ -28,7 +34,10 @@ interface Options {
 // Parts that arrived ahead of one still missing, at most: the sender keeps
 // no more than WINDOW_CHUNKS unconfirmed, so this only stops one that doesn't.
 const MAX_AHEAD = WINDOW_CHUNKS * 2
+// With parts, an Ack (with its report) after this many arrive, written or
+// not: the sender learns what's missing while the writing waits for it.
 const ACK_EVERY_PART = 4
+const TICK_MS = 1000
 
 /**
  * Receives one offer and writes its files, in order, into a sink. Chunks
@@ -43,7 +52,14 @@ export class Incoming {
   private fileOpen = false
   private written = 0
   private received = 0
+  /** Bytes of chunks and parts that have arrived, each counted once. */
+  private arrived = 0
+  /** Parts that have come, duplicates too, for acknowledging every few. */
+  private arrivals = 0
+  /** And on each channel (0 the main one, lanes by number), for the report. */
+  private readonly perChannel = new Map<number, number>()
   private chunks = 0
+  private ticker: ReturnType<typeof setInterval> | undefined
   private finished = false
   private readonly ahead = new Map<number, Bytes>()
   private parts = false
@@ -62,6 +78,7 @@ export class Incoming {
   async accept(sink: Sink): Promise<void> {
     if (!this.offer || this.sink) throw new Error('nothing to accept')
     this.sink = sink
+    this.ticker = setInterval(() => this.opts.onProgress(this.received, this.arrived), TICK_MS)
     await this.send(Frame.Accept, new Uint8Array([ACCEPT_PARTS]))
   }
 
@@ -98,7 +115,7 @@ export class Incoming {
           await this.writeChunk(plain.subarray(1))
           break
         case Frame.Part:
-          await this.takePart(plain.subarray(1))
+          await this.takePart(plain.subarray(1), 0)
           break
         case Frame.End:
           // Chunks all came in order, before this. Parts may still be on
@@ -111,12 +128,12 @@ export class Incoming {
     }
   }
 
-  /** Feed a frame from a lane, opened with that lane's codec: only parts come that way. */
-  async receiveLane(plain: Bytes): Promise<void> {
+  /** Feed a frame from lane `lane`, opened with that lane's codec: only parts come that way. */
+  async receiveLane(plain: Bytes, lane: number): Promise<void> {
     if (this.finished) return
     try {
       if (plain[0] !== Frame.Part) throw new Error('not a part')
-      await this.takePart(plain.subarray(1))
+      await this.takePart(plain.subarray(1), lane)
     } catch {
       this.fail('failed')
     }
@@ -125,24 +142,39 @@ export class Incoming {
   abort(): void {
     if (!this.finished) this.sink?.abort()
     this.finished = true
+    clearInterval(this.ticker)
     this.ahead.clear()
   }
 
-  private async takePart(payload: Bytes): Promise<void> {
+  private async takePart(payload: Bytes, channel: number): Promise<void> {
     if (!this.sink) throw new Error('part before accept')
     this.parts = true
     const { seq, data } = decodePart(payload)
-    // Sent again after its lane went away, but it had arrived after all.
-    if (seq < this.chunks || this.ahead.has(seq)) return
-    if (seq - this.chunks > MAX_AHEAD) throw new Error('too far ahead')
-    this.ahead.set(seq, data)
+    this.arrivals++
+    this.perChannel.set(channel, (this.perChannel.get(channel) ?? 0) + 1)
+    // Sent again (after its lane stalled or went away), but it had arrived after all.
+    const fresh = seq >= this.chunks && !this.ahead.has(seq)
+    if (fresh) {
+      if (seq - this.chunks > MAX_AHEAD) throw new Error('too far ahead')
+      this.ahead.set(seq, data)
+      this.arrived += data.length
+    }
+    const before = this.chunks
     for (let next = this.ahead.get(this.chunks); next; next = this.ahead.get(this.chunks)) {
       this.ahead.delete(this.chunks)
       await this.writeChunk(next)
     }
     // Every byte is here: done, without waiting for End, which may still be
     // behind other parts in the main channel's buffer.
-    if (this.complete()) await this.finish()
+    if (this.complete()) return this.finish()
+    if (fresh && this.chunks === before) this.opts.onProgress(this.received, this.arrived)
+    if (this.arrivals % ACK_EVERY_PART === 0 || this.chunks - before >= ACK_EVERY_PART) await this.ack()
+  }
+
+  /** Acknowledges what's written, with a report of what has arrived beyond it. */
+  private async ack(): Promise<void> {
+    const report = { arrived: this.arrived, channels: [...this.perChannel] }
+    await this.send(Frame.Ack, encodeAck(this.chunks, this.received, report))
   }
 
   private complete(): boolean {
@@ -158,16 +190,16 @@ export class Incoming {
     await this.sink.write(data)
     this.written += data.length
     this.received += data.length
+    // A chunk (not a part) is counted as it's written: they come in order.
+    if (!this.parts) this.arrived += data.length
     this.chunks++
     if (this.written === file.size) {
       await this.sink.endFile()
       this.fileOpen = false
     }
-    this.opts.onProgress(this.received)
-    // Parts may come over lanes: the sender then learns sooner what's still missing.
-    if (this.chunks % (this.parts ? ACK_EVERY_PART : ACK_EVERY) === 0) {
-      await this.send(Frame.Ack, encodeAck(this.chunks, this.received))
-    }
+    this.opts.onProgress(this.received, this.arrived)
+    // Parts are acknowledged as they arrive (takePart).
+    if (!this.parts && this.chunks % ACK_EVERY === 0) await this.ack()
   }
 
   /** Opens the next file that has data, creating any empty files on the way. */
@@ -195,6 +227,7 @@ export class Incoming {
     }
     await this.sink.finish()
     this.finished = true
+    clearInterval(this.ticker)
     await this.send(Frame.Done)
     this.opts.onDone()
   }
@@ -210,6 +243,7 @@ export class Incoming {
   private fail(kind: IncomingError): void {
     if (this.finished) return
     this.finished = true
+    clearInterval(this.ticker)
     this.sink?.abort()
     this.opts.onError(kind)
   }

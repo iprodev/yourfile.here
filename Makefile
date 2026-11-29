@@ -18,7 +18,7 @@ run: build
 
 test:
 	cd server && go vet ./... && go test -race ./...
-	cd web && npm run typecheck && npm run -s i18n
+	cd web && npm run typecheck && npm run -s i18n && npm run -s unit
 
 # Two headless Chrome tabs, one real WebRTC transfer. Needs Chrome (CHROME_PATH).
 e2e: build

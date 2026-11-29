@@ -21,7 +21,8 @@ interface Options {
   iceServers: RTCIceServer[]
   signal(data: SignalData | LaneSignal): void
   onOffer(offer: Offer): void
-  onProgress(bytes: number): void
+  /** Bytes written in order, and bytes arrived (see Incoming). */
+  onProgress(written: number, arrived: number): void
   onDone(): void
   onError(kind: IncomingError): void
   /** The connection dropped and is being brought back, or it's back. */
@@ -117,7 +118,7 @@ export class LinkReceiver {
     } catch {
       return this.fail('failed')
     }
-    await this.incoming.receiveLane(plain)
+    await this.incoming.receiveLane(plain, id)
   }
 
   private fail(kind: IncomingError): void {

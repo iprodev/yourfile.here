@@ -86,7 +86,7 @@ export function useShare(shared: Shared | null): ShareState {
           signal: (data) => sig?.send({ type: 'signal', to: peer, data }),
           onState: (state) => {
             if (disposed) return
-            const rate = state.phase === 'sending' ? speed(state.confirmed) : undefined
+            const rate = state.phase === 'sending' ? speed(state.arrived) : undefined
             setPeers((prev) => ({ ...prev, [state.id]: { ...state, rate } }))
             if (FINAL.includes(state.phase)) transfers.delete(state.id)
           },

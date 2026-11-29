@@ -32,8 +32,11 @@ export function describeRoute(route: 'local' | 'internet' | 'relay'): string {
 }
 
 /**
- * Bytes per second over the last few seconds, from a transfer's running
- * total; undefined until there is half a second to go on.
+ * Bytes per second over the last three seconds, from a transfer's running
+ * total of bytes arrived (not only those written in order, which come in
+ * bursts when lanes deliver out of order); undefined until there is half a
+ * second to go on. Fed at least once a second, it falls to nothing within
+ * three seconds of nothing arriving.
  */
 export function speedometer(): (bytes: number) => number | undefined {
   const samples: { t: number; bytes: number }[] = []
