@@ -101,9 +101,37 @@ tcp_busy() { ss -Hltn "sport = :$1" 2>/dev/null | grep -q .; }
 udp_busy() { ss -Hlun "sport = :$1" 2>/dev/null | grep -q .; }
 
 udp_range_free() { # udp_range_free first last
-  local p
-  for ((p = $1; p <= $2; p++)); do udp_busy "$p" && return 1; done
-  return 0
+  # One look at every bound UDP port, instead of one for each port.
+  ! ss -Hlun 2>/dev/null | awk -v a="$1" -v b="$2" '
+    { n = split($4, f, ":"); p = f[n] + 0; if (p >= a && p <= b) busy = 1 }
+    END { exit !busy }'
+}
+
+# Lanes: on a slow path a transfer opens extra connections, and when it goes
+# through the relay they use a second relay in the TURN container, with a port
+# and relay ports of its own (deploy/turn-entrypoint.sh). Docker runs a small
+# process for each published port (about 1.7 MB each), so servers with less
+# memory get fewer relay ports for lanes.
+lane_ports_wanted() {
+  local total; total=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+  if ((total >= 3000)); then echo 200; elif ((total >= 1500)); then echo 100; else echo 40; fi
+}
+
+pick_lanes() { # pick_lanes ABOVE -> sets LANE_PORT, LANE_MIN, LANE_MAX; 1 if none are free
+  local p want first
+  LANE_PORT="" LANE_MIN="" LANE_MAX=""
+  for p in 3479 3480 3481 3482 3483 3484 3485 3486 3487 3488 3489; do
+    if ! udp_busy "$p"; then LANE_PORT=$p; break; fi
+  done
+  [[ -n "$LANE_PORT" ]] || return 1
+  want=$(lane_ports_wanted)
+  for ((first = ($1 / 100 + 1) * 100; first + want - 1 <= 65535; first += 100)); do
+    if udp_range_free "$first" $((first + want - 1)); then
+      LANE_MIN=$first LANE_MAX=$((first + want - 1))
+      return 0
+    fi
+  done
+  return 1
 }
 
 app_running() { [[ -n "$(compose ps -q app 2>/dev/null || true)" ]]; }
@@ -518,18 +546,19 @@ restart_count() { # restart_count NAME -> how often Docker has restarted it
   [[ -n "$id" ]] && docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null || echo 0
 }
 
-turn_answers() { # a TURN request to 127.0.0.1:3478 gets an answer (2: can't check)
+turn_answers() { # turn_answers [PORT]: a TURN request to 127.0.0.1:PORT (3478) gets an answer (2: can't check)
   command -v python3 >/dev/null || return 2
   # coturn answers TURN only (no-stun), so ask for a relay without
   # credentials: a working server says "401 Unauthorized".
-  python3 - 2>/dev/null <<'PY'
+  TURN_PORT=${1:-3478} python3 - 2>/dev/null <<'PY'
 import os, socket, struct, sys
+port = int(os.environ["TURN_PORT"])
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.settimeout(2)
 tid = os.urandom(12)
 udp = struct.pack("!HHB3x", 0x0019, 4, 17)  # REQUESTED-TRANSPORT: UDP
 for _ in range(3):
-    s.sendto(struct.pack("!HHI", 0x0003, len(udp), 0x2112A442) + tid + udp, ("127.0.0.1", 3478))
+    s.sendto(struct.pack("!HHI", 0x0003, len(udp), 0x2112A442) + tid + udp, ("127.0.0.1", port))
     try:
         data, _ = s.recvfrom(2048)
     except OSError:
@@ -539,14 +568,14 @@ sys.exit(1)
 PY
 }
 
-turn_allocates() { # one authenticated relay session from 127.0.0.1:3478, freed again
+turn_allocates() { # turn_allocates [PORT]: one authenticated relay session from 127.0.0.1:PORT (3478), freed again
   # Prints "ok LIFETIME", "full" (coturn said 486), "auth CODE", "error CODE"
   # or "silent". The secret goes to python through the environment only.
   command -v python3 >/dev/null || { echo "unchecked"; return 0; }
-  TURN_SECRET=$(env_get TURN_SECRET) python3 - 2>/dev/null <<'PY' || true
+  TURN_PORT=${1:-3478} TURN_SECRET=$(env_get TURN_SECRET) python3 - 2>/dev/null <<'PY' || true
 import base64, hashlib, hmac, os, socket, struct, sys, time
 
-host, port = "127.0.0.1", 3478
+host, port = "127.0.0.1", int(os.environ["TURN_PORT"])
 secret = os.environ["TURN_SECRET"].encode()
 user = f"{int(time.time()) + 120}:doctor".encode()
 password = base64.b64encode(hmac.new(secret, user, hashlib.sha1).digest())
@@ -627,6 +656,15 @@ wait_turn() {
     0) ok "TURN server is running and answers on port 3478" ;;
     2) ok "TURN server is running" ;;
     *) warn "The TURN server is running but doesn't answer on port 3478."; return 1 ;;
+  esac
+  local lane_port; lane_port=$(env_get TURN_LANE_PORT)
+  [[ -n "$lane_port" ]] || return 0
+  rc=0
+  turn_answers "$lane_port" || rc=$?
+  case $rc in
+    0) ok "The relay for transfers' extra connections (lanes) answers on port $lane_port" ;;
+    2) ;;
+    *) warn "The relay for transfers' extra connections doesn't answer on port $lane_port, so transfers through the relay use one connection each. See: sudo ./yourfile doctor" ;;
   esac
 }
 
@@ -753,6 +791,9 @@ Then run the install again."
   [[ -n "$relay_min" ]] || die "Couldn't find 41 free UDP ports for TURN relaying."
   local relay_max=$((relay_min + 40))
   ok "TURN relay ports $relay_min-$relay_max (UDP)"
+  pick_lanes "$relay_max" ||
+    die "Couldn't find free UDP ports for the relay for transfers' extra connections: one of 3479-3489, and $(lane_ports_wanted) in a row above $relay_max."
+  ok "Relay for transfers' extra connections (lanes): port $LANE_PORT, relay ports $LANE_MIN-$LANE_MAX (UDP)"
   bridge_free || die "A network interface called $GUARD_BRIDGE already exists, and it isn't this project's. This installer names the TURN container's bridge that; stop here so nothing breaks."
 
   step "4/6  nginx"
@@ -776,7 +817,8 @@ Then run the install again."
   info "  • save settings in $ENV_FILE (readable by root only)"
   info "  • build and start 2 containers in their own Docker project '$PROJECT'"
   info "  • add the nginx site $SITE_FILE, test it, and reload nginx (no restart)"
-  local fw rules=(3478/tcp 3478/udp "$relay_min:$relay_max/udp")
+  local turn_rules=(3478/tcp 3478/udp "$relay_min:$relay_max/udp" "$LANE_PORT/udp" "$LANE_MIN:$LANE_MAX/udp")
+  local fw rules=("${turn_rules[@]}")
   if ((tls)); then
     rules+=(443/tcp)
     info "  • get a Cloudflare origin certificate for $domain into $TLS_DIR (its key stays here)"
@@ -808,6 +850,9 @@ Then run the install again."
   env_set APP_PORT "$app_port"
   env_set TURN_MIN_PORT "$relay_min"
   env_set TURN_MAX_PORT "$relay_max"
+  env_set TURN_LANE_PORT "$LANE_PORT"
+  env_set TURN_LANE_MIN_PORT "$LANE_MIN"
+  env_set TURN_LANE_MAX_PORT "$LANE_MAX"
   [[ -n "$(env_get TURN_SECRET)" ]] || env_set TURN_SECRET "$(openssl rand -hex 32)"
   ok "Settings saved"
 
@@ -844,7 +889,7 @@ $SITE_ERROR" ;;
     env_set TLS_CERT "$crt"
     env_set TLS_KEY "$key"
   else
-    rules=(3478/tcp 3478/udp "$relay_min:$relay_max/udp")
+    rules=("${turn_rules[@]}")
   fi
 
   [[ -n "$fw" ]] && fw_open "${rules[@]}"
@@ -856,7 +901,7 @@ $SITE_ERROR" ;;
   info "Open https://$domain in your browser."
   info "If it doesn't load, run: sudo ./yourfile doctor"
   info "If your hosting company has its own firewall in its control panel, open"
-  info "3478 (TCP and UDP) and $relay_min-$relay_max (UDP) there too."
+  info "3478 (TCP and UDP), and $relay_min-$relay_max, $LANE_PORT and $LANE_MIN-$LANE_MAX (UDP) there too."
 }
 
 verify() { # verify DOMAIN PORT BASELINE
@@ -949,6 +994,8 @@ cmd_update() {
     ok "TURN credentials now last 1 hour instead of 12"
   fi
 
+  lanes_migrate
+
   step "Rebuilding and restarting the app"
   local turn_before turn_after
   turn_before=$(compose ps -q turn 2>/dev/null || true)
@@ -997,6 +1044,23 @@ cmd_update() {
   fi
   verify "$domain" "$port" "$baseline"
   printf '\n%s✔ Updated to %s.%s\n' "$GREEN" "$(cat "$ROOT/VERSION")" "$N"
+}
+
+# Since 0.6.0 the TURN container runs a second relay, for transfers' extra
+# connections (lanes), with ports of its own. Give an older install free ones.
+lanes_migrate() {
+  [[ -z "$(env_get TURN_LANE_MIN_PORT)" ]] || return 0
+  step "Adding a relay for transfers' extra connections"
+  local above; above=$(env_get TURN_MAX_PORT)
+  pick_lanes "${above:-49200}" ||
+    die "Couldn't find free UDP ports for it: one of 3479-3489, and $(lane_ports_wanted) in a row above ${above:-49200}. The running version wasn't changed and keeps working."
+  env_set TURN_LANE_PORT "$LANE_PORT"
+  env_set TURN_LANE_MIN_PORT "$LANE_MIN"
+  env_set TURN_LANE_MAX_PORT "$LANE_MAX"
+  ok "Its port is $LANE_PORT and its relay ports $LANE_MIN-$LANE_MAX (UDP)"
+  fw_open "$LANE_PORT/udp" "$LANE_MIN:$LANE_MAX/udp"
+  info "If your hosting company has its own firewall in its control panel, open"
+  info "$LANE_PORT and $LANE_MIN-$LANE_MAX (UDP) there too."
 }
 
 # ------------------------------------------------------------- uninstall ----
@@ -1158,6 +1222,26 @@ cmd_doctor() {
       unchecked) ;;
       *) problem "TURN didn't hand out a relay session (${relay})." "sudo ./yourfile logs" ;;
     esac
+    local lane_port
+    lane_port=$(env_get TURN_LANE_PORT)
+    if [[ -z "$(env_get TURN_LANE_MIN_PORT)" ]]; then
+      problem "No ports are set aside for the relay for transfers' extra connections (lanes), so Docker uses its defaults, which may be taken." "sudo ./yourfile update"
+    else
+      relay=$(turn_allocates "${lane_port:-3479}")
+      case $relay in
+        ok*) ok "The relay for transfers' extra connections (lanes) hands out sessions on port ${lane_port:-3479}" ;;
+        full) ok "The relay for transfers' extra connections is busy (all its sessions are in use); transfers still work, over one connection each" ;;
+        auth*) problem "The relay for transfers' extra connections refuses the app's credentials (${relay#auth })." "sudo ./yourfile update" ;;
+        unchecked) ;;
+        *) problem "The relay for transfers' extra connections didn't hand out a session on port ${lane_port:-3479} (${relay}), so transfers through the relay use one connection each." \
+          "sudo docker compose -f $ROOT/docker-compose.yml logs turn | grep -E 'turn-entrypoint|lanes:'   (that relay's lines say \"lanes:\"; the turn-entrypoint lines say if it's off and why)" ;;
+      esac
+      if curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/api/config" 2>/dev/null | grep -q '"laneServers"'; then
+        ok "The app tells browsers about that relay"
+      else
+        problem "The app doesn't tell browsers about the relay for transfers' extra connections." "sudo ./yourfile update"
+      fi
+    fi
   fi
   if guard_possible; then
     if guard_loaded && systemctl is-enabled --quiet "$GUARD_UNIT" 2>/dev/null; then

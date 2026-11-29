@@ -42,18 +42,18 @@ jobs:
           sudo systemctl disable --now coturn || true
 
       # The TURN container as docker-compose.yml runs it: it sets up its
-      # bandwidth queue, runs coturn as nobody with no capabilities, keeps the
-      # secret off every command line and out of coturn's environment, and
-      # hands out a relay session for a credential signed with that secret
-      # (and none for one that isn't).
+      # bandwidth queue, runs both coturns (the second for transfers' lanes)
+      # as nobody with no capabilities, keeps the secret off every command
+      # line and out of their environment, and each hands out a relay session
+      # for a credential signed with that secret (and none for one that isn't).
       - name: TURN container
         run: |
           docker build -q -t yourfile-here-turn:test -f deploy/turn.Dockerfile deploy
-          docker run -d --name turn-test -p 127.0.0.1:3478:3478/udp \
+          docker run -d --name turn-test -p 127.0.0.1:3478:3478/udp -p 127.0.0.1:3479:3479/udp \
             --user 0:0 --read-only --cap-drop ALL \
             --cap-add NET_ADMIN --cap-add SETUID --cap-add SETGID \
             --security-opt no-new-privileges:true --tmpfs /var/lib/coturn --tmpfs /tmp \
-            -e TURN_SECRET=ci-secret-7f3a \
+            -e TURN_SECRET=ci-secret-7f3a -e TURN_LANE_MIN_PORT=49300 -e TURN_LANE_MAX_PORT=49320 \
             -v "$PWD/deploy/turnserver.conf:/etc/coturn/turnserver.conf:ro" \
             -v "$PWD/deploy/turn-entrypoint.sh:/etc/coturn/entrypoint.sh:ro" \
             --entrypoint /bin/bash yourfile-here-turn:test /etc/coturn/entrypoint.sh \
@@ -61,6 +61,8 @@ jobs:
           sleep 3
           docker logs turn-test 2>&1 | tee turn.log | head -5
           grep -q "relay traffic queued to 800 Mbit/s" turn.log
+          grep -q "lanes' relay on port 3479, relay ports 49300-49320" turn.log
+          [[ $(docker top turn-test -eo pid,user,args | grep -cE ' nobody +turnserver ') == 2 ]]
           if grep -q " ERROR " turn.log; then exit 1; fi
           docker exec turn-test grep -q "^Uid:.*65534" /proc/1/status
           docker exec turn-test grep -q "^CapEff:.*0000000000000000" /proc/1/status
@@ -71,6 +73,7 @@ jobs:
           cat >turn_auth.py <<'PY'
           import base64, hashlib, hmac, os, socket, struct, sys, time
           secret = sys.argv[1].encode()
+          port = int(sys.argv[2])
           user = f"{int(time.time()) + 600}:ci".encode()
           password = base64.b64encode(hmac.new(secret, user, hashlib.sha1).digest())
           def attr(kind, value):
@@ -82,7 +85,7 @@ jobs:
               if key:
                   head = struct.pack("!HHI", 3, len(body) + 24, 0x2112A442) + tid
                   body += attr(0x0008, hmac.new(key, head + body, hashlib.sha1).digest())
-              s.sendto(struct.pack("!HHI", 3, len(body), 0x2112A442) + tid + body, ("127.0.0.1", 3478))
+              s.sendto(struct.pack("!HHI", 3, len(body), 0x2112A442) + tid + body, ("127.0.0.1", port))
               data, _ = s.recvfrom(4096)
               found, i = {}, 20
               while i + 4 <= len(data):
@@ -99,8 +102,10 @@ jobs:
           code = found.get(0x0009, b"\0\0\0\0")
           print("allocated" if kind == 0x0103 else f"refused {code[2] * 100 + code[3]}")
           PY
-          [[ $(python3 turn_auth.py ci-secret-7f3a) == allocated ]]
-          [[ $(python3 turn_auth.py not-the-secret) == "refused 401" ]]
+          for port in 3478 3479; do
+            [[ $(python3 turn_auth.py ci-secret-7f3a $port) == allocated ]]
+            [[ $(python3 turn_auth.py not-the-secret $port) == "refused 401" ]]
+          done
           docker rm -f turn-test
 
       - name: End-to-end tests (real browsers, real transfers)

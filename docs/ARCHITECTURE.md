@@ -94,7 +94,8 @@ On mobile networks, many unrelated people can share one public IPv4 address (car
 - A folder keeps its shape: each file's name in the offer is its path in the folder ("Trip/Day 1/beach.jpg"), from the folder picker (`webkitRelativePath`) or from walking a dropped folder. The receiver cleans every part of a path (no `.` or `..`, no empty parts, at most 16 deep), Chrome and Edge make the subfolders, and a ZIP keeps the paths.
 - A link can carry a message instead of files: an offer with text and no files, which arrives with the offer.
 - Progress shows the speed (over the last few seconds) and, from it, the time left.
-- The sender reads files in 64 KB slices (smaller if the peer's SCTP limit requires it), respects the data channel's buffered amount, and keeps at most 256 chunks (about 16 MB) unacknowledged. The recipient acknowledges every 16 chunks after writing them, so a slow disk slows the sender instead of filling memory.
+- The sender reads files in 64 KB slices (smaller if the peer's SCTP limit requires it), respects the data channel's buffered amount, and keeps at most 256 chunks (about 16 MB) unacknowledged. The recipient acknowledges every 16 chunks after writing them (every 4 with lanes), so a slow disk slows the sender instead of filling memory.
+- On a slow path a transfer opens extra connections, lanes, and sends on all of them at once (see **Lanes** below).
 - Chrome and Edge stream straight to disk (File System Access API), so size is limited only by disk space. Chrome refuses some names there (`" * / : < > ? \ |`, control and format characters such as the zero-width non-joiner in Persian names, a trailing dot or space, names Windows reserves), so a refused name is saved as the nearest one it takes: the zero-width non-joiner becomes a space, other refused characters `_`.
 - Other browsers, which includes every phone, collect each file in memory as a `File`; the app warns before more than 2 GB. Pieces arrive in 64 KB chunks and are joined into 16 MB blobs as they come, and the file is made from those, so finishing a file never needs room for a second copy of it.
 - While a link is live or a transfer runs, the app keeps the screen on (Screen Wake Lock, where the browser has it): a phone that locks its screen suspends the page, and the transfer with it.
@@ -132,7 +133,7 @@ A public relay is an attractive tool for attacks, and a hosting company sees att
 - **No STUN.** coturn answers TURN requests only (`no-stun`). Unauthenticated STUN requests with a forged sender address are how a server gets used for reflection attacks. Browsers learn their public address from Cloudflare's STUN server and from the relay's own answers. (Chrome also sends STUN requests to TURN servers; coturn ignores them.)
 - **UDP relays only** (`no-tcp-relay`): browsers never ask for anything else, and TCP relays would let a credential connect to any host.
 - **Bandwidth.** Everything the relay sends leaves through the TURN container's own network interface, and a queue there (`tc`: HTB, shared between connections by `fq_codel`) holds it to `TURN_BANDWIDTH` (800 Mbit/s by default). So the relay can never flood anyone or take the server's whole connection from its other apps, and one fast connection still gets the full speed when the relay isn't busy. Packets wait in the queue rather than being dropped: coturn's own limits drop them, and a transfer then slows to well under the limit (in tests, 3.5 MB/s against a 5 MB/s limit, and 4.4 MB/s with the queue). `TURN_MAX_BPS` (25 MB/s, 200 Mbit/s) caps one session. The container's entrypoint (`deploy/turn-entrypoint.sh`) sets up the queue as root with `NET_ADMIN`, which only reaches the container's own network namespace, and then runs coturn as `nobody` with no capabilities. If the queue can't be set up, it falls back to coturn's own limits, where each session reserves `TURN_FALLBACK_MAX_BPS` (a 32nd of `TURN_BANDWIDTH` by default) when it starts and new sessions are refused once it's all reserved.
-- **Quotas.** At most 12 sessions per network and 200 in all. coturn counts sessions per username (`user-quota`), and a network has one username an hour, so asking for more credentials doesn't get it any more of the relay. For each connection that needs the relay, a browser opens one session per TURN address (UDP and TCP) and network interface. Each session holds one relay port, so the relay port range (41 ports by default, `TURN_MIN_PORT`-`TURN_MAX_PORT`) is a further limit: widen it, in the firewall and the hosting company's too, for more relayed connections at once.
+- **Quotas.** At most 12 sessions per network and 200 in all. coturn counts sessions per username (`user-quota`), and a network has one username an hour, so asking for more credentials doesn't get it any more of the relay. For each connection that needs the relay, a browser opens one session per TURN address (UDP and TCP) and network interface. Each session holds one relay port, so the relay port range (41 ports by default, `TURN_MIN_PORT`-`TURN_MAX_PORT`) is a further limit: widen it, in the firewall and the hosting company's too, for more relayed connections at once. The lanes' relay has quotas of its own: 21 sessions per network (`TURN_LANE_USER_QUOTA`, three transfers' lanes) and as many in all as it has relay ports (`TURN_LANE_MIN_PORT`-`TURN_LANE_MAX_PORT`, 200 by default; the installer gives servers under 3 GB of memory 100, under 1.5 GB 40, since Docker runs a process of about 1.7 MB for each published port). It shares the bandwidth queue: both relays together stay within `TURN_BANDWIDTH`. Without the queue, the lanes' relay isn't started.
 - **Lifetime.** A session lasts 5 minutes unless the browser refreshes it (`max-allocate-lifetime=300`; coturn 4.19 applies it even when the browser asks for no particular lifetime). A tab that crashed or lost its network frees its sessions and ports within 5 minutes instead of 10.
 - **Full relay.** `./yourfile doctor` asks the relay for a real session with the app's secret, frees it again, and reports when coturn refuses it (486, relay full) or the credentials.
 - **Credentials per network.** `/api/config` hands out TURN credentials to one IPv4 address or IPv6 /64 in a burst of 60, then one a second. Past that it still answers, without TURN, so a crowded shared address falls back to direct connections instead of failing.
@@ -151,7 +152,23 @@ A public relay is an attractive tool for attacks, and a hosting company sees att
 
 One connection at 100 ms and 0.1% loss gets what a phone on a home network sees through the relay (about 300 KB/s). Several connections share the loss between their own congestion windows, so the speed grows almost in step with their number, up to the line. Without random loss, one connection fills the router queue, loses a burst and then mostly sits out retransmission timeouts; from four connections on it runs near the line's speed. Messages of 224 KiB instead of 64 KiB, and a send buffer of 256 KiB or 1 MiB instead of 8 MiB, made no clear difference.
 
-**UDP guard** (`deploy/udp-guard.nft`). Real traffic doesn't produce IP fragments: WebRTC keeps its packets around 1,200 bytes and the relay adds 4 to 36 bytes, well under the usual 1,500-byte MTU. But a relay passes on whatever a client sends it, so someone with a credential could make the server send large, fragmented UDP, which hosting companies such as OVHcloud treat as an attack. The TURN network's bridge has a fixed name (`yf-turn`), and an nftables table of this project's own, `inet yourfile_here`, drops UDP coming out of it that is a fragment or larger than 1,500 bytes (connection tracking reassembles fragments first, so the length rule catches an oversized datagram either way; its counters show how many). `yourfile-here-firewall.service` loads it at boot, after `nftables.service` and again whenever that restarts. Install and update set it up, uninstall removes it, and `doctor` checks it and shows the counter. Nothing else in the firewall is touched.
+**Lanes** (`web/src/lib/transfer/lanes.ts`). Because of that, a transfer that isn't on the local network opens up to seven more peer connections beside its first, each with one data channel and a congestion window of its own. 1.5 seconds after the recipient accepts, if at least 4 MB are left, the sender offers them through the same signaling as the first connection (`{lane, sdp | candidate | refuse}` messages).
+
+- **Who's at the other end.** Every connection on a page uses one certificate, made once per page (`RTCPeerConnection.generateCertificate`), so each side's DTLS fingerprint is the same on its first connection and its lanes. Each side checks that a lane's remote fingerprint is the first connection's remote fingerprint, and refuses or drops the lane otherwise. In nearby mode the first connection's fingerprints are the ones the verification code was made from, so a lane can only come from the device whose code was compared. In link mode each lane also has its own encryption keys from the link key (directions `0x100 + lane` and `0x200 + lane`), like the first connection's.
+- **Parts.** The recipient says in its Accept that it takes parts (`ACCEPT_PARTS`). The sender then sends `Part` frames, chunks numbered across the whole transfer, on whichever open connection has the least waiting (lanes hold at most 512 KB each). The recipient puts them back in order (at most 512 chunks ahead), writes them, acknowledges every 4, and finishes as soon as every byte is in, without waiting for End.
+- **Keeping it moving.** A chunk that sits behind 8 MB in the first connection's buffer would hold up everything after it, so when a lane opens, or the window of 256 chunks is full, chunks still waiting in a connection's buffer are sent again on another. If nothing is acknowledged for 1.5 seconds, the oldest 8 chunks go again on another connection. A part that arrives twice is ignored. A lane that doesn't open within 15 seconds, or is disconnected for 3, is dropped, and its unacknowledged chunks go again on the others. The first connection alone still carries a transfer to the end.
+- **Through the relay.** A lane uses only direct paths (STUN), unless the first connection goes through the relay at either end: then it may also use a second relay of its own (`TURN_LANE_URLS`, a second coturn in the TURN container), so lanes never take the relay ports and per-network sessions that first connections need. Lanes are a bonus: when that relay is full, they just don't open.
+
+With the app itself (`web/e2e/lanes-bench.mjs`: nearby mode, relay only, the same netsim path as above, middle of three runs, KB/s):
+
+| Path | One connection | With lanes |
+| --- | --- | --- |
+| 100 ms, 0.1% loss (32 MB) | 261 | 1,562 (×6.0) |
+| 100 ms, 0.5% loss (24 MB) | 138 | 807 (×5.9) |
+| 100 ms, no random loss | 915 | 1,548 (×1.7) |
+| no delay, no loss (the test machine's ceiling) | 2,185 | 2,138 |
+
+ Real traffic doesn't produce IP fragments: WebRTC keeps its packets around 1,200 bytes and the relay adds 4 to 36 bytes, well under the usual 1,500-byte MTU. But a relay passes on whatever a client sends it, so someone with a credential could make the server send large, fragmented UDP, which hosting companies such as OVHcloud treat as an attack. The TURN network's bridge has a fixed name (`yf-turn`), and an nftables table of this project's own, `inet yourfile_here`, drops UDP coming out of it that is a fragment or larger than 1,500 bytes (connection tracking reassembles fragments first, so the length rule catches an oversized datagram either way; its counters show how many). `yourfile-here-firewall.service` loads it at boot, after `nftables.service` and again whenever that restarts. Install and update set it up, uninstall removes it, and `doctor` checks it and shows the counter. Nothing else in the firewall is touched.
 
 ## Server configuration
 
@@ -168,6 +185,7 @@ The installer writes these into `.env`. Flags or environment variables:
 | `TURN_URLS` | `-turn-urls` | none | Comma-separated TURN URLs; each browser gets fresh credentials for them |
 | `TURN_SECRET` | `-turn-secret` | none | Secret shared with coturn (`static-auth-secret`) |
 | `TURN_TTL` | `-turn-ttl` | `1h` | How long an issued TURN credential can start relay sessions |
+| `TURN_LANE_URLS` | `-turn-lane-urls` | none | Comma-separated TURN URLs of the relay for transfers' lanes; sent as `laneServers` with the same credentials |
 | `CLIENT_IP_HEADER` | `-ip-header` | none | Trusted header with the client IP, e.g. `X-Real-IP` |
 | `ALLOWED_ORIGINS` | `-origins` | same host only | Extra WebSocket origin patterns, comma-separated |
 | `DEBUG` | `-debug` | off | Verbose logging |
@@ -186,7 +204,7 @@ Built-in limits, where a network is an IPv4 address or an IPv6 /64 (one househol
 `docker-compose.yml` runs two services, each read-only, without Linux capabilities, with memory and process limits, on its own network:
 
 - `app`: published only on `127.0.0.1:${APP_PORT}`.
-- `turn`: `yourfile-here-turn:latest`, which is `coturn/coturn:4.19` plus `tc` and without the file capability on `turnserver` (`deploy/turn.Dockerfile`), with `deploy/turnserver.conf`; the secret (through the environment, see above), public IP, realm, relay ports and bandwidth (`TURN_BANDWIDTH` in Mbit/s, `TURN_MAX_BPS` in bytes per second) come from `.env`. It starts as root with `NET_ADMIN`, `SETUID` and `SETGID` only to set up its bandwidth queue, then drops to `nobody`.
+- `turn`: `yourfile-here-turn:latest`, which is `coturn/coturn:4.19` plus `tc` and without the file capability on `turnserver` (`deploy/turn.Dockerfile`), with `deploy/turnserver.conf`; the secret (through the environment, see above), public IP, realm, relay ports and bandwidth (`TURN_BANDWIDTH` in Mbit/s, `TURN_MAX_BPS` in bytes per second) come from `.env`. It starts as root with `NET_ADMIN`, `SETUID` and `SETGID` only to set up its bandwidth queue, then drops to `nobody`. It runs two coturns: the main one on 3478 and the lanes' one on `TURN_LANE_PORT` (3479, UDP only) with its own relay ports; its log lines start with `lanes:`. The container stops (and Docker starts it again) if the main one stops; the lanes' one is started again by itself.
 
 ## Installing without the installer
 
@@ -233,7 +251,7 @@ web/
   sw.js              service worker template (the build fills in version and files)
   public/            manifest, icons
   src/components/    app shell, tabs, slot, dialogs, device tiles
-  src/lib/transfer/  protocol, flow control, save targets, ZIP writer
+  src/lib/transfer/  protocol, flow control, lanes, save targets, ZIP writer
   src/lib/link/      link mode sender and receiver
   src/lib/nearby/    lobby client, sessions with verification codes, names, offline links
   src/pages/         the app (Home, Nearby, This device, About) and the receive screen
@@ -242,7 +260,7 @@ web/
   src/i18n/          translations, one catalog per language (checked by scripts/i18n.mjs)
   e2e/               end-to-end tests in real browsers
 deploy/              coturn config and the nginx site template
-tools/netsim/        a path with delay, loss and a line speed, for web/e2e/relay-bench.mjs
+tools/netsim/        a path with delay, loss and a line speed, for web/e2e/relay-bench.mjs and lanes-bench.mjs
 docker-compose.yml   app + coturn, hardened and isolated
 .github/workflows/   tests on every push, releases on version tags
 ```

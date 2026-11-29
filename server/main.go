@@ -42,6 +42,7 @@ func main() {
 	ipHeader := flag.String("ip-header", env("CLIENT_IP_HEADER", ""), "trusted header carrying the client IP, e.g. CF-Connecting-IP")
 	iceServers := flag.String("ice-servers", env("ICE_SERVERS", defaultICEServers), "JSON array of static RTCIceServer objects handed to browsers")
 	turnURLs := flag.String("turn-urls", env("TURN_URLS", ""), "comma-separated TURN URLs that get short-lived credentials")
+	laneURLs := flag.String("turn-lane-urls", env("TURN_LANE_URLS", ""), "comma-separated TURN URLs of the relay for transfers' extra lanes (same credentials as -turn-urls)")
 	turnSecret := flag.String("turn-secret", env("TURN_SECRET", ""), "shared secret with coturn (static-auth-secret); prefer the env var")
 	turnTTL := flag.Duration("turn-ttl", envDuration("TURN_TTL", time.Hour), "lifetime of issued TURN credentials")
 	linkGrace := flag.Duration("link-grace", envDuration("LINK_GRACE", 2*time.Minute), "how long a link waits for its sender after the sender's connection drops (negative: not at all)")
@@ -72,8 +73,9 @@ func main() {
 		log.Error("bad ICE configuration", "err", err)
 		os.Exit(1)
 	}
+	ice.laneURLs = splitList(*laneURLs)
 	if len(ice.turnURLs) > 0 {
-		log.Info("TURN enabled", "urls", ice.turnURLs, "credential_ttl", ice.turnTTL)
+		log.Info("TURN enabled", "urls", ice.turnURLs, "lane_urls", ice.laneURLs, "credential_ttl", ice.turnTTL)
 	}
 
 	limits := newConnLimits(*maxConns, *maxConnsPerNet)

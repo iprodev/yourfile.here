@@ -26,7 +26,7 @@ This project owns only:
 
 - the Docker Compose project `yourfile-here` (services `app` and `turn`, the `yourfile-here:latest` and `yourfile-here-turn:latest` images and the `yourfile-here_*` networks, including the TURN network's bridge `yf-turn`)
 - one nginx site file for `yourfile.here` (and its `sites-enabled` symlink)
-- firewall allow rules for the TURN ports, if a firewall is active
+- firewall allow rules for the TURN ports (both relays), if a firewall is active
 - the nftables table `inet yourfile_here` (the UDP guard, `deploy/udp-guard.nft`: drops UDP leaving `yf-turn` that is fragmented or larger than 1500 bytes) and the systemd unit `yourfile-here-firewall.service` that loads it at boot (`/etc/systemd/system/yourfile-here-firewall.service`)
 - this repository directory and its `.env`
 
@@ -54,7 +54,7 @@ cat /etc/os-release; nproc; free -h; df -h /
 docker --version; docker compose version
 sudo docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Ports}}\t{{.Status}}'
 sudo docker network ls
-sudo ss -tulpn                       # who uses 80, 443, 8080, 3478 and 49160-49200?
+sudo ss -tulpn                       # who uses 80, 443, 8080, 3478, 3479, 49160-49200 and 49300-49499?
 nginx -v; sudo nginx -T 2>/dev/null | grep -nE 'server_name|listen|include|upstream|map '
 ls /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null
 sudo ufw status verbose 2>/dev/null || sudo nft list ruleset 2>/dev/null | head -50
@@ -69,6 +69,7 @@ Check in particular:
 - **Port 8080** on 127.0.0.1 (the app). If taken, pick a free port such as 18080.
 - **3478 tcp/udp** (TURN). If another TURN server already uses it, stop and ask.
 - **49160-49200 udp** (TURN relay). If any are taken, pick another free range of about 40 ports.
+- **3479 udp and 49300-49499 udp** (the relay for transfers' extra connections, "lanes": a second coturn in the TURN container). If taken, pick another free port and a free range of up to 200 ports (`TURN_LANE_PORT`, `TURN_LANE_MIN_PORT`, `TURN_LANE_MAX_PORT`); Docker runs a process of about 1.7 MB per published port.
 - **nginx**: no existing `server_name yourfile.here`; whether the server uses `sites-available`/`sites-enabled` or `conf.d`; no other `upstream yourfile_app`, `$yourfile_connection` map, `$yourfile_via_cloudflare` geo, or `yourfile_site`/`yourfile_visitor` connection zones (the site file declares these at the http level); `worker_processes` and `worker_connections`, which set this site's connection limit.
 - **Memory**: the containers are capped at 256 MB each, and the first `docker compose build` needs roughly 1-2 GB while it runs.
 - **DNS**: `turn.yourfile.here` should resolve to this server's public IP (DNS only in Cloudflare). `yourfile.here` should resolve to Cloudflare addresses (proxied, SSL mode Flexible).
@@ -84,7 +85,7 @@ Then present the plan: the exact files, ports and rules you will add. Wait for a
    sed -i "s/^PUBLIC_IP=.*/PUBLIC_IP=$(curl -4 -s https://ifconfig.me)/" .env
    sed -i "s/^TURN_SECRET=.*/TURN_SECRET=$(openssl rand -hex 32)/" .env
    ```
-   Set `APP_PORT`, `TURN_MIN_PORT` and `TURN_MAX_PORT` in `.env` if Phase 1 found conflicts.
+   Set `APP_PORT`, `TURN_MIN_PORT`, `TURN_MAX_PORT`, `TURN_LANE_PORT`, `TURN_LANE_MIN_PORT` and `TURN_LANE_MAX_PORT` in `.env` if Phase 1 found conflicts.
 3. **Containers** (Compose only touches this project):
    ```sh
    sudo docker compose build
@@ -102,6 +103,8 @@ Then present the plan: the exact files, ports and rules you will add. Wait for a
    sudo ufw allow 3478/tcp comment 'yourfile.here TURN'
    sudo ufw allow 3478/udp comment 'yourfile.here TURN'
    sudo ufw allow 49160:49200/udp comment 'yourfile.here TURN relay'
+   sudo ufw allow 3479/udp comment 'yourfile.here TURN lanes'
+   sudo ufw allow 49300:49499/udp comment 'yourfile.here TURN lanes relay'
    ```
    Port 80 should already be open for nginx. If no firewall is active, say so and leave it that way.
 
@@ -132,11 +135,12 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo systemctl disable --now yourfile-here-firewall.service    # also deletes table inet yourfile_here
 sudo rm /etc/systemd/system/yourfile-here-firewall.service && sudo systemctl daemon-reload
 sudo ufw delete allow 3478/tcp; sudo ufw delete allow 3478/udp; sudo ufw delete allow 49160:49200/udp
+sudo ufw delete allow 3479/udp; sudo ufw delete allow 49300:49499/udp
 ```
 
 ### Updating
 
-`sudo ./yourfile update` pulls, rebuilds and restarts only this project, and re-renders the nginx site from the template (keeping the old one if `nginx -t` fails).
+`sudo ./yourfile update` pulls, rebuilds and restarts only this project, and re-renders the nginx site from the template (keeping the old one if `nginx -t` fails). On an install from before 0.6.0 it first picks free ports for the lanes' relay, saves them in `.env` and, if a firewall is active, allows them (recorded for uninstall).
 
 ## Changing the code
 

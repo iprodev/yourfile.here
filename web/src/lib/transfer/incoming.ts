@@ -1,6 +1,17 @@
 import type { Bytes } from '../bytes'
 import type { Codec, Wire } from './channel'
-import { ACK_EVERY, Frame, type Offer, decodeOffer, encodeAck, frame, totalSize } from './protocol'
+import {
+  ACCEPT_PARTS,
+  ACK_EVERY,
+  Frame,
+  type Offer,
+  WINDOW_CHUNKS,
+  decodeOffer,
+  decodePart,
+  encodeAck,
+  frame,
+  totalSize,
+} from './protocol'
 import type { Sink } from './sinks'
 
 export type IncomingError = 'bad-key' | 'failed'
@@ -14,7 +25,17 @@ interface Options {
   onError(kind: IncomingError): void
 }
 
-/** Receives one offer and writes its files, in order, into a sink. */
+// Parts that arrived ahead of one still missing, at most: the sender keeps
+// no more than WINDOW_CHUNKS unconfirmed, so this only stops one that doesn't.
+const MAX_AHEAD = WINDOW_CHUNKS * 2
+const ACK_EVERY_PART = 4
+
+/**
+ * Receives one offer and writes its files, in order, into a sink. Chunks
+ * come in order on the main channel, or as numbered parts, on the main
+ * channel and on lanes, in any order: those wait until the ones before them
+ * are written.
+ */
 export class Incoming {
   private offer: Offer | null = null
   private sink: Sink | null = null
@@ -24,6 +45,8 @@ export class Incoming {
   private received = 0
   private chunks = 0
   private finished = false
+  private readonly ahead = new Map<number, Bytes>()
+  private parts = false
 
   constructor(private readonly opts: Options) {}
 
@@ -31,10 +54,15 @@ export class Incoming {
     return this.finished
   }
 
+  /** Accepted and still running: parts may come over lanes. */
+  get receiving(): boolean {
+    return this.sink !== null && !this.finished
+  }
+
   async accept(sink: Sink): Promise<void> {
     if (!this.offer || this.sink) throw new Error('nothing to accept')
     this.sink = sink
-    await this.send(Frame.Accept)
+    await this.send(Frame.Accept, new Uint8Array([ACCEPT_PARTS]))
   }
 
   async decline(): Promise<void> {
@@ -69,10 +97,26 @@ export class Incoming {
         case Frame.Chunk:
           await this.writeChunk(plain.subarray(1))
           break
+        case Frame.Part:
+          await this.takePart(plain.subarray(1))
+          break
         case Frame.End:
-          await this.finish()
+          // Chunks all came in order, before this. Parts may still be on
+          // their way on lanes; the last of them finishes it (takePart).
+          if (!this.parts || this.complete()) await this.finish()
           break
       }
+    } catch {
+      this.fail('failed')
+    }
+  }
+
+  /** Feed a frame from a lane, opened with that lane's codec: only parts come that way. */
+  async receiveLane(plain: Bytes): Promise<void> {
+    if (this.finished) return
+    try {
+      if (plain[0] !== Frame.Part) throw new Error('not a part')
+      await this.takePart(plain.subarray(1))
     } catch {
       this.fail('failed')
     }
@@ -81,6 +125,28 @@ export class Incoming {
   abort(): void {
     if (!this.finished) this.sink?.abort()
     this.finished = true
+    this.ahead.clear()
+  }
+
+  private async takePart(payload: Bytes): Promise<void> {
+    if (!this.sink) throw new Error('part before accept')
+    this.parts = true
+    const { seq, data } = decodePart(payload)
+    // Sent again after its lane went away, but it had arrived after all.
+    if (seq < this.chunks || this.ahead.has(seq)) return
+    if (seq - this.chunks > MAX_AHEAD) throw new Error('too far ahead')
+    this.ahead.set(seq, data)
+    for (let next = this.ahead.get(this.chunks); next; next = this.ahead.get(this.chunks)) {
+      this.ahead.delete(this.chunks)
+      await this.writeChunk(next)
+    }
+    // Every byte is here: done, without waiting for End, which may still be
+    // behind other parts in the main channel's buffer.
+    if (this.complete()) await this.finish()
+  }
+
+  private complete(): boolean {
+    return !!this.offer && this.ahead.size === 0 && this.received === totalSize(this.offer.files)
   }
 
   private async writeChunk(data: Bytes): Promise<void> {
@@ -98,7 +164,10 @@ export class Incoming {
       this.fileOpen = false
     }
     this.opts.onProgress(this.received)
-    if (this.chunks % ACK_EVERY === 0) await this.send(Frame.Ack, encodeAck(this.chunks, this.received))
+    // Parts may come over lanes: the sender then learns sooner what's still missing.
+    if (this.chunks % (this.parts ? ACK_EVERY_PART : ACK_EVERY) === 0) {
+      await this.send(Frame.Ack, encodeAck(this.chunks, this.received))
+    }
   }
 
   /** Opens the next file that has data, creating any empty files on the way. */
@@ -117,6 +186,7 @@ export class Incoming {
   }
 
   private async finish(): Promise<void> {
+    if (this.finished) return
     const files = this.offer?.files
     if (!files || !this.sink || this.fileOpen || this.received !== totalSize(files)) throw new Error('incomplete')
     for (let i = this.index + 1; i < files.length; i++) {

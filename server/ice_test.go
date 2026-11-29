@@ -56,6 +56,35 @@ func TestConfigIssuesExpiringTURNCredentials(t *testing.T) {
 	}
 }
 
+func TestConfigGivesLanesTheirRelayWithTheSameCredentials(t *testing.T) {
+	ice, err := newICEConfig(`[]`, []string{"turn:turn.example.com:3478?transport=udp"}, "north-wind", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func() (body struct {
+		IceServers  []turnServer `json:"iceServers"`
+		LaneServers []turnServer `json:"laneServers"`
+	}) {
+		rec := httptest.NewRecorder()
+		ice.ServeHTTP(rec, httptest.NewRequest("GET", "/api/config", nil))
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	if body := get(); body.LaneServers != nil {
+		t.Fatalf("lane servers without a lane relay: %+v", body.LaneServers)
+	}
+	ice.laneURLs = []string{"turn:turn.example.com:3479?transport=udp"}
+	body := get()
+	if len(body.LaneServers) != 1 || len(body.LaneServers[0].URLs) != 1 || body.LaneServers[0].URLs[0] != ice.laneURLs[0] {
+		t.Fatalf("lane servers %+v", body.LaneServers)
+	}
+	if body.LaneServers[0].Username != body.IceServers[0].Username || body.LaneServers[0].Credential != body.IceServers[0].Credential {
+		t.Fatal("lanes should have the main relay's credentials")
+	}
+}
+
 func TestTURNUsernameIsOnePerNetworkAndWindow(t *testing.T) {
 	now := time.Date(2026, 11, 28, 10, 20, 0, 0, time.UTC)
 	a := turnUsername("north-wind", "198.51.100.7", now, time.Hour)

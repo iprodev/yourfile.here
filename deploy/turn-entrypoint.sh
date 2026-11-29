@@ -30,6 +30,18 @@
 # all other private ranges. Allowing just this one address makes those
 # transfers work; nothing else runs on the TURN container's network, so it
 # opens no way into anything else.
+#
+# Lanes. On a slow path a transfer opens up to seven more connections beside
+# its first ("lanes"; see ARCHITECTURE.md), and when the first goes through the
+# relay, so do the lanes: through a second coturn on TURN_LANE_PORT, with
+# relay ports of its own (TURN_LANE_MIN_PORT-TURN_LANE_MAX_PORT), so lanes
+# never take the ports the first connections need. Both coturns send through
+# this container's one queue, so together they still stay within
+# TURN_BANDWIDTH. Without the queue the lanes' relay isn't started: coturn's
+# own limits would give it a total of its own, on top of the first one's.
+# Both run as nobody under this script (also nobody by then), which stops the
+# container if the first coturn stops, and starts the lanes' one again if it
+# does.
 
 set -u
 
@@ -100,16 +112,81 @@ fallback=${TURN_FALLBACK_MAX_BPS:-}
 [[ "$session" =~ ^[0-9]+$ ]] || session=25000000
 [[ "$fallback" =~ ^[1-9][0-9]*$ ]] || fallback=$((rate * 125000 / 32))
 limits=(--max-bps="$session")
+queued=1
 if ((rate > 0)); then
   if dev=$(shape "$rate" 2>/dev/null); then
     echo "turn-entrypoint: relay traffic queued to $rate Mbit/s on $dev"
   else
+    queued=0
     limits=(--max-bps="$fallback" --bps-capacity=$((rate * 125000)))
     echo "turn-entrypoint: couldn't set up the queue; using coturn's own limits instead ($fallback bytes/s per session, $rate Mbit/s in total, $((rate * 125000 / fallback)) sessions at once)" >&2
   fi
 fi
 
-if [[ $EUID -eq 0 ]]; then
-  exec setpriv --reuid=nobody --regid=nogroup --clear-groups turnserver -c "$config" "$@" "${limits[@]}" "${peers[@]}"
+main=(-c "$config" "$@" "${limits[@]}" "${peers[@]}")
+
+lanes=()
+lane_port=${TURN_LANE_PORT:-3479}
+lane_min=${TURN_LANE_MIN_PORT:-}
+lane_max=${TURN_LANE_MAX_PORT:-}
+# Relay sessions one network may hold on the lanes' relay: three transfers'
+# worth of lanes at once (see user-quota in turnserver.conf).
+lane_quota=${TURN_LANE_USER_QUOTA:-21}
+numbers() { local v; for v in "$@"; do [[ "$v" =~ ^[0-9]{1,5}$ ]] || return 1; done; }
+if [[ -n "$lane_min$lane_max" ]]; then
+  if ! numbers "$lane_port" "$lane_min" "$lane_max" "$lane_quota" || ((lane_min > lane_max || lane_max > 65535)); then
+    echo "turn-entrypoint: TURN_LANE_PORT, TURN_LANE_MIN_PORT, TURN_LANE_MAX_PORT and TURN_LANE_USER_QUOTA must be numbers, and the range in order; the lanes' relay is off" >&2
+  elif ((!queued)); then
+    echo "turn-entrypoint: without the queue the lanes' relay would add to the total, so it's off; transfers use one connection" >&2
+  else
+    # The same settings, but its own port and relay ports, and no TCP.
+    shared=()
+    for a in "$@"; do
+      case $a in --min-port=* | --max-port=* | --listening-port=*) ;; *) shared+=("$a") ;; esac
+    done
+    lanes=(-c "$config" "${shared[@]}" --listening-port="$lane_port" --no-tcp
+      --min-port="$lane_min" --max-port="$lane_max"
+      --user-quota="$lane_quota" --total-quota=$((lane_max - lane_min + 1))
+      --pidfile=/tmp/turnserver-lanes.pid "${limits[@]}" "${peers[@]}")
+    echo "turn-entrypoint: lanes' relay on port $lane_port, relay ports $lane_min-$lane_max"
+  fi
 fi
-exec turnserver -c "$config" "$@" "${limits[@]}" "${peers[@]}"
+
+if ((${#lanes[@]} == 0)); then
+  if [[ $EUID -eq 0 ]]; then
+    exec setpriv --reuid=nobody --regid=nogroup --clear-groups turnserver "${main[@]}"
+  fi
+  exec turnserver "${main[@]}"
+fi
+
+# supervise MAIN_ARGS... -- LANE_ARGS...: runs both coturns, and exits with
+# the first one; the lanes' one is started again 5 s after it stops. Its log
+# lines start with "lanes: ".
+supervise() {
+  local first=() second=() m l code
+  while (($#)) && [[ $1 != -- ]]; do first+=("$1"); shift; done
+  shift
+  second=("$@")
+  trap 'kill "$m" "$l" 2>/dev/null; wait; exit 0' TERM INT
+  turnserver "${first[@]}" & m=$!
+  turnserver "${second[@]}" > >(exec sed -u 's/^/lanes: /') 2>&1 & l=$!
+  while :; do
+    wait -n
+    if ! kill -0 "$m" 2>/dev/null; then
+      wait "$m"; code=$?
+      kill "$l" 2>/dev/null; wait
+      exit "$code"
+    fi
+    if ! kill -0 "$l" 2>/dev/null; then
+      echo "turn-entrypoint: the lanes' relay stopped; starting it again in 5 s" >&2
+      sleep 5
+      turnserver "${second[@]}" > >(exec sed -u 's/^/lanes: /') 2>&1 & l=$!
+    fi
+  done
+}
+export -f supervise
+# shellcheck disable=SC2016 # "$@" is for the inner bash
+if [[ $EUID -eq 0 ]]; then
+  exec setpriv --reuid=nobody --regid=nogroup --clear-groups bash -c 'supervise "$@"' supervise "${main[@]}" -- "${lanes[@]}"
+fi
+exec bash -c 'supervise "$@"' supervise "${main[@]}" -- "${lanes[@]}"

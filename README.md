@@ -30,7 +30,7 @@ yourfile.here is an app that opens in any modern browser and can be installed li
 - **This device**: your device's name, light or dark look, language, pairing, rooms, and the button to install the app.
 - **About**: what yourfile.here is, Privacy and Terms of use (each opens as a sheet), and the version.
 
-Files never touch the server. The server only introduces the two devices to each other; the files travel directly between them, encrypted. When a direct connection is impossible, they travel encrypted through a relay (the "TURN server") that can't read them.
+Files never touch the server. The server only introduces the two devices to each other; the files travel directly between them, encrypted. When a direct connection is impossible, they travel encrypted through a relay (the "TURN server") that can't read them. On a slow path (far apart, or a network that loses packets) a transfer spreads over up to eight connections at once, which makes it several times faster, through the relay too.
 
 <p align="center">
   <img src="docs/screenshots/nearby-desktop.png" width="720" alt="The Nearby tab on a computer in dark mode: a radar with three devices around you, and the list to send to them">
@@ -188,6 +188,7 @@ Some hosting companies (Hetzner, AWS, Google Cloud, Oracle, Azure, DigitalOcean 
 | `443` | TCP | Only with Full (strict): Cloudflare reaches your server here (probably already open for your other sites) |
 | `3478` | TCP and UDP | The relay server |
 | the relay range the installer printed (for example `49160-49200`) | UDP | Relayed transfers |
+| the lanes' port and range the installer printed (for example `3479` and `49300-49499`) | UDP | Extra connections that make relayed transfers on slow paths faster |
 
 If you're not sure, it's safe to skip this: the app works for most people without the relay. If transfers between some networks fail, come back to this step.
 

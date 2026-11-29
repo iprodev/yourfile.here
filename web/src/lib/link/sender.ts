@@ -1,8 +1,17 @@
 import type { Bytes } from '../bytes'
-import { RECEIVER_TO_SENDER, SALT_BYTES, SENDER_TO_RECEIVER, SecureChannel, deriveSessionKey } from '../crypto'
+import {
+  RECEIVER_TO_SENDER,
+  SALT_BYTES,
+  SENDER_TO_RECEIVER,
+  SecureChannel,
+  deriveSessionKey,
+  laneReceiverToSender,
+  laneSenderToReceiver,
+} from '../crypto'
 import { PeerLink } from '../rtc'
 import { SerialQueue, type SignalData } from '../signaling'
 import { wireFor } from '../transfer/channel'
+import { LANE_DELAY_MS, LaneDialer, type LaneSignal, MAX_LANES, isLaneSignal, wantsLanes } from '../transfer/lanes'
 import { Outgoing } from '../transfer/outgoing'
 import { Frame, frame } from '../transfer/protocol'
 
@@ -24,7 +33,7 @@ interface Options {
   text?: string
   linkKey: Bytes
   iceServers: RTCIceServer[]
-  signal(data: SignalData): void
+  signal(data: SignalData | LaneSignal): void
   onState(state: PeerState): void
 }
 
@@ -36,6 +45,7 @@ export class LinkPeer {
   private readonly dc: RTCDataChannel
   private readonly inbox = new SerialQueue()
   private outgoing: Outgoing | null = null
+  private lanes: LaneDialer | null = null
   private state: PeerState
 
   constructor(private readonly opts: Options) {
@@ -56,8 +66,9 @@ export class LinkPeer {
     return this.link.offer()
   }
 
-  handleSignal(data: SignalData): void {
-    this.link.handle(data)
+  handleSignal(data: SignalData | LaneSignal): void {
+    if (isLaneSignal(data)) this.lanes?.handle(data)
+    else this.link.handle(data)
   }
 
   /**
@@ -70,15 +81,17 @@ export class LinkPeer {
 
   close(): void {
     this.outgoing?.stop()
+    this.lanes?.close()
     this.dc.close()
     this.link.close()
   }
 
   private async handshake(): Promise<void> {
     const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES))
-    const codec = new SecureChannel(await deriveSessionKey(this.opts.linkKey, salt), SENDER_TO_RECEIVER, RECEIVER_TO_SENDER)
+    const key = await deriveSessionKey(this.opts.linkKey, salt)
+    const codec = new SecureChannel(key, SENDER_TO_RECEIVER, RECEIVER_TO_SENDER)
     this.dc.send(frame(Frame.Hello, salt))
-    this.outgoing = new Outgoing({
+    const outgoing = new Outgoing({
       wire: wireFor(this.dc, this.link.pc),
       codec,
       files: this.opts.files,
@@ -90,12 +103,32 @@ export class LinkPeer {
         else if (p.phase === 'failed') this.finish('failed')
         else if (p.phase === 'declined') this.finish('left')
       },
+      onAccept: (lanes) => {
+        if (lanes) window.setTimeout(() => void this.openLanes(outgoing, key), LANE_DELAY_MS)
+      },
     })
+    this.outgoing = outgoing
     try {
       await this.outgoing.start()
     } catch {
       this.finish('failed')
     }
+  }
+
+  /** On a slow path, more lanes for the rest of the files; each sealed with its own nonces. */
+  private async openLanes(outgoing: Outgoing, key: CryptoKey): Promise<void> {
+    if (this.lanes || outgoing.phase !== 'sending') return
+    if (!(await wantsLanes(this.link.pc, this.state.total - this.state.confirmed))) return
+    if (outgoing.phase !== 'sending' || FINAL.includes(this.state.phase)) return
+    this.lanes = new LaneDialer({
+      main: this.link.pc,
+      iceServers: this.opts.iceServers,
+      signal: this.opts.signal,
+      codecFor: (id) => new SecureChannel(key, laneSenderToReceiver(id), laneReceiverToSender(id)),
+      onOpen: (lane) => outgoing.addLane(lane.id, lane.wire, lane.codec),
+      onGone: (id) => outgoing.removeLane(id),
+    })
+    await this.lanes.open(MAX_LANES)
   }
 
   private finish(phase: PeerPhase): void {

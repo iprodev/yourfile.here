@@ -32,6 +32,8 @@ services:
       # coturn answers TURN only (no-stun in deploy/turnserver.conf).
       ICE_SERVERS: '[{"urls":["stun:stun.cloudflare.com:3478"]}]'
       TURN_URLS: "turn:${TURN_DOMAIN:-turn.yourfile.here}:3478?transport=udp,turn:${TURN_DOMAIN:-turn.yourfile.here}:3478?transport=tcp"
+      # The relay for transfers' extra connections (lanes); see the turn service.
+      TURN_LANE_URLS: "turn:${TURN_DOMAIN:-turn.yourfile.here}:${TURN_LANE_PORT:-3479}?transport=udp"
       TURN_SECRET: ${TURN_SECRET:?set TURN_SECRET in .env}
       TURN_TTL: ${TURN_TTL:-1h}
       # Optional; empty means the app's defaults (see .env.example).
@@ -73,6 +75,12 @@ services:
       TURN_BANDWIDTH: ${TURN_BANDWIDTH:-800}
       TURN_MAX_BPS: ${TURN_MAX_BPS:-25000000}
       TURN_FALLBACK_MAX_BPS: ${TURN_FALLBACK_MAX_BPS:-}
+      # A second coturn in this container, for transfers' extra connections
+      # (lanes), with relay ports of its own; see deploy/turn-entrypoint.sh.
+      TURN_LANE_PORT: ${TURN_LANE_PORT:-3479}
+      TURN_LANE_MIN_PORT: ${TURN_LANE_MIN_PORT:-49300}
+      TURN_LANE_MAX_PORT: ${TURN_LANE_MAX_PORT:-49499}
+      TURN_LANE_USER_QUOTA: ${TURN_LANE_USER_QUOTA:-}
     # The entrypoint adds -c with deploy/turnserver.conf and the secret.
     command:
       - --external-ip=${PUBLIC_IP:?set PUBLIC_IP in .env}
@@ -89,6 +97,9 @@ services:
       - "3478:3478/udp"
       - "3478:3478/tcp"
       - "${TURN_MIN_PORT:-49160}-${TURN_MAX_PORT:-49200}:${TURN_MIN_PORT:-49160}-${TURN_MAX_PORT:-49200}/udp"
+      # Lanes: UDP only.
+      - "${TURN_LANE_PORT:-3479}:${TURN_LANE_PORT:-3479}/udp"
+      - "${TURN_LANE_MIN_PORT:-49300}-${TURN_LANE_MAX_PORT:-49499}:${TURN_LANE_MIN_PORT:-49300}-${TURN_LANE_MAX_PORT:-49499}/udp"
     mem_limit: 256m
     pids_limit: 256
     networks: [turn]

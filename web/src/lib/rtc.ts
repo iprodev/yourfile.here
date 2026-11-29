@@ -23,6 +23,34 @@ const DROP_MS = 3_000
 const RESTART_MS = 5_000
 const RECOVER_MS = 120_000
 
+// One DTLS certificate for this page's connections, made when it loads. A
+// transfer's extra lanes (lib/transfer/lanes.ts) use it too, so the other
+// side can check that a lane comes from the same device as the connection
+// it already trusts: same certificate, same fingerprint.
+let certificate: RTCCertificate | null = null
+if (typeof RTCPeerConnection !== 'undefined' && RTCPeerConnection.generateCertificate) {
+  RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' } as EcKeyGenParams).then(
+    (c) => (certificate = c),
+    () => {},
+  )
+}
+
+/** The page's certificate, for an RTCConfiguration; none if it isn't made (yet). */
+export function pageCertificates(): { certificates?: RTCCertificate[] } {
+  return certificate ? { certificates: [certificate] } : {}
+}
+
+/** Whether a connection uses the page's certificate. */
+export function usesPageCertificate(pc: RTCPeerConnection): boolean {
+  const ours = certificate?.getFingerprints?.().find((f) => f.algorithm?.toLowerCase() === 'sha-256')
+  if (!ours?.value) return false
+  try {
+    return fingerprintOf(pc.localDescription?.sdp) === `sha-256 ${ours.value.toUpperCase()}`
+  } catch {
+    return false
+  }
+}
+
 /**
  * An RTCPeerConnection wired to a signaling callback, with ordered signal handling.
  *
@@ -65,7 +93,7 @@ export class PeerLink {
     this.servers = iceServers
     const direct = iceServers.filter((s) => !isRelayServer(s))
     this.relayed = direct.length === iceServers.length
-    this.pc = new RTCPeerConnection({ iceServers: direct })
+    this.pc = new RTCPeerConnection({ iceServers: direct, ...pageCertificates() })
     this.pc.onicecandidate = (e) => send({ candidate: e.candidate ? e.candidate.toJSON() : null })
     // Older browsers without connectionState only report the ICE state.
     this.pc.oniceconnectionstatechange = () => {
@@ -246,12 +274,18 @@ export class PeerLink {
     const fresh = await loadRelayServers()
     const relay = fresh.length ? fresh : this.servers.filter(isRelayServer)
     const direct = this.servers.filter((s) => !isRelayServer(s))
-    // Certificates can't change; leaving them out keeps the ones in use.
-    const { certificates: _kept, ...config } = this.pc.getConfiguration()
-    try {
-      this.pc.setConfiguration({ ...config, iceServers: [...direct, ...relay] })
-    } catch {
-      // A browser that can't add servers later carries on without the relay.
+    // Certificates can't change. Browsers differ on how to say "the same
+    // ones": given back as they are (Chrome, which refuses a configuration
+    // without the certificate the connection was made with), or left out.
+    const config = this.pc.getConfiguration()
+    const { certificates: _kept, ...without } = config
+    for (const next of [config, without]) {
+      try {
+        this.pc.setConfiguration({ ...next, iceServers: [...direct, ...relay] })
+        return
+      } catch {
+        // Try the other way; a browser that can't add servers later carries on without the relay.
+      }
     }
   }
 

@@ -9,6 +9,10 @@ export const SALT_BYTES = 16
 
 export const SENDER_TO_RECEIVER = 1
 export const RECEIVER_TO_SENDER = 2
+// A transfer's extra lanes (lib/transfer/lanes.ts) each have their own
+// direction numbers, so the same session key never meets the same nonce twice.
+export const laneSenderToReceiver = (lane: number) => 0x100 + lane
+export const laneReceiverToSender = (lane: number) => 0x200 + lane
 
 const INFO = new TextEncoder().encode('yourfile.here/v1 session')
 

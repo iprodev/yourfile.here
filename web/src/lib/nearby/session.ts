@@ -11,6 +11,15 @@ import {
 import { SerialQueue, type SignalData } from '../signaling'
 import { plainCodec, sendOn, wireFor } from '../transfer/channel'
 import { Incoming, type IncomingError } from '../transfer/incoming'
+import {
+  LANE_DELAY_MS,
+  LaneAnswerer,
+  LaneDialer,
+  type LaneSignal,
+  MAX_LANES,
+  isLaneSignal,
+  wantsLanes,
+} from '../transfer/lanes'
 import { OfferTooLargeError, Outgoing, type OutgoingProgress } from '../transfer/outgoing'
 import { Frame, type Offer, frame } from '../transfer/protocol'
 import type { Sink } from '../transfer/sinks'
@@ -20,7 +29,7 @@ import type { Sink } from '../transfer/sinks'
  * offer, answer and candidates. Over an existing connection (devices
  * connected offline): which channel to open, and that it's ready.
  */
-export type NearbySignal = (SignalData | { open: number } | { ready: true }) & { sid: string }
+export type NearbySignal = (SignalData | LaneSignal | { open: number } | { ready: true }) & { sid: string }
 
 export type SessionError = IncomingError | 'tampered' | 'too-large'
 
@@ -90,6 +99,9 @@ export class NearbySession {
   private code: string | null = null
   private outgoing: Outgoing | null = null
   private incoming: Incoming | null = null
+  // A transfer's extra lanes on a slow path (see lanes.ts): never over a shared connection.
+  private dialer: LaneDialer | null = null
+  private answerer: LaneAnswerer | null = null
   private ended = false
   private readonly timer: number
   private routeTimer = 0
@@ -138,8 +150,12 @@ export class NearbySession {
     this.opts.signal({ sid: this.opts.sid, open: this.opts.over!.channel })
   }
 
-  handleSignal(data: SignalData | { open: number } | { ready: true }): void {
-    if ('ready' in data) {
+  handleSignal(data: SignalData | LaneSignal | { open: number } | { ready: true }): void {
+    if (isLaneSignal(data)) {
+      if (this.dialer) this.dialer.handle(data)
+      else if (this.answerer) this.answerer.handle(data)
+      else if ('sdp' in data) this.opts.signal({ sid: this.opts.sid, lane: data.lane, refuse: true })
+    } else if ('ready' in data) {
       this.theyAreReady = true
       this.beginOnShared()
     } else if ('sdp' in data || 'candidate' in data) {
@@ -180,6 +196,8 @@ export class NearbySession {
     clearInterval(this.routeTimer)
     this.outgoing?.stop()
     this.incoming?.abort()
+    this.dialer?.close()
+    this.answerer?.close()
     this.dc?.close()
     // A shared connection stays; only this transfer's channel closes.
     this.link?.close()
@@ -270,7 +288,7 @@ export class NearbySession {
     this.routeTimer = window.setInterval(look, ROUTE_MS)
     if (opts.role === 'sender') {
       opts.onCode(code)
-      this.outgoing = new Outgoing({
+      const outgoing = new Outgoing({
         wire: wireFor(dc, this.pc),
         codec: plainCodec,
         files: opts.files,
@@ -280,7 +298,11 @@ export class NearbySession {
           if (p.phase === 'delivered' || p.phase === 'declined') this.closeSoon(1500)
           if (p.phase === 'failed') this.close()
         },
+        onAccept: (lanes) => {
+          if (lanes && this.link) window.setTimeout(() => void this.openLanes(outgoing), LANE_DELAY_MS)
+        },
       })
+      this.outgoing = outgoing
       try {
         await this.outgoing.start()
       } catch (err) {
@@ -298,7 +320,34 @@ export class NearbySession {
         },
         onError: (kind) => this.fail(kind),
       })
+      if (this.link) {
+        const incoming = this.incoming
+        this.answerer = new LaneAnswerer({
+          main: this.pc,
+          iceServers: opts.iceServers,
+          signal: (data) => opts.signal({ ...data, sid: opts.sid }),
+          accepting: () => incoming.receiving && !this.ended,
+          onMessage: (_id, raw) => this.inbox.push(() => incoming.receiveLane(new Uint8Array(raw))),
+        })
+      }
     }
+  }
+
+  /** Sender, on a slow path: more lanes for the rest of the files. */
+  private async openLanes(outgoing: Outgoing): Promise<void> {
+    if (this.dialer || this.ended || outgoing.phase !== 'sending') return
+    const left = outgoing.total - outgoing.confirmed
+    if (!(await wantsLanes(this.pc, left, this.opts.near)) || this.ended || outgoing.phase !== 'sending') return
+    const opts = this.opts
+    this.dialer = new LaneDialer({
+      main: this.pc,
+      iceServers: opts.iceServers,
+      signal: (data) => opts.signal({ ...data, sid: opts.sid }),
+      codecFor: () => plainCodec,
+      onOpen: (lane) => outgoing.addLane(lane.id, lane.wire, lane.codec),
+      onGone: (id) => outgoing.removeLane(id),
+    })
+    await this.dialer.open(MAX_LANES)
   }
 
   private async look(): Promise<void> {

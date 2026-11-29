@@ -80,17 +80,47 @@ const turn = spawn(
   ],
   { stdio: 'ignore' },
 )
+// The relay for transfers' extra lanes: a second coturn, as in production
+// (deploy/turn-entrypoint.sh), on 3479 with relay ports of its own.
+const laneLog = join(dir, 'lanes.log')
+const laneTurn = spawn(
+  'sh',
+  [
+    '-c',
+    `exec "$0" "$@" > "${laneLog}" 2>&1`,
+    turnserver,
+    '-c',
+    join(ROOT, 'deploy/turnserver.conf'),
+    `--listening-ip=${HOST}`,
+    `--relay-ip=${HOST}`,
+    `--allowed-peer-ip=${HOST}`,
+    '--listening-port=3479',
+    '--no-tcp',
+    '--realm=e2e.local',
+    `--static-auth-secret=${secret}`,
+    '--min-port=49300',
+    '--max-port=49400',
+    '--user-quota=16',
+    '--max-bps=3125000',
+    `--pidfile=${join(dir, 'lanes.pid')}`,
+    '--verbose',
+  ],
+  { stdio: 'ignore' },
+)
 const server = spawn(BIN, [], {
   env: {
     ...process.env,
     ADDR,
     ICE_SERVERS: '[]',
     TURN_URLS: `turn:${HOST}:3478?transport=udp,turn:${HOST}:3478?transport=tcp`,
+    TURN_LANE_URLS: `turn:${HOST}:3479?transport=udp`,
     TURN_SECRET: secret,
   },
   stdio: 'ignore',
 })
-const allocations = () => (readFileSync(turnLog, 'utf8').match(/ALLOCATE processed, success/g) ?? []).length
+const countIn = (log) => (readFileSync(log, 'utf8').match(/ALLOCATE processed, success/g) ?? []).length
+const allocations = () => countIn(turnLog)
+const laneAllocations = () => countIn(laneLog)
 
 /** Sends one STUN-format request to coturn; resolves with the answer's message type, or null. */
 function ask(type, attrs = Buffer.alloc(0)) {
@@ -158,11 +188,12 @@ try {
     }
     const [a, b] = pages
     const before = allocations()
+    const lanesBefore = laneAllocations()
     const tile = await (await a.waitForSelector(`.device ::-p-text(${label} B)`, { timeout: 15_000 })).evaluateHandle(
       (n) => n.closest('.device'),
     )
     // Through the relay it takes a few seconds, long enough to read its notice.
-    const file = makeFile(dir, `${label}.bin`, retry ? 40_000_000 : directBlocked ? 10_000_000 : 2_000_000)
+    const file = makeFile(dir, `${label}.bin`, retry ? 40_000_000 : directBlocked ? 30_000_000 : 2_000_000)
     const t0 = Date.now()
     await (await tile.$('input[type=file]')).uploadFile(file.path)
     await b.waitForSelector('dialog.incoming[open]', { timeout: 45_000 })
@@ -185,20 +216,25 @@ try {
     }
     assert.equal(sha256(await downloadReceived(b)), file.sha)
     const relaySessions = allocations() - before
+    const laneSessions = laneAllocations() - lanesBefore
     for (const page of pages) await page.close()
-    return { seconds, relaySessions, noticed }
+    return { seconds, relaySessions, laneSessions, noticed }
   }
 
   // 2. A direct connection never takes a relay session.
   const direct = await transfer('Direct', false)
   assert.equal(direct.relaySessions, 0)
-  ok('a direct transfer arrived and opened no relay session')
+  assert.equal(direct.laneSessions, 0)
+  ok('a direct transfer arrived and opened no relay session, and no lanes')
 
-  // 3. When direct can't work, the relay comes in after a few seconds.
+  // 3. When direct can't work, the relay comes in after a few seconds, and
+  //    the transfer opens extra lanes through the lanes' own relay.
   const relayed = await transfer('Relayed', true)
   assert.ok(relayed.relaySessions > 0, 'no relay session opened')
   assert.ok(relayed.noticed)
   ok(`with direct blocked it switched to the relay and arrived intact (asked after ${relayed.seconds.toFixed(1)} s)`)
+  assert.ok(relayed.laneSessions >= 2, `${relayed.laneSessions} lane relay sessions`)
+  ok(`it also sent over extra lanes (${relayed.laneSessions} sessions on the lanes' relay), and the file arrived intact`)
 
   // 3b. Safari on an iPhone hides its local addresses behind .local names, and
   //     can try again with them: the camera turns on for a moment (which makes
@@ -235,10 +271,13 @@ try {
   await browser.close()
   server.kill('SIGKILL')
   turn.kill('SIGKILL')
-  try {
-    process.kill(+readFileSync(join(dir, 'turn.pid'), 'utf8'), 'SIGKILL')
-  } catch {
-    // already gone
+  laneTurn.kill('SIGKILL')
+  for (const pid of ['turn.pid', 'lanes.pid']) {
+    try {
+      process.kill(+readFileSync(join(dir, pid), 'utf8'), 'SIGKILL')
+    } catch {
+      // already gone
+    }
   }
   cleanup()
 }

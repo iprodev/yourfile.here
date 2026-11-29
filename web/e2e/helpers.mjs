@@ -60,6 +60,7 @@ export async function newPage(context, { name } = {}) {
           return new Native({ ...config, iceTransportPolicy: 'relay' })
         }
         window.RTCPeerConnection.prototype = Native.prototype
+        window.RTCPeerConnection.generateCertificate = Native.generateCertificate.bind(Native)
       }
     },
     FORCE_RELAY,

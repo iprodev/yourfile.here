@@ -32,9 +32,15 @@ const (
 // entries plus, when a TURN secret is set, a TURN entry with credentials that
 // expire. A leaked credential stops working on its own, and nobody can use
 // the TURN server without first asking this server.
+//
+// laneURLs is the relay for a transfer's extra lanes (web/src/lib/transfer/
+// lanes.ts): a second coturn with ports of its own, so lanes never take the
+// places main connections need. It gets the same credentials, under
+// "laneServers".
 type iceConfig struct {
 	static     []json.RawMessage
 	turnURLs   []string
+	laneURLs   []string
 	turnSecret string
 	turnTTL    time.Duration
 	ipFor      func(*http.Request) string
@@ -67,16 +73,20 @@ type turnServer struct {
 	Credential string   `json:"credential"`
 }
 
-func (c *iceConfig) servers(now time.Time, withTURN bool, network string) []any {
-	out := make([]any, 0, len(c.static)+1)
+func (c *iceConfig) servers(now time.Time, withTURN bool, network string) (servers []any, lanes []turnServer) {
+	servers = make([]any, 0, len(c.static)+1)
 	for _, s := range c.static {
-		out = append(out, s)
+		servers = append(servers, s)
 	}
 	if len(c.turnURLs) > 0 && withTURN {
 		user := turnUsername(c.turnSecret, network, now, c.turnTTL)
-		out = append(out, turnServer{URLs: c.turnURLs, Username: user, Credential: signTURNUser(c.turnSecret, user)})
+		credential := signTURNUser(c.turnSecret, user)
+		servers = append(servers, turnServer{URLs: c.turnURLs, Username: user, Credential: credential})
+		if len(c.laneURLs) > 0 {
+			lanes = []turnServer{{URLs: c.laneURLs, Username: user, Credential: credential}}
+		}
 	}
-	return out
+	return servers, lanes
 }
 
 func (c *iceConfig) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -91,7 +101,12 @@ func (c *iceConfig) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if len(c.turnURLs) > 0 && c.ipFor != nil {
 		withTURN = c.limiter.allow(network, now)
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"iceServers": c.servers(now, withTURN, network)})
+	servers, lanes := c.servers(now, withTURN, network)
+	body := map[string]any{"iceServers": servers}
+	if lanes != nil {
+		body["laneServers"] = lanes
+	}
+	_ = json.NewEncoder(w).Encode(body)
 }
 
 // limiter is a token bucket per key.

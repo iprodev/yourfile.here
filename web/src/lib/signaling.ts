@@ -1,3 +1,5 @@
+import type { LaneSignal } from './transfer/lanes'
+
 export type SignalData =
   // "retry": an ICE restart to try again for a direct path, not to bring in the relay.
   | { sdp: RTCSessionDescriptionInit; retry?: boolean }
@@ -9,7 +11,7 @@ export type ServerMessage =
   | { type: 'joined'; peer: string; token?: string }
   | { type: 'peer-joined'; peer: string }
   | { type: 'peer-left'; peer: string }
-  | { type: 'signal'; from?: string; data: SignalData }
+  | { type: 'signal'; from?: string; data: SignalData | LaneSignal }
   | { type: 'sender-left' }
   | { type: 'sender-away' }
   | { type: 'sender-back' }
@@ -172,6 +174,18 @@ export function loadRelayServers(): Promise<RTCIceServer[]> {
   return fetch('/api/config', { cache: 'no-store' })
     .then((res) => (res.ok ? res.json() : null))
     .then((config) => (Array.isArray(config?.iceServers) ? (config.iceServers as RTCIceServer[]).filter(isRelayServer) : []))
+    .catch(() => [])
+}
+
+/**
+ * TURN servers for a transfer's extra lanes (lib/transfer/lanes.ts): a relay
+ * of their own, so they never take the places the main connections need.
+ * Empty if the server has none.
+ */
+export function loadLaneServers(): Promise<RTCIceServer[]> {
+  return fetch('/api/config', { cache: 'no-store' })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((config) => (Array.isArray(config?.laneServers) ? (config.laneServers as RTCIceServer[]) : []))
     .catch(() => [])
 }
 

@@ -19,6 +19,7 @@ import type { OutgoingPhase } from '../lib/transfer/outgoing'
 import { type Offer, totalSize } from '../lib/transfer/protocol'
 import { type Received, type Sink, chooseSink } from '../lib/transfer/sinks'
 import { msg, t } from '../lib/i18n'
+import type { LaneSignal } from '../lib/transfer/lanes'
 
 export interface OutgoingView {
   sid: string
@@ -76,7 +77,7 @@ export function isNear(peer?: NearbyPeer): boolean {
   return !!peer && (peer.via.includes('network') || peer.via.includes('offline'))
 }
 
-type SessionSignal = SignalData | { open: number } | { ready: true }
+type SessionSignal = SignalData | LaneSignal | { open: number } | { ready: true }
 
 /** Bytes per second over the last few seconds of a transfer. */
 
@@ -176,6 +177,8 @@ export function useNearby() {
         else known.pending.push(signal)
         return
       }
+      // A lane belongs to a transfer already under way, never starts one.
+      if ('lane' in signal) return
       // A new transfer: an offer for a connection of its own, or, from a
       // device connected offline, the channel to open on the existing one.
       const link = links.current.get(from)

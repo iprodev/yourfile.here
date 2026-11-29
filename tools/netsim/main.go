@@ -2,7 +2,7 @@
 // behave like a real one: a delay each way, random loss, and a line of a
 // given speed with a router queue that drops what doesn't fit. All clients
 // share one up line (client to server) and one down line (server to client),
-// like two phones behind one home connection.
+// like two phones behind one home connection, whichever server they use.
 //
 // Used by web/e2e/relay-bench.mjs; it's not part of the app.
 //
@@ -18,6 +18,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -96,8 +97,8 @@ func (l *line) String() string {
 }
 
 func main() {
-	listen := flag.String("listen", "", "address the browsers use as the TURN server")
-	upstream := flag.String("upstream", "", "the real TURN server")
+	listen := flag.String("listen", "", "addresses the browsers use as TURN servers, comma-separated")
+	upstream := flag.String("upstream", "", "the real TURN servers, in the same order")
 	delay := flag.Duration("delay", 0, "delay each way between a browser and the TURN server")
 	loss := flag.Float64("loss", 0, "chance of losing each packet, each way (0.001 is 0.1%)")
 	up := flag.Float64("up", 0, "speed of the up line in Mbit/s (0: no limit)")
@@ -105,20 +106,11 @@ func main() {
 	queue := flag.Duration("queue", 100*time.Millisecond, "router queue, as the longest wait in it")
 	flag.Parse()
 
-	laddr, err := net.ResolveUDPAddr("udp4", *listen)
-	if err != nil {
-		log.Fatal(err)
+	fronts := strings.Split(*listen, ",")
+	backs := strings.Split(*upstream, ",")
+	if len(fronts) != len(backs) {
+		log.Fatal("-listen and -upstream need as many addresses each")
 	}
-	raddr, err := net.ResolveUDPAddr("udp4", *upstream)
-	if err != nil {
-		log.Fatal(err)
-	}
-	front, err := net.ListenUDP("udp4", laddr)
-	if err != nil {
-		log.Fatal(err)
-	}
-	_ = front.SetReadBuffer(8 << 20)
-	_ = front.SetWriteBuffer(8 << 20)
 
 	upLine := newLine("up", *delay, *loss, *up, *queue)
 	downLine := newLine("down", *delay, *loss, *down, *queue)
@@ -131,6 +123,29 @@ func main() {
 		fmt.Fprintln(os.Stderr, downLine)
 		os.Exit(0)
 	}()
+
+	for i := range fronts {
+		go serve(fronts[i], backs[i], upLine, downLine)
+	}
+	select {}
+}
+
+// serve forwards one address to one server, over the shared lines.
+func serve(listen, upstream string, upLine, downLine *line) {
+	laddr, err := net.ResolveUDPAddr("udp4", listen)
+	if err != nil {
+		log.Fatal(err)
+	}
+	raddr, err := net.ResolveUDPAddr("udp4", upstream)
+	if err != nil {
+		log.Fatal(err)
+	}
+	front, err := net.ListenUDP("udp4", laddr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	_ = front.SetReadBuffer(8 << 20)
+	_ = front.SetWriteBuffer(8 << 20)
 
 	// One socket to the TURN server for each browser address, so the server
 	// sees each browser as its own client.

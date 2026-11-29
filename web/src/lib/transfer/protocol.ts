@@ -10,12 +10,20 @@ import { pathOf } from './paths'
  *
  * sender → receiver: Offer(json) · Chunk… · End
  * receiver → sender: Accept | Decline · Ack… · Done
+ *
+ * A receiver that can put chunks back in order says so in its Accept (flag
+ * ACCEPT_PARTS). The sender then sends Part frames instead of Chunk: the
+ * same chunk with its number in the transfer first. Parts can also come over
+ * a transfer's extra lanes (lanes.ts), so they arrive out of order; Acks
+ * still count the chunks written in order, and End means every part has
+ * been sent at least once.
  */
 export const Frame = {
   Hello: 0x00,
   Offer: 0x01,
   Chunk: 0x02,
   End: 0x03,
+  Part: 0x04,
   Accept: 0x10,
   Ack: 0x11,
   Done: 0x12,
@@ -43,6 +51,8 @@ export const CHUNK_BYTES = 64 * 1024
 export const ACK_EVERY = 16
 /** The sender pauses when this many chunks are unacknowledged (about 16 MB). */
 export const WINDOW_CHUNKS = 256
+/** Accept's first byte: the receiver takes Part frames, on the main channel and on lanes. */
+export const ACCEPT_PARTS = 1
 export const MAX_FILES = 1000
 export const MAX_TEXT_CHARS = 20_000
 
@@ -51,6 +61,22 @@ export function frame(type: number, payload?: Uint8Array): Bytes {
   out[0] = type
   if (payload) out.set(payload, 1)
   return out
+}
+
+/** A Part frame: the chunk's number in the transfer, then the chunk. */
+export function partFrame(seq: number, data: Uint8Array): Bytes {
+  const out = new Uint8Array(5 + data.length)
+  out[0] = Frame.Part
+  new DataView(out.buffer).setUint32(1, seq)
+  out.set(data, 5)
+  return out
+}
+
+/** A Part frame's payload (after the type byte). */
+export function decodePart(payload: Bytes): { seq: number; data: Bytes } {
+  if (payload.length < 4) throw new Error('bad part')
+  const seq = new DataView(payload.buffer, payload.byteOffset, 4).getUint32(0)
+  return { seq, data: payload.subarray(4) }
 }
 
 export function encodeAck(chunks: number, bytes: number): Bytes {
