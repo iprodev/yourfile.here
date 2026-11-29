@@ -5,6 +5,7 @@ import type { NearbyPeer } from '../lib/nearby/lobby'
 import { droppedFiles } from '../lib/transfer/paths'
 import { pickDocuments } from '../lib/transfer/pick'
 import { isNear, type OutgoingView } from '../pages/useNearby'
+import type { DirectFix } from '../lib/nearby/session'
 import { Icon } from './Icon'
 import { Pip } from './Pip'
 import { comma, num, t } from '../lib/i18n'
@@ -16,9 +17,11 @@ interface StripProps {
   onMessage(peer: NearbyPeer): void
   /** Try again for a direct path, for the transfer with this id. */
   onRetry?(sid: string): Promise<boolean>
+  /** Allow the camera, so later connections can go directly. */
+  onAllow?(): Promise<boolean>
 }
 
-export function NearbyStrip({ peers, outgoing, onFiles, onMessage, onRetry }: StripProps) {
+export function NearbyStrip({ peers, outgoing, onFiles, onMessage, onRetry, onAllow }: StripProps) {
   // A transfer to a device on the same network that isn't going straight there.
   const detour = peers.find((p) => {
     const status = outgoing[p.id]
@@ -45,9 +48,9 @@ export function NearbyStrip({ peers, outgoing, onFiles, onMessage, onRetry }: St
           key={outgoing[detour.id].sid}
           name={detour.name}
           route={outgoing[detour.id].route}
-          onRetry={
-            outgoing[detour.id].canRetry && onRetry ? () => onRetry(outgoing[detour.id].sid) : undefined
-          }
+          fix={outgoing[detour.id].fix}
+          onRetry={onRetry && (() => onRetry(outgoing[detour.id].sid))}
+          onAllow={onAllow}
         />
       )}
     </section>
@@ -57,18 +60,26 @@ export function NearbyStrip({ peers, outgoing, onFiles, onMessage, onRetry }: St
 /**
  * A transfer between two devices on one network that isn't going straight
  * across it: their browsers found no way there, so it goes out and back.
+ * When this device hid its local addresses, it offers what could help:
+ * trying again with them now (fix "retry"), or allowing the camera so the
+ * next connections show them (fix "allow"; see DirectFix).
  */
 export function Detour({
   name,
   route,
+  fix,
   onRetry,
+  onAllow,
 }: {
   name: string
   route?: 'local' | 'internet' | 'relay'
-  /** Offered when this device hid its local addresses: try again with them. */
+  fix?: DirectFix
   onRetry?: () => Promise<boolean>
+  onAllow?: () => Promise<boolean>
 }) {
   const [retry, setRetry] = useState<'idle' | 'asking' | 'trying' | 'refused'>('idle')
+  // Once allowed, the offer goes (nothing is hidden any more), and this says so.
+  const [allow, setAllow] = useState<'idle' | 'asking' | 'allowed' | 'refused'>('idle')
   // A retry that didn't find a direct way can be tried once more.
   useEffect(() => {
     if (retry !== 'trying') return
@@ -89,7 +100,32 @@ export function Detour({
               { name: isolate(name) },
             )}
       </p>
-      {onRetry && (
+      {((fix === 'allow' && onAllow) || allow !== 'idle') && (
+        <div className="detour__retry">
+          {allow !== 'allowed' && (
+            <button
+              className="button"
+              disabled={allow === 'asking'}
+              onClick={async () => {
+                setAllow('asking')
+                setAllow((await onAllow?.()) ? 'allowed' : 'refused')
+              }}
+            >
+              {allow === 'asking' ? t('Asking for the camera…') : t('Allow the camera')}
+            </button>
+          )}
+          <p className="detour__hint">
+            {allow === 'allowed'
+              ? t('Allowed. From the next transfer on, it can go straight across your network.')
+              : allow === 'refused'
+                ? t('Without the camera, this device can’t show its address on your network.')
+                : t(
+                    'Allow it once, on both devices, and the next transfer can go straight across your network. The camera turns on for a moment; nothing is recorded.',
+                  )}
+          </p>
+        </div>
+      )}
+      {fix === 'retry' && onRetry && (
         <div className="detour__retry">
           <button
             className="button"

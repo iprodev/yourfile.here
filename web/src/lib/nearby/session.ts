@@ -2,11 +2,13 @@ import type { Bytes } from '../bytes'
 import {
   PeerLink,
   type Route,
+  allowWouldHelp,
   fingerprintOf,
   hidesAddresses,
   revealAddresses,
   revealWorksHere,
   routeOf,
+  withoutOwnAddresses,
 } from '../rtc'
 import { SerialQueue, type SignalData } from '../signaling'
 import { plainCodec, sendOn, wireFor } from '../transfer/channel'
@@ -33,6 +35,14 @@ export type NearbySignal = (SignalData | LaneSignal | { open: number } | { ready
 
 export type SessionError = IncomingError | 'tampered' | 'too-large'
 
+/**
+ * This device hid its local addresses, so the other device found no way to
+ * it across the network. "retry": try again now with them shown (retryDirect;
+ * WebKit). "allow": allow the camera, and later connections show them
+ * (allowWouldHelp; Chrome).
+ */
+export type DirectFix = 'retry' | 'allow'
+
 interface Common {
   sid: string
   iceServers: RTCIceServer[]
@@ -44,10 +54,10 @@ interface Common {
    */
   over?: { pc: RTCPeerConnection; channel: number }
   /**
-   * How the data travels and, when that isn't the local way, whether this
-   * device hid its local addresses (so that retryDirect could help).
+   * How the data travels and, when that isn't the local way between devices
+   * on one network, what this device could do about it (see DirectFix).
    */
-  onRoute?(route: Route, hidden?: boolean): void
+  onRoute?(route: Route, fix?: DirectFix): void
   /** The connection dropped and is being brought back, or it's back. */
   onReconnecting?(reconnecting: boolean): void
   /** The two devices are known to share a network (see routeOf). */
@@ -127,7 +137,7 @@ export class NearbySession {
     } else {
       this.link = new PeerLink(
         opts.iceServers,
-        (data) => opts.signal({ ...data, sid: opts.sid }),
+        (data) => this.send(data),
         () => this.fail('failed'),
         opts.near === true,
       )
@@ -325,7 +335,7 @@ export class NearbySession {
         this.answerer = new LaneAnswerer({
           main: this.pc,
           iceServers: opts.iceServers,
-          signal: (data) => opts.signal({ ...data, sid: opts.sid }),
+          signal: (data) => this.send(data),
           accepting: () => incoming.receiving && !this.ended,
           onMessage: (_id, raw) => this.inbox.push(() => incoming.receiveLane(new Uint8Array(raw))),
         })
@@ -342,7 +352,7 @@ export class NearbySession {
     this.dialer = new LaneDialer({
       main: this.pc,
       iceServers: opts.iceServers,
-      signal: (data) => opts.signal({ ...data, sid: opts.sid }),
+      signal: (data) => this.send(data),
       codecFor: () => plainCodec,
       onOpen: (lane) => outgoing.addLane(lane.id, lane.wire, lane.codec),
       onGone: (id) => outgoing.removeLane(id),
@@ -353,9 +363,21 @@ export class NearbySession {
   private async look(): Promise<void> {
     const route = await routeOf(this.pc, this.opts.near)
     if (this.ended || !route) return
-    const hidden =
-      route !== 'local' && this.link !== null && revealWorksHere() && hidesAddresses(this.pc.localDescription?.sdp)
-    this.opts.onRoute?.(route, hidden)
+    let fix: DirectFix | undefined
+    if (route !== 'local' && this.link !== null && hidesAddresses(this.pc.localDescription?.sdp)) {
+      if (revealWorksHere()) fix = 'retry'
+      else if (await allowWouldHelp()) fix = 'allow'
+    }
+    if (!this.ended) this.opts.onRoute?.(route, fix)
+  }
+
+  /**
+   * Setup messages for this transfer's connections. This device's own
+   * addresses go only to a device on the same network (see withoutOwnAddresses).
+   */
+  private send(data: SignalData | LaneSignal): void {
+    const out = this.opts.near ? data : withoutOwnAddresses(data)
+    if (out) this.opts.signal({ ...out, sid: this.opts.sid })
   }
 
 

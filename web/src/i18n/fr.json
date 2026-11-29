@@ -360,5 +360,8 @@
  "1crutvw": "La connexion au serveur a été perdue, le lien ne fonctionne donc plus.",
  "17c1f98": "Le serveur est occupé pour le moment. Réessayez dans un instant.",
  "1p71iui": "Trop de liens sont ouverts depuis votre réseau. Arrêtez d’en partager un, puis réessayez.",
- "r7oawg": "Le serveur n’a pas pu créer de lien."
+ "r7oawg": "Le serveur n’a pas pu créer de lien.",
+ "11nkxu0": "Autoriser la caméra",
+ "16q4dss": "Autorisé. Dès le prochain transfert, il pourra passer directement par votre réseau.",
+ "19ho3su": "Autorisez-la une fois, sur les deux appareils, et le prochain transfert pourra passer directement par votre réseau. La caméra s’allume un instant ; rien n’est enregistré."
 }

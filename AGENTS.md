@@ -122,7 +122,7 @@ sudo docker compose logs --tail 20 turn
 
 Re-run the Phase 1 baseline for every other site and confirm nothing changed. Report the results.
 
-From a machine with Chrome, `FORCE_RELAY=1 BASE_URL=https://yourfile.here npm --prefix web run e2e` proves TURN works end to end: the link, nearby and app suites run with every byte relayed (the resume, offline and relay suites, and the app suite's server-error check, skip themselves). `sudo ./yourfile doctor` also asks the relay for a session and reports when it's full (486), and checks the UDP guard.
+From a machine with Chrome, `FORCE_RELAY=1 BASE_URL=https://yourfile.here npm --prefix web run e2e` proves TURN works end to end: the link, nearby and app suites run with every byte relayed (the resume, offline, relay and subnets suites, and the app suite's server-error check, skip themselves). `sudo ./yourfile doctor` also asks the relay for a session and reports when it's full (486), and checks the UDP guard.
 
 ### Rollback
 

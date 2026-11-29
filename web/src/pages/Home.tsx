@@ -442,6 +442,7 @@ function NearbyTab({
                 onFiles={nearby.sendFiles}
                 onMessage={onMessage}
                 onRetry={nearby.retryDirect}
+                onAllow={nearby.allowDirect}
               />
               <p className="sheet-card__text">
                 {tx(

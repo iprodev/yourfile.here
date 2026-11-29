@@ -163,7 +163,7 @@ try {
   assert.equal(await ask(0x0003, udp), 0x0113)
   ok('coturn ignores STUN and asks for credentials for TURN')
 
-  async function transfer(label, directBlocked, { on = browser, retry = false } = {}) {
+  async function transfer(label, directBlocked, { on = browser, retry = false, allow = false } = {}) {
     const pages = []
     for (const name of [`${label} A`, `${label} B`]) {
       const page = await newPage(await on.createBrowserContext(), { name })
@@ -193,14 +193,35 @@ try {
       (n) => n.closest('.device'),
     )
     // Through the relay it takes a few seconds, long enough to read its notice.
-    const file = makeFile(dir, `${label}.bin`, retry ? 40_000_000 : directBlocked ? 30_000_000 : 2_000_000)
+    const file = makeFile(dir, `${label}.bin`, allow ? 120_000_000 : retry ? 40_000_000 : directBlocked ? 30_000_000 : 2_000_000)
     const t0 = Date.now()
     await (await tile.$('input[type=file]')).uploadFile(file.path)
     await b.waitForSelector('dialog.incoming[open]', { timeout: 45_000 })
     const seconds = (Date.now() - t0) / 1000
     await clickText(b, 'Accept', 'dialog.incoming[open]')
     let noticed = false
-    if (retry) {
+    let shown = []
+    if (allow) {
+      // Both screens offer it. The sender allows it: its later connections
+      // show real addresses (this one can't change; see allowWouldHelp).
+      await a.bringToFront()
+      await a.waitForSelector('.detour ::-p-text(Allow the camera)', { timeout: 20_000 })
+      await b.waitForSelector('dialog.incoming[open] .detour ::-p-text(Allow the camera)', { timeout: 20_000 })
+      await a.browserContext().overridePermissions(BASE, ['camera'])
+      await clickText(a, 'Allow the camera', '.detour')
+      await a.waitForSelector('.detour ::-p-text(From the next transfer on)', { timeout: 10_000 })
+      shown = await a.evaluate(async () => {
+        const pc = new RTCPeerConnection()
+        pc.createDataChannel('probe')
+        const hosts = []
+        pc.onicecandidate = (e) => e.candidate && / typ host/.test(e.candidate.candidate) && hosts.push(e.candidate.address)
+        await pc.setLocalDescription(await pc.createOffer())
+        await new Promise((r) => setTimeout(r, 1500))
+        pc.close()
+        return hosts
+      })
+      await b.bringToFront()
+    } else if (retry) {
       // The sender tries again with its local addresses, in the middle of it.
       await a.bringToFront()
       // Allowed only now: a page that may use the camera shows its addresses from the start.
@@ -218,7 +239,7 @@ try {
     const relaySessions = allocations() - before
     const laneSessions = laneAllocations() - lanesBefore
     for (const page of pages) await page.close()
-    return { seconds, relaySessions, laneSessions, noticed }
+    return { seconds, relaySessions, laneSessions, noticed, shown }
   }
 
   // 2. A direct connection never takes a relay session.
@@ -248,10 +269,17 @@ try {
   })
   try {
     await transfer('Retried', true, { on: hiding, retry: true })
+    ok('Try a direct connection restarts ICE in the middle of a transfer, and the file still arrives intact')
+
+    // 3c. Chrome decides whether to show local addresses when a connection is
+    //     made, so there both screens offer Allow the camera instead; once
+    //     allowed, the next connection shows them, and this transfer goes on.
+    const allowed = await transfer('Allowed', true, { on: hiding, allow: true })
+    assert.ok(allowed.shown.length > 0 && allowed.shown.every((h) => !h.endsWith('.local')), allowed.shown.join(' '))
+    ok(`in Chrome both screens offer Allow the camera; after it, a new connection shows its address (${allowed.shown[0]}), and the file arrived intact`)
   } finally {
     await hiding.close()
   }
-  ok('Try a direct connection restarts ICE in the middle of a transfer, and the file still arrives intact')
 
   // 4. The whole link and nearby suites, every byte through the relay.
   for (const suite of ['link', 'nearby']) {

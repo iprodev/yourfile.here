@@ -360,5 +360,8 @@
  "1crutvw": "Se perdió la conexión con el servidor, así que el enlace dejó de funcionar.",
  "17c1f98": "El servidor está ocupado ahora mismo. Inténtalo de nuevo en breve.",
  "1p71iui": "Hay demasiados enlaces abiertos desde tu red. Deja de compartir uno e inténtalo de nuevo.",
- "r7oawg": "El servidor no pudo crear un enlace."
+ "r7oawg": "El servidor no pudo crear un enlace.",
+ "11nkxu0": "Permitir la cámara",
+ "16q4dss": "Permitido. Desde la próxima transferencia, puede ir directo por tu red.",
+ "19ho3su": "Permítela una vez, en los dos dispositivos, y la próxima transferencia podrá ir directo por tu red. La cámara se enciende un momento; no se graba nada."
 }

@@ -474,6 +474,17 @@ export async function revealAddresses(): Promise<(() => void) | null> {
 }
 
 /**
+ * Asks for the camera and turns it off again at once. Chrome keeps the
+ * permission, and from then on this device's new connections show its local
+ * addresses (see allowWouldHelp). False if it isn't allowed.
+ */
+export async function allowLocalAddresses(): Promise<boolean> {
+  const stop = await revealAddresses()
+  stop?.()
+  return stop !== null
+}
+
+/**
  * Whether revealAddresses helps a connection that already exists: WebKit
  * (Safari, and every browser on iPhone and iPad) stops hiding addresses on a
  * page's existing connections once it may use the camera. Chrome decides when
@@ -483,6 +494,74 @@ export function revealWorksHere(): boolean {
   const ua = navigator.userAgent
   const iOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
   return iOS || (/AppleWebKit/.test(ua) && /Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\/|OPR\//.test(ua))
+}
+
+/**
+ * Whether allowing the camera would show this device's local addresses on
+ * its next connections. Chrome, and the browsers built on it, decide that
+ * when a connection is made, from whether the page may use the camera (or
+ * microphone), and keep the permission: one "Allow" helps every later
+ * connection, though not the one already made. So: in those browsers, with a
+ * camera, and while the camera is neither allowed (then they show already)
+ * nor refused (then the browser won't ask).
+ */
+export async function allowWouldHelp(): Promise<boolean> {
+  if (revealWorksHere() || !/Chrome\/|Chromium\//.test(navigator.userAgent)) return false
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) return false
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    if (!devices.some((d) => d.kind === 'videoinput')) return false
+    const [camera, microphone] = await Promise.all(
+      (['camera', 'microphone'] as PermissionName[]).map((name) => navigator.permissions.query({ name })),
+    )
+    return camera.state === 'prompt' && microphone.state !== 'granted'
+  } catch {
+    return false
+  }
+}
+
+// A host candidate with a real address (not a .local name), in a candidate
+// string or an SDP line.
+const SHOWN_HOST = /^(a=)?candidate:\S+ \d+ \S+ \d+ (\S+) \d+ typ host/i
+
+/**
+ * A candidate line without this device's own address: null for a host
+ * candidate that shows it, and a server-reflexive one with the local address
+ * it came from blanked, as browsers do when they hide addresses.
+ */
+function scrubbed(line: string): string | null {
+  const host = SHOWN_HOST.exec(line)
+  if (host && !host[2].endsWith('.local')) return null
+  const srflx = /^(a=)?candidate:\S+ \d+ \S+ \d+ (\S+) \d+ typ srflx/i.exec(line)
+  if (!srflx) return line
+  return line.replace(/ raddr \S+ rport \d+/, srflx[2].includes(':') ? ' raddr :: rport 0' : ' raddr 0.0.0.0 rport 0')
+}
+
+/**
+ * The signal without this device's own addresses, for a device that isn't on
+ * the same network: it couldn't use them, and it has no business knowing
+ * them. A browser shows them only once the page may use the camera (see
+ * allowWouldHelp); otherwise they're .local names, which stay. Null when
+ * nothing is left to send.
+ */
+export function withoutOwnAddresses<T extends object>(data: T): T | null {
+  if ('candidate' in data) {
+    const candidate = data.candidate as RTCIceCandidateInit | null
+    if (!candidate?.candidate) return data
+    const line = scrubbed(candidate.candidate)
+    return line === null ? null : { ...data, candidate: { ...candidate, candidate: line } }
+  }
+  if ('sdp' in data) {
+    const sdp = data.sdp as RTCSessionDescriptionInit
+    if (!sdp?.sdp) return data
+    const kept = sdp.sdp
+      .split('\r\n')
+      .map((line) => (line.startsWith('a=candidate:') ? scrubbed(line) : line))
+      .filter((line): line is string => line !== null)
+      .join('\r\n')
+    return { ...data, sdp: { type: sdp.type, sdp: kept } }
+  }
+  return data
 }
 
 /** Whether a session description hides this device's local addresses behind .local names, showing none of them. */

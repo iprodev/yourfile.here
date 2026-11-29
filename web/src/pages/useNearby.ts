@@ -12,8 +12,8 @@ import {
 import { asciiDigits, speedometer } from '../lib/bytes'
 import { LobbyClient, type LobbyStatus, type NearbyPeer } from '../lib/nearby/lobby'
 import { type OfflineLink, offlineIceServers } from '../lib/nearby/offline'
-import { type NearbySignal, NearbySession, type SessionError } from '../lib/nearby/session'
-import type { Route } from '../lib/rtc'
+import { type DirectFix, type NearbySignal, NearbySession, type SessionError } from '../lib/nearby/session'
+import { type Route, allowLocalAddresses } from '../lib/rtc'
 import { type SignalData, loadIceServers } from '../lib/signaling'
 import type { OutgoingPhase } from '../lib/transfer/outgoing'
 import { type Offer, totalSize } from '../lib/transfer/protocol'
@@ -30,8 +30,8 @@ export interface OutgoingView {
   isText: boolean
   error?: SessionError
   route?: Route
-  /** This device hid its local addresses, so trying again with them could help (see retryDirect). */
-  canRetry?: boolean
+  /** This device hid its local addresses: what it could do about it (see DirectFix). */
+  fix?: DirectFix
   /** The connection dropped and is being brought back; the transfer waits. */
   reconnecting?: boolean
   /** Bytes per second, lately. */
@@ -50,7 +50,7 @@ export interface IncomingView {
   route?: Route
   /** The sender shares a network with this device, so the route should be local. */
   near?: boolean
-  canRetry?: boolean
+  fix?: DirectFix
   reconnecting?: boolean
   /** Once done: the files, to preview, download or share. */
   result?: Received
@@ -194,7 +194,7 @@ export function useNearby() {
         const near = isNear(sender)
         const speed = speedometer()
         // The route is known before the request is on screen.
-        let known: { route?: Route; canRetry?: boolean } = {}
+        let known: { route?: Route; fix?: DirectFix } = {}
         const session = new NearbySession({
           role: 'receiver',
           sid,
@@ -202,8 +202,8 @@ export function useNearby() {
           over: channel !== null && link ? { pc: link.pc, channel } : undefined,
           near,
           signal: (d) => route(from, d),
-          onRoute: (r, hidden) => {
-            known = { route: r, canRetry: hidden }
+          onRoute: (r, fix) => {
+            known = { route: r, fix }
             patchRequest(sid, known)
           },
           onReconnecting: (reconnecting) => patchRequest(sid, { reconnecting }),
@@ -360,7 +360,7 @@ export function useNearby() {
         near: isNear(peersRef.current.find((p) => p.id === peerId)),
         signal: (d) => route(peerId, d),
         onCode: (code) => patchOutgoing(peerId, sid, { code }),
-        onRoute: (r, hidden) => patchOutgoing(peerId, sid, { route: r, canRetry: hidden }),
+        onRoute: (r, fix) => patchOutgoing(peerId, sid, { route: r, fix }),
         onReconnecting: (reconnecting) => patchOutgoing(peerId, sid, { reconnecting }),
         onProgress: (p) => {
           if (p.phase === 'delivered' || p.phase === 'declined' || p.phase === 'failed') finish({ ...p })
@@ -428,6 +428,8 @@ export function useNearby() {
     sendFiles: (peerId: string, files: File[]) => sendTo(peerId, files),
     /** A transfer that isn't going directly: try again with this device's real local addresses. */
     retryDirect: (sid: string) => sessions.current.get(sid)?.session?.retryDirect() ?? Promise.resolve(false),
+    /** Allows the camera, so this device's later connections show its local addresses (see allowWouldHelp). */
+    allowDirect: allowLocalAddresses,
     sendText: (peerId: string, text: string) => sendTo(peerId, [], text),
 
     /** Call straight from the click: choosing a folder or file needs the gesture. */

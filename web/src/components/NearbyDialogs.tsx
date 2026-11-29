@@ -155,7 +155,9 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
             <Detour
               name={request.from}
               route={request.route}
-              onRetry={request.canRetry ? () => nearby.retryDirect(request.sid) : undefined}
+              fix={request.fix}
+              onRetry={() => nearby.retryDirect(request.sid)}
+              onAllow={nearby.allowDirect}
             />
           )}
           <div className="modal__actions">

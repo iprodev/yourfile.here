@@ -224,9 +224,12 @@ function PrivacyPage({ onOpen }: PageProps) {
         read the QR code of a download link, on your device.
       </p>
       <p>
-        When a transfer between two devices on your network isn’t going directly, Try a direct connection turns the
-        camera on for a moment for the same reason as showing your code: with it allowed, your browser can show the
-        other device your local network address. Nothing is recorded.
+        When a transfer between two devices on your network isn’t going directly, Try a direct connection (on iPhone
+        and iPad) or Allow the camera (in Chrome and browsers built on it) turns the camera on for a moment for the same
+        reason as showing your code: with it allowed, your browser can show the other device your local network address.
+        Nothing is recorded. Chrome remembers that you allowed it, and from then on shows that address whenever this
+        app connects. In Nearby, the app passes it on only to devices on the same network as yours; for a link, it goes
+        to the recipient with the rest of what a direct connection needs.
       </p>
 
       <h3>On your device</h3>
