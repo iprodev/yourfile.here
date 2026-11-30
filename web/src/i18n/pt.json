@@ -393,5 +393,6 @@
  "1c30550": "Sempre",
  "gydry1": "Tudo o que este dispositivo envia e recebe passa pelo seu, mesmo quando ele poderia se conectar diretamente. O outro dispositivo não vê o endereço deste.",
  "1f6rl03": "As conexões podem passar por um retransmissor seu (um servidor TURN), na sua rede ou onde você quiser. Os arquivos continuam criptografados no caminho.",
- "i0epn2": "Salvo. Este dispositivo o usa a partir de agora."
+ "i0epn2": "Salvo. Este dispositivo o usa a partir de agora.",
+ "1tz3wla": "Não tem um? O {yourturn} configura um no seu computador ou celular com um clique."
 }

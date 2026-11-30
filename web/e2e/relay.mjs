@@ -347,6 +347,8 @@ try {
 
   const owner = await newPage(await browser.createBrowserContext(), { name: 'Own A' })
   await advanced(owner)
+  const yourturn = await owner.$eval('.advanced__body', (n) => n.querySelector('a[href="https://github.com/iprodev/YourTURN"]')?.textContent)
+  assert.equal(yourturn, 'YourTURN', 'no way to get a relay of one’s own')
   await typeInto(owner, '#relay-address', `turn:${HOST}:3490`)
   await typeInto(owner, '#relay-username', 'office')
   await typeInto(owner, '#relay-password', 'wrong')
@@ -369,6 +371,7 @@ try {
   await owner.$eval('input[name=relay-use][value=instead]', (input) => input.click())
   await owner.$eval('.advanced button[type=submit]', (b) => b.click())
   await owner.waitForSelector('.advanced .notice--live')
+  assert.equal(await owner.$('.advanced a[href*="YourTURN"]'), null, 'still offers a relay once there is one')
   const setup = await (async () => {
     await press(owner, 'QR code')
     return owner.$eval('.advanced .qr svg', (svg) => svg.dataset.code)
@@ -420,13 +423,19 @@ try {
   assert.match(setup, /\/#device\/relay=[A-Za-z0-9_-]+$/)
   await third.goto(setup)
   await third.waitForSelector('.advanced__offer')
-  assert.ok((await third.$eval('.advanced__offer', (n) => n.textContent)).includes(`turn:${HOST}:3490`))
+  const offer = await third.$eval('.advanced__offer', (n) => n.textContent)
+  assert.ok(offer.includes(`turn:${HOST}:3490`), offer)
+  assert.ok(offer.includes('uses yours, never ours'), `the offer doesn’t say how it’s used: ${offer}`)
   assert.equal(await third.evaluate(() => localStorage.getItem('yourfile.relay')), null, 'saved before the yes')
+  const beforeYes = ownAllocations()
   await press(third, 'Use it')
   await third.waitForFunction(() => location.hash === '#device')
   const kept = JSON.parse(await third.evaluate(() => localStorage.getItem('yourfile.relay')))
   assert.deepEqual(kept, { urls: [`turn:${HOST}:3490`], username: 'office', credential: 'open-sesame', use: 'instead' })
-  ok('its setup link adds the same relay on another device, after asking')
+  // Tested at once: whether this device reaches it is known before a transfer needs it.
+  await checked(third, 'It works.')
+  await logged(() => ownAllocations() > beforeYes)
+  ok('its setup link adds the same relay on another device, after asking how it’s used, and tests it there')
   await owner.close()
 
   // Always: everything through it, though a direct connection would work,

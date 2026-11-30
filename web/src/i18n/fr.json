@@ -393,5 +393,6 @@
  "1c30550": "Toujours",
  "gydry1": "Tout ce que cet appareil envoie et reçoit passe par le vôtre, même quand il pourrait se connecter directement. L’autre appareil ne voit pas l’adresse de celui-ci.",
  "1f6rl03": "Les connexions peuvent passer par votre propre relais (un serveur TURN), sur votre réseau ou où vous voulez. Les fichiers restent chiffrés en chemin.",
- "i0epn2": "Enregistré. Cet appareil l’utilise désormais."
+ "i0epn2": "Enregistré. Cet appareil l’utilise désormais.",
+ "1tz3wla": "Vous n’en avez pas ? {yourturn} en installe un sur votre ordinateur ou votre téléphone en un clic."
 }

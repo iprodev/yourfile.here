@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { t } from '../lib/i18n'
+import { t, tx } from '../lib/i18n'
 import {
   type OwnRelay,
   RELAY_USES,
@@ -15,6 +15,9 @@ import {
 import { QrCode } from './QrCode'
 
 type Problem = 'bad-address' | 'missing'
+
+/** A relay of one's own in a click, with a setup link for this app. */
+const YOURTURN = 'https://github.com/iprodev/YourTURN'
 
 const USES: Record<RelayUse, { label: () => string; hint: () => string }> = {
   alongside: {
@@ -108,6 +111,17 @@ export function OwnRelaySection() {
             'Connections can go through a relay of your own (a TURN server), on your network or wherever you like. Files stay encrypted on the way.',
           )}
         </p>
+        {!saved && !offered && (
+          <p className="muted">
+            {tx('Don’t have one? {yourturn} sets one up on your computer or phone in a click.', {
+              yourturn: (
+                <a href={YOURTURN} target="_blank" rel="noopener noreferrer" dir="ltr">
+                  YourTURN
+                </a>
+              ),
+            })}
+          </p>
+        )}
 
         {offered && (
           <div className="notice stack advanced__offer">
@@ -115,15 +129,20 @@ export function OwnRelaySection() {
             <p className="advanced__address" dir="ltr">
               {offered.urls.join(' ')}
             </p>
+            <p className="muted">{USES[offered.use].hint()}</p>
             <div className="inline-form">
               <button
                 className="button"
-                onClick={() => {
+                onClick={async () => {
                   saveOwnRelay(offered)
                   fill(offered)
                   setOffered(null)
                   setJustSaved(true)
                   leaveLink()
+                  // Whether this device reaches it (a firewall on the relay's
+                  // computer, say) is worth knowing now, not mid-transfer.
+                  setCheck('checking')
+                  setCheck(await checkRelay(offered))
                 }}
               >
                 {t('Use it')}

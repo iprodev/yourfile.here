@@ -393,5 +393,6 @@
  "1c30550": "Alltid",
  "gydry1": "Allt den här enheten skickar och tar emot går via ditt, även när den kunde ansluta direkt. Den andra enheten ser inte den här enhetens adress.",
  "1f6rl03": "Anslutningar kan gå via ett eget relä (en TURN-server), på ditt nätverk eller var du vill. Filerna förblir krypterade på vägen.",
- "i0epn2": "Sparat. Den här enheten använder det från och med nu."
+ "i0epn2": "Sparat. Den här enheten använder det från och med nu.",
+ "1tz3wla": "Har du inget? {yourturn} sätter upp ett på din dator eller telefon med ett klick."
 }

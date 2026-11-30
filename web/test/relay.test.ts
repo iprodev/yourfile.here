@@ -105,6 +105,27 @@ test('a setup link carries the relay after the #, and anything else is turned aw
   assert.equal(relayFromLink(encode({ u: ['turn:x'], n: 'a', p: 'b', m: 'sideways' }))?.use, 'alongside')
 })
 
+test('other apps make setup links too (YourTURN, say): the format stays put', () => {
+  // docs/ARCHITECTURE.md describes it; changing it breaks their links.
+  const relay: OwnRelay = {
+    urls: ['turn:192.168.1.10:3478?transport=udp'],
+    username: 'office',
+    credential: 'open-sesame',
+    use: 'always',
+  }
+  assert.equal(
+    setupLink(relay, 'https://yourfile.here'),
+    'https://yourfile.here/#device/relay=eyJ1IjpbInR1cm46MTkyLjE2OC4xLjEwOjM0Nzg_dHJhbnNwb3J0PXVkcCJdLCJuIjoib2ZmaWNlIiwicCI6Im9wZW4tc2VzYW1lIiwibSI6ImFsd2F5cyJ9',
+  )
+  // Without a way, padded, or in plain base64: all fine.
+  const json = Buffer.from(JSON.stringify({ u: relay.urls, n: 'office', p: 'open-sesame' }))
+  const plain = json.toString('base64')
+  assert.match(plain, /[/+=]/)
+  for (const encoded of [json.toString('base64url'), plain.replace(/\+/g, '-').replace(/\//g, '_'), plain]) {
+    assert.deepEqual(relayFromLink(`#device/relay=${encoded}`), { ...relay, use: 'alongside' }, encoded)
+  }
+})
+
 test('through this device’s own relay on the devices’ network, the data stays there', () => {
   const relay = (address?: string): PairEnd => ({ candidateType: 'relay', address })
   const host = (address?: string): PairEnd => ({ candidateType: 'host', address })

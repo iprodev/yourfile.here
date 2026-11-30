@@ -277,13 +277,17 @@ The app updates itself. After `sudo ./yourfile update`, every open or installed 
 
 ### Your own relay
 
-When two devices can't reach each other directly, the data goes through a relay. You can use one of your own (a TURN server): on your network, where devices are kept apart (a guest or office Wi-Fi) or behind a second router, so the data stays there; near you, where ours is far away; or for everything, so the other device never sees your address. In **This device → Advanced**, enter its address (`turn:192.168.1.10:3478`, or `turns:` for TLS), username and password, and **Test** it. Then choose:
+Connections can go through a relay of your own (a TURN server), alongside ours, instead of it, or for everything: on your network, where devices are kept apart (a guest or office Wi-Fi) or behind a second router, so the data stays there; near you, where ours is far away; or for every transfer, so the other device never sees your address. In **This device → Advanced**, enter its address (`turn:192.168.1.10:3478`, or `turns:` for TLS), username and password, and **Test** it. Then choose:
 
 - **Alongside ours**: when the devices can't connect directly, either yours or ours.
 - **Instead of ours**: the same, only yours.
 - **Always**: everything this device sends and receives goes through yours, even when it could connect directly.
 
-It's kept on that device only, and one side is enough: the other device reaches the relay's address. **Copy setup link** or **QR code** carries it to your other devices, which ask before they use it (the link includes the password, and none of it reaches our server). Files stay encrypted end to end through any relay.
+It's kept on that device only, and one side is enough: the other device reaches the relay's address. **Copy setup link** or **QR code** carries it to your other devices, which ask before they use it and then test it (the link includes the password, and none of it reaches our server). Files stay encrypted end to end through any relay.
+
+The quickest way to run one is [YourTURN](https://github.com/iprodev/YourTURN): a relay in one click on Windows, macOS, Linux or an Android phone. Turn it on, then scan its **yourfile.here** QR code on each device, or open the link next to it. It uses YourTURN's username and password, not its shared secret, whose passwords expire. On an Android phone sharing its hotspot, the devices on that hotspot can use the phone as their relay.
+
+Other apps can make a setup link too: its format is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (**Setup links**).
 
 A relay on your network, with [coturn](https://github.com/coturn/coturn) on a machine at 192.168.1.10 (`/etc/turnserver.conf`):
 
