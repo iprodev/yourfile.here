@@ -2407,6 +2407,56 @@ a {
   margin-bottom: 0;
 }
 
+.advanced__summary {
+  font-size: 1.0625rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.advanced[open] .advanced__summary {
+  margin-bottom: 0.75rem;
+}
+
+.advanced__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.advanced__address {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.875rem;
+  word-break: break-all;
+}
+
+.advanced__offer p {
+  margin: 0;
+}
+
+.advanced__actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.advanced__body > form {
+  justify-self: stretch;
+  justify-items: stretch;
+}
+
+.advanced .field {
+  max-width: none;
+}
+
+.advanced .segmented {
+  max-width: none;
+  margin-bottom: 0;
+}
+
+.advanced__use {
+  margin: 0;
+}
+
 .big-code {
   margin: 0;
   font-size: 2.5rem;

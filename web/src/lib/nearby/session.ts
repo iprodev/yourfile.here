@@ -1,3 +1,4 @@
+import { relayAlways } from '../relay'
 import type { Bytes } from '../bytes'
 import {
   PeerLink,
@@ -364,6 +365,8 @@ export class NearbySession {
   private async look(): Promise<void> {
     const route = await routeOf(this.pc, this.opts.near)
     if (this.ended || !route) return
+    // Everything through this device's own relay is its choice (relay.ts), not a detour.
+    if (route === 'relay' && relayAlways()) return
     let fix: DirectFix | undefined
     if (route !== 'local' && this.link !== null && hidesAddresses(this.pc.localDescription?.sdp)) {
       if (revealWorksHere()) fix = 'retry'

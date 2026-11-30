@@ -1,3 +1,4 @@
+import { isRelayServer, laneRelays, siteRelays, withOwnRelay } from './relay'
 import type { LaneSignal } from './transfer/lanes'
 
 export type SignalData =
@@ -158,11 +159,11 @@ export function loadIceServers(): Promise<RTCIceServer[]> {
         .catch(() => FALLBACK_ICE),
     }
   }
-  return iceCache.servers
+  // This device's own relay, as it is now (see relay.ts).
+  return iceCache.servers.then((servers) => withOwnRelay(servers))
 }
 
-export const isRelayServer = (server: RTCIceServer) =>
-  (Array.isArray(server.urls) ? server.urls : [server.urls]).some((url) => /^turns?:/i.test(url))
+export { isRelayServer }
 
 /**
  * Fresh TURN credentials for one connection that needs the relay, so they
@@ -175,6 +176,7 @@ export function loadRelayServers(): Promise<RTCIceServer[]> {
     .then((res) => (res.ok ? res.json() : null))
     .then((config) => (Array.isArray(config?.iceServers) ? (config.iceServers as RTCIceServer[]).filter(isRelayServer) : []))
     .catch(() => [])
+    .then((servers) => siteRelays(servers))
 }
 
 /**
@@ -187,6 +189,7 @@ export function loadLaneServers(): Promise<RTCIceServer[]> {
     .then((res) => (res.ok ? res.json() : null))
     .then((config) => (Array.isArray(config?.laneServers) ? (config.laneServers as RTCIceServer[]) : []))
     .catch(() => [])
+    .then((servers) => laneRelays(servers))
 }
 
 /** Runs async work strictly in arrival order. */

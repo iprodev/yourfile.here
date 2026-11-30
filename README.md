@@ -275,6 +275,36 @@ The installed app opens in its own window, like any other app.
 
 The app updates itself. After `sudo ./yourfile update`, every open or installed copy notices the new version within half an hour (or right away when it's opened or brought back to the screen), downloads it in the background and reloads into it. It never does that in the middle of something: while a link is live, a file is on its way, a dialog is open or someone is typing, it waits and shows **Version … is ready** with a **Restart now** button, and reloads once the app is idle and out of sight. **About** shows the version and has **Check for updates**.
 
+### Your own relay
+
+When two devices can't reach each other directly, the data goes through a relay. You can use one of your own (a TURN server): on your network, where devices are kept apart (a guest or office Wi-Fi) or behind a second router, so the data stays there; near you, where ours is far away; or for everything, so the other device never sees your address. In **This device → Advanced**, enter its address (`turn:192.168.1.10:3478`, or `turns:` for TLS), username and password, and **Test** it. Then choose:
+
+- **Alongside ours**: when the devices can't connect directly, either yours or ours.
+- **Instead of ours**: the same, only yours.
+- **Always**: everything this device sends and receives goes through yours, even when it could connect directly.
+
+It's kept on that device only, and one side is enough: the other device reaches the relay's address. **Copy setup link** or **QR code** carries it to your other devices, which ask before they use it (the link includes the password, and none of it reaches our server). Files stay encrypted end to end through any relay.
+
+A relay on your network, with [coturn](https://github.com/coturn/coturn) on a machine at 192.168.1.10 (`/etc/turnserver.conf`):
+
+```ini
+listening-ip=192.168.1.10
+relay-ip=192.168.1.10
+listening-port=3478
+min-port=49160
+max-port=49200
+lt-cred-mech
+user=office:a-long-random-password
+realm=office.lan
+no-tls
+no-dtls
+no-cli
+# The devices on your network are the peers it relays to; some configurations refuse private addresses.
+allowed-peer-ip=192.168.1.0-192.168.1.255
+```
+
+On a server on the internet, leave out `allowed-peer-ip`, set `external-ip` if it's behind NAT, and open UDP 3478 and the relay ports in its firewall.
+
 ### Link previews
 
 A link to the app pasted into WhatsApp, Telegram, Facebook, X, Slack or LinkedIn shows a preview: the app's picture, a title and a line about it, in the language of the phone that makes the preview where the app knows it. A shared link's preview only says that someone is sharing something with you, never what. Telegram and X don't say which language they want: add `?lang=` and a language code to the address (`https://yourfile.here/?lang=fa`) for a preview in that language, and the app opens in it too. The codes: en, fa, ckb (Sorani), kmr (Kurmanji), ar, tr, fr, es, pt, de, sv.

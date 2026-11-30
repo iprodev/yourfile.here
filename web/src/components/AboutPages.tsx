@@ -16,7 +16,7 @@ export function isAboutPage(value: string | undefined): value is AboutPage {
 
 /** The email address for questions, data requests and notices (also the EU DSA point of contact). */
 export const CONTACT = 'info@yourfile.here'
-const UPDATED = '29 November 2026'
+const UPDATED = '30 November 2026'
 
 interface SheetProps {
   page: AboutPage | null
@@ -190,6 +190,12 @@ function PrivacyPage({ onOpen }: PageProps) {
         When two devices can’t reach each other directly, the encrypted data passes through our relay server, which
         can’t read it. Its log records the IP addresses and times of the connections it relays. The log is limited in
         size, and old entries are overwritten automatically.
+      </p>
+      <p>
+        If you add your own relay in This device (under Advanced), connections that can’t go directly can pass through
+        it, alongside ours or instead of it. Its address, username and password are kept only on that device. It sees
+        what ours would: the IP addresses and times of the connections it relays, never what’s in them, which stays
+        encrypted. Whoever runs it decides what it logs.
       </p>
 
       <h3>Logs</h3>

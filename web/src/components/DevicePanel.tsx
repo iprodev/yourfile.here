@@ -4,6 +4,7 @@ import { LANGUAGES, type Lang, chooseLang, chosenLang, detectLang, msg, t, useLa
 import { useInstall } from '../lib/pwa'
 import { type ThemePref, useThemePref } from '../lib/theme'
 import type { Nearby } from '../pages/useNearby'
+import { OwnRelaySection } from './OwnRelay'
 
 function useCountdown(until: number | null): string {
   const [now, setNow] = useState(Date.now())
@@ -24,7 +25,7 @@ const THEMES: [ThemePref, string][] = [
   ['dark', msg('Dark')],
 ]
 
-/** The "This device" tab: name, appearance, pairing, rooms and install. */
+/** The "This device" tab: name, appearance, pairing, rooms, install, and Advanced (the person's own relay). */
 export function DevicePanel({ nearby }: { nearby: Nearby }) {
   const [name, setName] = useState(nearby.myName)
   const [pairInput, setPairInput] = useState('')
@@ -238,6 +239,8 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
           <p className="muted">{t('This browser can’t install apps. Chrome, Edge and Safari can.')}</p>
         )}
       </section>
+
+      <OwnRelaySection />
     </div>
   )
 }

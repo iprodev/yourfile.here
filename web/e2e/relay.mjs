@@ -107,6 +107,35 @@ const laneTurn = spawn(
   ],
   { stdio: 'ignore' },
 )
+// Someone's own relay (This device → Advanced): a third coturn, with a
+// username and password, as one would run on a network of one's own.
+const ownLog = join(dir, 'own.log')
+const ownTurn = spawn(
+  'sh',
+  [
+    '-c',
+    `exec "$0" "$@" > "${ownLog}" 2>&1`,
+    turnserver,
+    '-n',
+    `--listening-ip=${HOST}`,
+    `--relay-ip=${HOST}`,
+    `--allowed-peer-ip=${HOST}`,
+    '--listening-port=3490',
+    '--no-tls',
+    '--no-dtls',
+    '--no-cli',
+    '--lt-cred-mech',
+    '--user=office:open-sesame',
+    '--realm=own.local',
+    // As production does (deploy/turnserver.conf): a line at a time, so the count below is current.
+    '--log-file=stdout',
+    '--min-port=49500',
+    '--max-port=49540',
+    `--pidfile=${join(dir, 'own.pid')}`,
+    '--verbose',
+  ],
+  { stdio: 'ignore' },
+)
 const server = spawn(BIN, [], {
   env: {
     ...process.env,
@@ -121,6 +150,11 @@ const server = spawn(BIN, [], {
 const countIn = (log) => (readFileSync(log, 'utf8').match(/ALLOCATE processed, success/g) ?? []).length
 const allocations = () => countIn(turnLog)
 const laneAllocations = () => countIn(laneLog)
+const ownAllocations = () => countIn(ownLog)
+/** coturn writes its log a moment later: waits up to 10 s for it to say so. */
+async function logged(said) {
+  for (let i = 0; i < 100 && !said(); i++) await new Promise((r) => setTimeout(r, 100))
+}
 
 /** Sends one STUN-format request to coturn; resolves with the answer's message type, or null. */
 function ask(type, attrs = Buffer.alloc(0)) {
@@ -281,6 +315,163 @@ try {
     await hiding.close()
   }
 
+  // 5. A relay of one's own, set in This device → Advanced.
+  const typeInto = (page, selector, value) =>
+    page.$eval(
+      selector,
+      (el, v) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v)
+        el.dispatchEvent(new Event('input', { bubbles: true }))
+      },
+      value,
+    )
+  const press = (page, text) =>
+    page.$$eval(
+      '.advanced button',
+      (buttons, t) => {
+        const button = buttons.find((b) => b.textContent.trim() === t)
+        if (!button) throw new Error(`no ${t} button`)
+        button.click()
+      },
+      text,
+    )
+  const checked = (page, text) =>
+    page.waitForFunction((t) => document.querySelector('.advanced__check')?.textContent.includes(t), { timeout: 20_000 }, text)
+  async function advanced(page) {
+    await page.goto(`${BASE}/#device`)
+    await page.waitForSelector('.advanced__summary')
+    await page.$eval('.advanced', (d) => {
+      d.open = true
+    })
+  }
+
+  const owner = await newPage(await browser.createBrowserContext(), { name: 'Own A' })
+  await advanced(owner)
+  await typeInto(owner, '#relay-address', `turn:${HOST}:3490`)
+  await typeInto(owner, '#relay-username', 'office')
+  await typeInto(owner, '#relay-password', 'wrong')
+  await press(owner, 'Test')
+  await checked(owner, 'turned down this username or password')
+  await typeInto(owner, '#relay-password', 'open-sesame')
+  await press(owner, 'Test')
+  await checked(owner, 'It works.')
+  await typeInto(owner, '#relay-address', `turn:${HOST}:3999`)
+  await press(owner, 'Test')
+  await checked(owner, 'Couldn’t reach the relay')
+  await typeInto(owner, '#relay-address', 'http://example.com')
+  await press(owner, 'Test')
+  await checked(owner, 'starting with turn: or turns:')
+  ok('Test says whether one’s own relay works, turns down the password, can’t be reached, or isn’t a relay address')
+
+  // Saved instead of ours, on the sending device only, which can't be
+  // reached directly: the transfer goes through it, and never through ours.
+  await typeInto(owner, '#relay-address', `turn:${HOST}:3490`)
+  await owner.$eval('input[name=relay-use][value=instead]', (input) => input.click())
+  await owner.$eval('.advanced button[type=submit]', (b) => b.click())
+  await owner.waitForSelector('.advanced .notice--live')
+  const setup = await (async () => {
+    await press(owner, 'QR code')
+    return owner.$eval('.advanced .qr svg', (svg) => svg.dataset.code)
+  })()
+  await owner.evaluateOnNewDocument(() => {
+    const Native = window.RTCPeerConnection
+    window.RTCPeerConnection = function (config = {}) {
+      return new Native({ ...config, iceTransportPolicy: 'relay' })
+    }
+    window.RTCPeerConnection.prototype = Native.prototype
+    window.RTCPeerConnection.generateCertificate = Native.generateCertificate.bind(Native)
+  })
+  await owner.goto(`${BASE}/#nearby`)
+  // A new document, for the line above to take effect (#device to #nearby isn't one).
+  await owner.reload()
+  const other = await newPage(await browser.createBrowserContext(), { name: 'Own B' })
+  await other.goto(`${BASE}/#nearby`)
+  const [siteBefore, lanesBefore, ownBefore] = [allocations(), laneAllocations(), ownAllocations()]
+  const tile = await (await owner.waitForSelector('.device ::-p-text(Own B)', { timeout: 15_000 })).evaluateHandle((n) =>
+    n.closest('.device'),
+  )
+  const file = makeFile(dir, 'own.bin', 5_000_000)
+  await (await tile.$('input[type=file]')).uploadFile(file.path)
+  await other.waitForSelector('dialog.incoming[open]', { timeout: 30_000 })
+  await clickText(other, 'Accept', 'dialog.incoming[open]')
+  let detour = false
+  const watch = setInterval(async () => {
+    detour ||= (await owner.$('.nearby .detour').catch(() => null)) !== null
+  }, 100)
+  try {
+    assert.equal(sha256(await downloadReceived(other)), file.sha)
+  } finally {
+    clearInterval(watch)
+  }
+  await logged(() => ownAllocations() > ownBefore)
+  assert.ok(ownAllocations() > ownBefore, 'nothing went through one’s own relay')
+  assert.equal(allocations() - siteBefore, 0, 'it used our relay too')
+  assert.equal(laneAllocations() - lanesBefore, 0, 'it used our lanes’ relay')
+  ok('with one’s own relay set instead of ours, on the sending side only, a transfer that can’t go directly went through it, and never through ours')
+  // One's own relay on the network the two devices share keeps the data on it: not a detour.
+  if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(HOST)) {
+    assert.equal(detour, false, 'the sender said it isn’t going directly')
+    ok('and since that relay is on the devices’ own network, the sender doesn’t call it a detour')
+  }
+  await other.close()
+
+  // The setup link carries it to another device, once that device says yes.
+  const third = await newPage(await browser.createBrowserContext(), { name: 'Own C' })
+  assert.match(setup, /\/#device\/relay=[A-Za-z0-9_-]+$/)
+  await third.goto(setup)
+  await third.waitForSelector('.advanced__offer')
+  assert.ok((await third.$eval('.advanced__offer', (n) => n.textContent)).includes(`turn:${HOST}:3490`))
+  assert.equal(await third.evaluate(() => localStorage.getItem('yourfile.relay')), null, 'saved before the yes')
+  await press(third, 'Use it')
+  await third.waitForFunction(() => location.hash === '#device')
+  const kept = JSON.parse(await third.evaluate(() => localStorage.getItem('yourfile.relay')))
+  assert.deepEqual(kept, { urls: [`turn:${HOST}:3490`], username: 'office', credential: 'open-sesame', use: 'instead' })
+  ok('its setup link adds the same relay on another device, after asking')
+  await owner.close()
+
+  // Always: everything through it, though a direct connection would work,
+  // and the other device never gets this one's addresses.
+  await advanced(third)
+  await third.$eval('input[name=relay-use][value=always]', (input) => input.click())
+  await third.$eval('.advanced button[type=submit]', (b) => b.click())
+  await third.waitForSelector('.advanced .notice--live')
+  await third.goto(`${BASE}/#nearby`)
+  await third.reload()
+  const fourth = await newPage(await browser.createBrowserContext(), { name: 'Own D' })
+  const offered = []
+  await fourth.evaluateOnNewDocument(() => {
+    // What the other side offers, as this one hears it.
+    window.__heard = []
+    const add = RTCPeerConnection.prototype.addIceCandidate
+    RTCPeerConnection.prototype.addIceCandidate = function (c) {
+      if (c?.candidate) window.__heard.push(c.candidate)
+      return add.call(this, c)
+    }
+    const setRemote = RTCPeerConnection.prototype.setRemoteDescription
+    RTCPeerConnection.prototype.setRemoteDescription = function (d) {
+      for (const line of d?.sdp?.match(/^a=candidate:.*$/gm) ?? []) window.__heard.push(line)
+      return setRemote.call(this, d)
+    }
+  })
+  await fourth.goto(`${BASE}/#nearby`)
+  const [siteAlways, ownAlways] = [allocations(), ownAllocations()]
+  const tile4 = await (await third.waitForSelector('.device ::-p-text(Own D)', { timeout: 15_000 })).evaluateHandle((n) =>
+    n.closest('.device'),
+  )
+  const file4 = makeFile(dir, 'always.bin', 3_000_000)
+  await (await tile4.$('input[type=file]')).uploadFile(file4.path)
+  await fourth.waitForSelector('dialog.incoming[open]', { timeout: 30_000 })
+  await clickText(fourth, 'Accept', 'dialog.incoming[open]')
+  assert.equal(sha256(await downloadReceived(fourth)), file4.sha)
+  offered.push(...(await fourth.evaluate(() => window.__heard)))
+  await logged(() => ownAllocations() > ownAlways)
+  assert.ok(ownAllocations() > ownAlways, 'it didn’t go through one’s own relay')
+  assert.equal(allocations() - siteAlways, 0, 'it used our relay')
+  assert.ok(offered.length > 0 && offered.every((c) => / typ relay/.test(c)), `the other side heard: ${offered.join(' | ')}`)
+  ok('set to always, everything goes through it though a direct connection would work, and the other device hears only relay addresses')
+  await third.close()
+  await fourth.close()
+
   // 4. The whole link and nearby suites, every byte through the relay.
   for (const suite of ['link', 'nearby']) {
     const run = spawnSync(process.execPath, [fileURLToPath(new URL(`./${suite}.mjs`, import.meta.url))], {
@@ -300,7 +491,8 @@ try {
   server.kill('SIGKILL')
   turn.kill('SIGKILL')
   laneTurn.kill('SIGKILL')
-  for (const pid of ['turn.pid', 'lanes.pid']) {
+  ownTurn.kill('SIGKILL')
+  for (const pid of ['turn.pid', 'lanes.pid', 'own.pid']) {
     try {
       process.kill(+readFileSync(join(dir, pid), 'utf8'), 'SIGKILL')
     } catch {

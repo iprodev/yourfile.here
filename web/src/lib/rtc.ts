@@ -1,4 +1,5 @@
-import { SerialQueue, type SignalData, isRelayServer, loadRelayServers } from './signaling'
+import { isSiteRelay, ownRelay, relayPolicy } from './relay'
+import { SerialQueue, type SignalData, loadRelayServers } from './signaling'
 
 // A direct connection normally forms within a second or two. Past this, the
 // side that made the offer brings in the relay, unless a direct path is still
@@ -91,9 +92,11 @@ export class PeerLink {
     private readonly patient = false,
   ) {
     this.servers = iceServers
-    const direct = iceServers.filter((s) => !isRelayServer(s))
+    // This device's own relay, if it has one, is offered from the start (see relay.ts).
+    const direct = iceServers.filter((s) => !isSiteRelay(s))
     this.relayed = direct.length === iceServers.length
-    this.pc = new RTCPeerConnection({ iceServers: direct, ...pageCertificates() })
+    // With "always" (relay.ts), relay addresses only: everything goes through this device's own relay.
+    this.pc = new RTCPeerConnection({ iceServers: direct, ...relayPolicy(), ...pageCertificates() })
     this.pc.onicecandidate = (e) => send({ candidate: e.candidate ? e.candidate.toJSON() : null })
     // Older browsers without connectionState only report the ICE state.
     this.pc.oniceconnectionstatechange = () => {
@@ -272,8 +275,8 @@ export class PeerLink {
   private async useRelay(): Promise<void> {
     this.relayed = true
     const fresh = await loadRelayServers()
-    const relay = fresh.length ? fresh : this.servers.filter(isRelayServer)
-    const direct = this.servers.filter((s) => !isRelayServer(s))
+    const relay = fresh.length ? fresh : this.servers.filter(isSiteRelay)
+    const direct = this.servers.filter((s) => !isSiteRelay(s))
     // Certificates can't change. Browsers differ on how to say "the same
     // ones": given back as they are (Chrome, which refuses a configuration
     // without the certificate the connection was made with), or left out.
@@ -317,6 +320,14 @@ export class PeerLink {
 
 /** How a connection's data travels: within the local network, across the internet, or through the relay. */
 export type Route = 'local' | 'internet' | 'relay'
+
+/** The hosts of this device's own relay (relay.ts), to tell its relay addresses. */
+function ownRelayHosts(): string[] {
+  return (ownRelay()?.urls ?? []).map((url) => {
+    const rest = url.replace(/^turns?:/i, '').split('?')[0]
+    return (rest.startsWith('[') ? rest.slice(1, rest.indexOf(']')) : rest.split(':')[0]).toLowerCase()
+  })
+}
 
 const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd]|fe80:)/i
 
@@ -370,7 +381,8 @@ export function selectedPair(stats: RTCStatsReport): { id: string; local: PairEn
 }
 
 /**
- * How data travels between two addresses. A relayed end means the relay, a
+ * How data travels between two addresses. A relayed end means the relay
+ * (unless it's this device's own, on the network two devices share), a
  * public address the browser learned from a STUN server means the internet.
  * Otherwise both ends are the devices' own addresses (or one the checks
  * came from: a router's public address when they go out and back in).
@@ -387,14 +399,22 @@ export function selectedPair(stats: RTCStatsReport): { id: string; local: PairEn
  * local, except that one hidden end with a public address at the other could
  * be either, and then it's local only between devices known to share a network.
  */
-export function routeOfPair(local: PairEnd, remote: PairEnd, near = false): Route {
+export function routeOfPair(local: PairEnd, remote: PairEnd, near = false, ownHosts: string[] = ownRelayHosts()): Route {
   const ends = [local, remote]
-  if (ends.some((c) => c.candidateType === 'relay')) return 'relay'
-  if (ends.some((c) => c.candidateType === 'srflx')) return 'internet'
   const own = (c: PairEnd) => {
     const address = c.address ?? c.ip
     return c.candidateType !== 'prflx' || !address || address.endsWith('.local') || NOT_PUBLIC.test(address)
   }
+  if (ends.some((c) => c.candidateType === 'relay')) {
+    // This device's own relay on the devices' network (relay.ts; a private
+    // address, as one set up on a LAN has): the data stays there.
+    const inside = (c: PairEnd) => {
+      const address = c.address ?? c.ip ?? ''
+      return c.candidateType !== 'relay' || (NOT_PUBLIC.test(address) && ownHosts.includes(address.toLowerCase()))
+    }
+    return near && ends.every(inside) && ends.every((c) => c.candidateType !== 'srflx' && own(c)) ? 'local' : 'relay'
+  }
+  if (ends.some((c) => c.candidateType === 'srflx')) return 'internet'
   if (near && ends.every(own)) return 'local'
   const shown = ends.map((c) => c.address ?? c.ip).filter((x): x is string => !!x && !x.endsWith('.local'))
   if (shown.every((x) => PRIVATE.test(x))) return 'local'

@@ -1,3 +1,4 @@
+import { relayPolicy, withOwnRelay } from '../relay'
 import { type Route, maskAddress as mask, pairLines } from '../rtc'
 import { type DeviceKind, PLATFORMS, type Platform } from './identity'
 import type { NearbySignal } from './session'
@@ -60,7 +61,8 @@ type Control =
  * between devices connected offline use the same.
  */
 export function offlineIceServers(): RTCIceServer[] {
-  return typeof navigator !== 'undefined' && navigator.onLine ? [{ urls: 'stun:stun.cloudflare.com:3478' }] : []
+  // This device's own relay too: one on the local network works without the internet.
+  return withOwnRelay(typeof navigator !== 'undefined' && navigator.onLine ? [{ urls: 'stun:stun.cloudflare.com:3478' }] : [])
 }
 
 /** What happened, to tell why an attempt failed (say, two devices on different local networks). */
@@ -83,7 +85,7 @@ interface Handlers {
 
 export class OfflineLink {
   readonly id = `offline-${hex(crypto.getRandomValues(new Uint8Array(6)))}`
-  readonly pc = new RTCPeerConnection({ iceServers: offlineIceServers() })
+  readonly pc = new RTCPeerConnection({ iceServers: offlineIceServers(), ...relayPolicy() })
   private control: RTCDataChannel | null = null
   private listeners: Partial<Handlers>[] = []
   private ended = false

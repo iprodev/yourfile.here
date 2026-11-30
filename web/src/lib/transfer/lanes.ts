@@ -1,3 +1,4 @@
+import { relayPolicy } from '../relay'
 import { fingerprintOf, pageCertificates, routeOf, usesPageCertificate } from '../rtc'
 import { SerialQueue, isRelayServer, loadLaneServers } from '../signaling'
 import { type Codec, type Wire, wireFor } from './channel'
@@ -159,7 +160,7 @@ export class LaneDialer {
   }
 
   private dial(id: number, servers: RTCIceServer[]): void {
-    const pc = new RTCPeerConnection({ iceServers: servers, ...pageCertificates() })
+    const pc = new RTCPeerConnection({ iceServers: servers, ...relayPolicy(), ...pageCertificates() })
     const dc = pc.createDataChannel('lane', { ordered: true })
     dc.binaryType = 'arraybuffer'
     const conn: LaneConnection = { pc, dc, open: false, openTimer: 0, dropTimer: 0 }
@@ -259,7 +260,7 @@ export class LaneAnswerer {
 
   /** A connection for lane id; call answered() once the answer has gone, and its candidates follow. */
   private answer(id: number, servers: RTCIceServer[]): { conn: LaneConnection; answered: () => void } {
-    const pc = new RTCPeerConnection({ iceServers: servers, ...pageCertificates() })
+    const pc = new RTCPeerConnection({ iceServers: servers, ...relayPolicy(), ...pageCertificates() })
     const conn: LaneConnection = { pc, dc: null, open: false, openTimer: 0, dropTimer: 0 }
     this.lanes.set(id, conn)
     conn.openTimer = window.setTimeout(() => !conn.open && this.drop(id), OPEN_MS)
