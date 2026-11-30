@@ -320,6 +320,11 @@ export type Route = 'local' | 'internet' | 'relay'
 
 const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd]|fe80:)/i
 
+// Addresses that can only be a device's own, never a router's public face:
+// private ones, the mobile carriers' shared range (100.64.0.0/10) and the one
+// a phone gives itself to reach IPv4 over an IPv6-only network (192.0.0.0/29).
+const NOT_PUBLIC = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.|192\.0\.0\.[0-7]$|f[cd]|fe80:)/i
+
 /**
  * The route of a connection's selected address pair, or null if there isn't
  * one yet. "near" says the two devices are known to share a network, which
@@ -367,17 +372,30 @@ export function selectedPair(stats: RTCStatsReport): { id: string; local: PairEn
 /**
  * How data travels between two addresses. A relayed end means the relay, a
  * public address the browser learned from a STUN server means the internet.
- * Otherwise both ends are the devices' own addresses, and it's local when
- * they're private or on the same network (as two public IPv6 addresses of one
- * Wi-Fi are). Browsers often hide one or both (Safari leaves them out, others
- * give a .local name): hidden ends count as local, except that one hidden end
- * with a public address at the other could be either, and then it's local
- * only between devices known to share a network.
+ * Otherwise both ends are the devices' own addresses (or one the checks
+ * came from: a router's public address when they go out and back in).
+ *
+ * Between devices known to share a network, a pair of their own addresses is
+ * local, whatever the addresses look like: on a phone's hotspot the phone's
+ * end is often its mobile address (100.64.x.x, or a mobile IPv6 address), and
+ * what a device on the hotspot sends to it never leaves the phone. Once the
+ * camera is allowed, Chrome shows that address instead of a .local name.
+ *
+ * Otherwise it's local when they're private or on the same network (as two
+ * public IPv6 addresses of one Wi-Fi are). Browsers often hide one or both
+ * (Safari leaves them out, others give a .local name): hidden ends count as
+ * local, except that one hidden end with a public address at the other could
+ * be either, and then it's local only between devices known to share a network.
  */
 export function routeOfPair(local: PairEnd, remote: PairEnd, near = false): Route {
   const ends = [local, remote]
   if (ends.some((c) => c.candidateType === 'relay')) return 'relay'
   if (ends.some((c) => c.candidateType === 'srflx')) return 'internet'
+  const own = (c: PairEnd) => {
+    const address = c.address ?? c.ip
+    return c.candidateType !== 'prflx' || !address || address.endsWith('.local') || NOT_PUBLIC.test(address)
+  }
+  if (near && ends.every(own)) return 'local'
   const shown = ends.map((c) => c.address ?? c.ip).filter((x): x is string => !!x && !x.endsWith('.local'))
   if (shown.every((x) => PRIVATE.test(x))) return 'local'
   if (shown.length < 2) return near ? 'local' : 'internet'
