@@ -519,6 +519,54 @@ func (h *Hub) senderGone(rm *room, c *client, forGood bool) {
 	}
 }
 
+// EndLink is a sender's goodbye from a page that's going away (pagehide, sent
+// with navigator.sendBeacon): POST code and token, as a form. A WebSocket's
+// close frame says the same, but it doesn't always reach the server (behind
+// Cloudflare it didn't), and without one a link waits for its sender to come
+// back. Only the link's sender has its token; a wrong one counts against the
+// network like a wrong code.
+func (h *Hub) EndLink(w http.ResponseWriter, r *http.Request) {
+	network := networkKey(h.clientIP(r))
+	h.mu.Lock()
+	limited := h.failures.blocked(network, time.Now())
+	h.mu.Unlock()
+	if limited {
+		http.Error(w, "too many tries", http.StatusTooManyRequests)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	code := strings.ToLower(r.PostForm.Get("code"))
+	token := r.PostForm.Get("token")
+	if !validCode(code) || !h.validToken(code, token) {
+		h.addFailure(network)
+		http.Error(w, "not yours", http.StatusForbidden)
+		return
+	}
+	h.mu.Lock()
+	rm := h.rooms[code]
+	switch {
+	case rm == nil:
+		// Not here (the server restarted, and the sender hasn't been back):
+		// nobody can take it back now, so whoever waits for it hears it's gone.
+		if _, dead := h.tombstones[code]; !dead && len(h.tombstones) < h.cfg.MaxTombstones {
+			h.tombstones[code] = time.Now().Add(h.cfg.TombstoneTTL)
+		}
+		h.mu.Unlock()
+	case !hmac.Equal([]byte(rm.token), []byte(token)):
+		// The code is someone else's link now.
+		h.mu.Unlock()
+	default:
+		h.mu.Unlock()
+		h.log.Debug("sender said goodbye", "code", code)
+		h.closeRoom(rm)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // expire closes a room whose sender didn't come back in time.
 func (h *Hub) expire(rm *room) {
 	h.mu.Lock()

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -169,5 +171,84 @@ func TestSignalsOnlyReachTheirPeer(t *testing.T) {
 	defer cancel()
 	if _, data, err := b.Read(ctx); err == nil {
 		t.Fatalf("peer b received someone else's signal: %s", data)
+	}
+}
+
+// goodbye posts a sender's goodbye, as its page does with sendBeacon when it goes away.
+func goodbye(t *testing.T, hub *Hub, code, token string) int {
+	t.Helper()
+	form := url.Values{"code": {code}, "token": {token}}
+	r := httptest.NewRequest(http.MethodPost, "/api/link/end", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	hub.EndLink(rec, r)
+	return rec.Code
+}
+
+func TestGoodbyeEndsTheLink(t *testing.T) {
+	_, srv := newTestHub(t)
+	hub := srv.Config.Handler.(*Hub)
+	sender := dial(t, srv, "role=sender")
+	room := expect(t, recv(t, sender), "room")
+	receiver := dial(t, srv, "role=receiver&code="+room.Code)
+	expect(t, recv(t, receiver), "joined")
+	expect(t, recv(t, sender), "peer-joined")
+
+	// Only with the link's own token.
+	other := hub.newToken("zzzz")
+	for _, token := range []string{"", "nonsense", other, room.Token + "x"} {
+		if got := goodbye(t, hub, room.Code, token); got != http.StatusForbidden {
+			t.Fatalf("goodbye with token %q: %d", token, got)
+		}
+	}
+	if rooms, _ := hub.Stats(); rooms != 1 {
+		t.Fatal("a wrong token ended the link")
+	}
+
+	// The sender's socket is still open (its page is going away): the link
+	// ends now, without waiting for it.
+	if got := goodbye(t, hub, strings.ToUpper(room.Code), room.Token); got != http.StatusNoContent {
+		t.Fatalf("goodbye: %d", got)
+	}
+	expect(t, recv(t, receiver), "sender-left")
+	late := dial(t, srv, "role=receiver&code="+room.Code)
+	expect(t, recv(t, late), "gone")
+	// Said again (on the socket and in the beacon both), it's still over.
+	if got := goodbye(t, hub, room.Code, room.Token); got != http.StatusNoContent {
+		t.Fatalf("second goodbye: %d", got)
+	}
+	// And the sender can't take it back.
+	back := dial(t, srv, "role=sender&code="+room.Code+"&token="+room.Token)
+	expect(t, recv(t, back), "gone")
+}
+
+func TestGoodbyeAfterARestart(t *testing.T) {
+	secret := []byte("the same secret for both")
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	before := NewHub(HubConfig{CodeLength: 4, LinkSecret: secret}, logger)
+	code := "k9x4"
+	token := before.newToken(code)
+
+	// A server that has just started doesn't know the link yet; whoever opens
+	// it waits for its sender. Once the sender's page says goodbye, it's gone.
+	after := NewHub(HubConfig{CodeLength: 4, LinkSecret: secret}, logger)
+	srv := httptest.NewServer(after)
+	t.Cleanup(srv.Close)
+	if got := goodbye(t, after, code, token); got != http.StatusNoContent {
+		t.Fatalf("goodbye: %d", got)
+	}
+	receiver := dial(t, srv, "role=receiver&code="+code)
+	expect(t, recv(t, receiver), "gone")
+}
+
+func TestGoodbyeGuessesAreLimited(t *testing.T) {
+	hub := NewHub(HubConfig{CodeLength: 4, MaxFailures: 5}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	for i := 0; i < 5; i++ {
+		if got := goodbye(t, hub, "k9x4", "guess"); got != http.StatusForbidden {
+			t.Fatalf("guess %d: %d", i, got)
+		}
+	}
+	if got := goodbye(t, hub, "k9x4", hub.newToken("k9x4")); got != http.StatusTooManyRequests {
+		t.Fatalf("after too many guesses: %d", got)
 	}
 }

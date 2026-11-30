@@ -140,6 +140,7 @@ func main() {
 func newMux(hub *Hub, lobby *Lobby, static fs.FS, ice *iceConfig, previews *previews) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /ws", hub)
+	mux.HandleFunc("POST /api/link/end", hub.EndLink)
 	mux.Handle("GET /ws/nearby", lobby)
 	mux.Handle("GET /api/config", ice)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

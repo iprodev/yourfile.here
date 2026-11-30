@@ -175,6 +175,21 @@ export function useShare(shared: Shared | null): ShareState {
     window.addEventListener('online', now)
     document.addEventListener('visibilitychange', now)
 
+    // The page is going away (closed, reloaded, left): the link ends now.
+    // The socket's own goodbye, its close frame, doesn't always reach the
+    // server (behind Cloudflare it didn't), and without it the link would
+    // wait for this page to come back, which it can't: the files and the
+    // token are only here. So it says so on the socket, and in a beacon,
+    // which still goes once the page is gone. A page kept for going back to
+    // (persisted) keeps its link, and so does one that's only in the
+    // background: that fires visibilitychange, not this.
+    const goodbye = (event: PageTransitionEvent) => {
+      if (event.persisted || ended || !code || !token) return
+      sig?.send({ type: 'stop' })
+      navigator.sendBeacon?.('/api/link/end', new URLSearchParams({ code, token }))
+    }
+    window.addEventListener('pagehide', goodbye)
+
     connect()
 
     return () => {
@@ -182,6 +197,7 @@ export function useShare(shared: Shared | null): ShareState {
       window.clearTimeout(retryTimer)
       window.removeEventListener('online', now)
       document.removeEventListener('visibilitychange', now)
+      window.removeEventListener('pagehide', goodbye)
       sig?.close(true)
       transfers.forEach((t) => t.close())
     }
