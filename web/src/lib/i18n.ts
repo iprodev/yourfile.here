@@ -61,6 +61,12 @@ export function chosenLang(): Lang | null {
   }
 }
 
+/** The language a link asks for, like /?lang=fa (the link previews' language links), or null. */
+export function linkLang(search: string = location.search): Lang | null {
+  const value = new URLSearchParams(search).get('lang')
+  return value && Object.hasOwn(LANGUAGES, value) ? (value as Lang) : null
+}
+
 export function currentLang(): Lang {
   return lang
 }

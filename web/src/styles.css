@@ -217,6 +217,8 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* No zooming in the app: scrolling only, no pinch or double-tap zoom (see src/lib/zoom.ts). */
+  touch-action: pan-x pan-y;
 }
 
 html,

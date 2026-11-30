@@ -363,5 +363,9 @@
  "r7oawg": "O servidor não conseguiu criar um link.",
  "11nkxu0": "Permitir a câmera",
  "16q4dss": "Permitido. A partir da próxima transferência, ela pode ir direto pela sua rede.",
- "19ho3su": "Permita uma vez, nos dois dispositivos, e a próxima transferência poderá ir direto pela sua rede. A câmera liga por um instante; nada é gravado."
+ "19ho3su": "Permita uma vez, nos dois dispositivos, e a próxima transferência poderá ir direto pela sua rede. A câmera liga por um instante; nada é gravado.",
+ "1oy4ln2": "Envie arquivos direto para outro dispositivo",
+ "ca1qt9": "Qualquer arquivo, qualquer tamanho, por link ou para um dispositivo por perto. Criptografado no caminho e nunca guardado em servidor.",
+ "qryqu9": "Alguém está compartilhando algo com você. Abra o link para receber direto do dispositivo dessa pessoa, criptografado e sem ser guardado em lugar nenhum.",
+ "96quqa": "Um arquivo sorridente a caminho, o mascote do yourfile.here"
 }

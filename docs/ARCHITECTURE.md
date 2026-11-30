@@ -116,12 +116,24 @@ The web app is a Progressive Web App: a manifest, icons, and a service worker (b
 - **Versions and updates.** Every build has an id: a hash of everything that goes into it (sources, `VERSION`, lockfile). The build writes it into the app, into `/sw.js` (with the list of files to keep) and into `/version.json`, which the server sends with `Cache-Control: no-cache`, like `/sw.js` and `index.html`. The app (`web/src/lib/update.ts`) fetches `/version.json` two seconds after it starts, every 30 minutes, when it comes back on screen (at most every 5 minutes) and when the device comes online. When the id differs, it has the browser install the new service worker, which downloads the whole new build but doesn't take over by itself. The app then tells it to take over and reloads, but only when that interrupts nothing: not while a link is live, a transfer is running, a dialog is open or a text field has focus. Otherwise it shows a banner with **Restart now** and reloads once it is idle and hidden. It reloads at most once per build, so a stale cache somewhere can't cause a loop. Rebuilding unchanged sources gives the same id, so `./yourfile update` without changes never reloads anyone.
 - **Share target**: on Android and in desktop Chrome and Edge, the installed app appears in the system share menu. The service worker receives the shared files at `POST /share-target`, parks them in Cache Storage and opens `/?shared=1`, where the app picks them up and makes a link. Shared text opens the Nearby tab ready to send as a message. If the service worker isn't running, the server answers `POST /share-target` with a redirect to the app.
 - iOS can add the app to the home screen but doesn't support share targets for web apps.
+- **No zooming**, as in an installed app: the viewport (`maximum-scale=1, user-scalable=no`) stops it in Chrome on Android and the zoom into a text field on iPhones, `touch-action: pan-x pan-y` on the page stops pinch and double-tap zoom where browsers honour it, and `web/src/lib/zoom.ts` cancels Safari's pinch (gesture events) and a touchpad pinch (a wheel event with Ctrl). Ctrl and + still zoom in desktop browsers, for whoever needs larger text; a phone's accessibility setting that forces zoom also still works.
+
+## Link previews
+
+What WhatsApp, Telegram, Facebook, X, Slack, LinkedIn and others show for a link to the app comes from Open Graph tags in the page, which their crawlers read without running scripts. So the server writes them into `index.html` as it serves it (`server/preview.go`), in place of what's between `<!-- preview -->` and `<!-- /preview -->`:
+
+- **Which page.** A shared link (`/<code>`, as the app reads it) says **Your file. Here.** and that someone is sharing something, with `robots: noindex`: the server doesn't know what's in it, and the preview never says. Any other page is the home page's, with a canonical link and an `hreflang` link per language (`/?lang=fa`).
+- **The tags.** `og:type`, `og:site_name`, `og:url`, `og:title`, `og:description`, `og:locale` with `og:locale:alternate` for the other languages (Facebook's codes: `cb_IQ` is Sorani, `ku_TR` Kurmanji), `og:image` with `secure_url`, `type`, `width`, `height` and `alt`, the matching `twitter:` tags with `summary_large_image`, and the page's `description` and `<html lang dir>`.
+- **Which language.** `?lang=` in the address (one of the app's codes), then Facebook's `fb_locale` and `X-Facebook-Locale`, then `Accept-Language` (WhatsApp and iMessage make the preview on the sender's phone, in its language), else English. Telegram's and X's crawlers send no language, so a link meant for, say, Persian speakers can carry `?lang=fa`; the app then opens in Persian too, unless the person picked a language in **This device**. Pages are sent with `Vary: Accept-Language`.
+- **The texts** are in `web/src/lib/preview.ts`, translated in the catalogs like everything else (`npm run i18n` checks them). The build writes `og.json` from them and the catalogs, with the picture's size and an address that changes with its contents (`/og.jpg?v=<hash>`, cached for a week).
+- **The picture** (`web/public/og.jpg`, 1200 × 630, about 40 KB) is Pip on the way across the app's gradient, with the name and no other words, so it serves every language; what matters stays in the middle 630 pixels, which is what platforms that show a square keep. `node web/scripts/og-image.mjs` draws it again with Chrome.
+- **Addresses** in the tags must be complete: `PUBLIC_URL` (the containers get `https://<DOMAIN>`), or else the address the request came to. Without `og.json` (a build from before it), pages are served as built.
 
 ## Languages
 
 Every text on screen is written in English in the code and passes through `t()` (`web/src/lib/i18n.ts`): `t('Save {n} files', { n })`. `tx()` does the same for a sentence with an element in it (a link, a button), and `msg()` marks a text kept in a list, to be passed through `t()` where it's shown. The other languages are catalogs in `web/src/i18n/<code>.json`: en, fa, ckb (Kurdish Sorani), kmr (Kurdish Kurmanji), ar, tr, fr, es, pt, de, sv. A catalog maps a text's id, a hash of the English text (FNV-1a in base 36), to its translation. A text with a count can have one translation per plural form instead (`{"one": …, "few": …, "other": …}`, as `Intl.PluralRules` names them), which Arabic uses; `n` picks the form. Numbers in a text, sizes, speeds and times are written the language's way (Persian digits in Persian, `Mo` in French), but codes, links and versions stay as they are. A changed English text gets a new id, so its old translations stop applying until they're redone, and the text shows in English meanwhile.
 
-The language is the one the person picked in **This device** (kept in `localStorage` as `yourfile.lang`), or else the first of the browser's languages the app has: `ku` with `-IQ`, `-IR` or `-Arab` is Sorani, any other `ku` Kurmanji. Its catalog is loaded before the first render (each is a chunk of its own, kept by the service worker like the rest of the build), and `<html lang dir>` follows it. The stylesheet uses logical properties where left and right matter, keeps codes, links and digit groups left to right in every language, turns off letter spacing for Arabic script (it breaks the joined letters), and draws Arabic script with Vazirmatn (only its Arabic subset, loaded when such text is on screen). Picking a language re-renders the app without reloading it, so nothing in progress is interrupted. The Privacy and Terms of use pages stay in English, the version that applies, with a line saying so in the page's language.
+The language is the one the person picked in **This device** (kept in `localStorage` as `yourfile.lang`), or else the one the address asks for (`?lang=fa`, from the link previews' language links), or else the first of the browser's languages the app has: `ku` with `-IQ`, `-IR` or `-Arab` is Sorani, any other `ku` Kurmanji. Its catalog is loaded before the first render (each is a chunk of its own, kept by the service worker like the rest of the build), and `<html lang dir>` follows it. The stylesheet uses logical properties where left and right matter, keeps codes, links and digit groups left to right in every language, turns off letter spacing for Arabic script (it breaks the joined letters), and draws Arabic script with Vazirmatn (only its Arabic subset, loaded when such text is on screen). Picking a language re-renders the app without reloading it, so nothing in progress is interrupted. The Privacy and Terms of use pages stay in English, the version that applies, with a line saying so in the page's language.
 
 `npm run i18n` (part of `make test`) finds every `t('…')`, `tx('…')` and `msg('…')` in the code and checks each catalog: a missing or unused translation, or one whose `{placeholders}` don't match the English, fails it. `node scripts/i18n.mjs missing fa` lists what Persian still needs, as JSON to fill in. To add a language, add it to `LANGUAGES` in `i18n.ts` and add its catalog.
 
@@ -205,6 +217,7 @@ The installer writes these into `.env`. Flags or environment variables:
 | `TURN_LANE_URLS` | `-turn-lane-urls` | none | Comma-separated TURN URLs of the relay for transfers' lanes; sent as `laneServers` with the same credentials |
 | `CLIENT_IP_HEADER` | `-ip-header` | none | Trusted header with the client IP, e.g. `X-Real-IP` |
 | `ALLOWED_ORIGINS` | `-origins` | same host only | Extra WebSocket origin patterns, comma-separated |
+| `PUBLIC_URL` | `-public-url` | the address each request came to | The site's public address, like `https://yourfile.here`, for link previews (the containers set it from `DOMAIN`) |
 | `DEBUG` | `-debug` | off | Verbose logging |
 
 `-version` prints the version; `-healthcheck` probes the local server (used by the container's health check). `GET /healthz` reports the version, open links, connected link recipients and nearby devices.
@@ -263,10 +276,11 @@ server/              Go server: signaling, static files, security headers
   limits.go          connection caps, message rates, wrong-code counts
   lobby.go           nearby mode: network groups, pairing, rooms, relay
   ice.go             ICE config and short-lived TURN credentials
+  preview.go         link previews: the Open Graph tags in each page, in its language
   public/            build output of web/ (embedded, not committed)
 web/
   sw.js              service worker template (the build fills in version and files)
-  public/            manifest, icons
+  public/            manifest, icons, the link previews' picture (og.jpg, from scripts/og-image.mjs)
   src/components/    app shell, tabs, slot, dialogs, device tiles
   src/lib/transfer/  protocol, flow control, lanes, save targets, ZIP writer
   src/lib/link/      link mode sender and receiver
@@ -274,6 +288,7 @@ web/
   src/pages/         the app (Home, Nearby, This device, About) and the receive screen
   src/lib/update.ts  finds new versions and reloads into them when nothing would be cut off
   src/lib/i18n.ts    t() and the language: detection, catalogs, numbers and plurals
+  src/lib/preview.ts what link previews say, translated with the rest (the build writes og.json)
   src/i18n/          translations, one catalog per language (checked by scripts/i18n.mjs)
   test/              unit tests of the transfer protocol (scripts/unit.mjs builds and runs them)
   e2e/               end-to-end tests in real browsers

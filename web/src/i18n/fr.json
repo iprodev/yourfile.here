@@ -363,5 +363,9 @@
  "r7oawg": "Le serveur n’a pas pu créer de lien.",
  "11nkxu0": "Autoriser la caméra",
  "16q4dss": "Autorisé. Dès le prochain transfert, il pourra passer directement par votre réseau.",
- "19ho3su": "Autorisez-la une fois, sur les deux appareils, et le prochain transfert pourra passer directement par votre réseau. La caméra s’allume un instant ; rien n’est enregistré."
+ "19ho3su": "Autorisez-la une fois, sur les deux appareils, et le prochain transfert pourra passer directement par votre réseau. La caméra s’allume un instant ; rien n’est enregistré.",
+ "1oy4ln2": "Envoyez des fichiers directement sur un autre appareil",
+ "ca1qt9": "Tout fichier, toute taille, par lien ou vers un appareil à proximité. Chiffré en chemin, et jamais stocké sur un serveur.",
+ "qryqu9": "Quelqu’un partage quelque chose avec vous. Ouvrez le lien pour le recevoir directement depuis son appareil, chiffré et jamais stocké.",
+ "96quqa": "Un fichier souriant en route, la mascotte de yourfile.here"
 }

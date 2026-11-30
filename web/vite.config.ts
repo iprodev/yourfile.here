@@ -4,6 +4,7 @@ import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type Plugin, defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { LOCALES, PREVIEW } from './src/lib/preview'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const version = process.env.APP_VERSION || readFileSync(join(here, '../VERSION'), 'utf8').trim()
@@ -49,9 +50,63 @@ function versionedServiceWorker(): Plugin {
   }
 }
 
+/** Same as idOf in src/lib/i18n.ts. */
+function idOf(text: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return (h >>> 0).toString(36)
+}
+
+/** A JPEG's width and height, from its first frame header. */
+function jpegSize(data: Buffer): { width: number; height: number } {
+  for (let i = 2; i + 9 < data.length; ) {
+    if (data[i] !== 0xff) break
+    const marker = data[i + 1]
+    if (marker >= 0xc0 && marker <= 0xc3) return { height: data.readUInt16BE(i + 5), width: data.readUInt16BE(i + 7) }
+    i += 2 + data.readUInt16BE(i + 2)
+  }
+  throw new Error('public/og.jpg: not a JPEG')
+}
+
+// Writes /og.json: what link previews say (src/lib/preview.ts) in every
+// language, and the picture (public/og.jpg, scripts/og-image.mjs). The
+// server writes these into each page it serves (server/preview.go).
+function linkPreviews(): Plugin {
+  return {
+    name: 'yourfile-link-previews',
+    apply: 'build',
+    generateBundle() {
+      const picture = readFileSync(join(here, 'public/og.jpg'))
+      const langs: Record<string, Record<string, string>> = {}
+      const codes = ['en', ...readdirSync(join(here, 'src/i18n')).map((name) => name.replace(/\.json$/, ''))]
+      for (const code of codes) {
+        const catalog: Record<string, unknown> =
+          code === 'en' ? {} : JSON.parse(readFileSync(join(here, `src/i18n/${code}.json`), 'utf8'))
+        const locale = LOCALES[code]
+        if (!locale) throw new Error(`src/lib/preview.ts: no locale for ${code}`)
+        langs[code] = { ...locale }
+        for (const [key, text] of Object.entries(PREVIEW)) {
+          const translated = catalog[idOf(text)]
+          langs[code][key] = typeof translated === 'string' ? translated : text
+        }
+      }
+      const image = {
+        // A new picture gets a new address, so previews don't keep the old one.
+        path: `/og.jpg?v=${createHash('sha256').update(picture).digest('hex').slice(0, 10)}`,
+        type: 'image/jpeg',
+        ...jpegSize(picture),
+      }
+      this.emitFile({ type: 'asset', fileName: 'og.json', source: JSON.stringify({ image, langs }, null, 1) + '\n' })
+    },
+  }
+}
+
 // The Go server embeds whatever lands in ../server/public.
 export default defineConfig({
-  plugins: [react(), versionedServiceWorker()],
+  plugins: [react(), versionedServiceWorker(), linkPreviews()],
   define: {
     __APP_VERSION__: JSON.stringify(version),
     __APP_BUILD__: JSON.stringify(build),

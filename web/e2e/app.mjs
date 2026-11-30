@@ -120,6 +120,88 @@ try {
   await kurmanji.close()
   ok('This device picks another language at once, keeps it after a reload, and goes back to automatic')
 
+  // A link can ask for a language (the link previews' language links); a language picked in This device still wins.
+  const linked = await speaking(['sv-SE'])
+  await linked.goto(`${BASE}/?lang=fa`)
+  await linked.waitForSelector('.app-nav__label')
+  assert.deepEqual(await looks(linked), { lang: 'fa', dir: 'rtl', home: 'خانه' })
+  await linked.goto(`${BASE}/?lang=toString`)
+  await linked.waitForSelector('.app-nav__label')
+  assert.equal(await linked.evaluate(() => document.documentElement.lang), 'sv')
+  await linked.goto(`${BASE}/#device`)
+  await linked.waitForSelector('#language')
+  await linked.select('#language', 'de')
+  await linked.goto(`${BASE}/?lang=fa`)
+  await linked.waitForSelector('.app-nav__label')
+  assert.equal(await linked.evaluate(() => document.documentElement.lang), 'de')
+  await linked.close()
+  ok('?lang=fa opens the app in Persian, unless a language was picked in This device')
+
+  // Link previews: the tags a crawler reads, without running the app.
+  const origin = new URL(BASE).origin
+  const fetchPage = async (path, headers = {}) => (await fetch(`${BASE}${path}`, { headers })).text()
+  const tag = (html, key) => html.match(new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`))?.[1]
+  const home = await fetchPage('/')
+  assert.equal(tag(home, 'og:title'), 'Send files straight to another device')
+  assert.equal(tag(home, 'og:locale'), 'en_US')
+  assert.equal(tag(home, 'og:url'), `${origin}/`)
+  assert.equal(tag(home, 'twitter:card'), 'summary_large_image')
+  assert.equal((home.match(/name="description"/g) ?? []).length, 1, 'one description')
+  assert.ok(home.includes(`<link rel="alternate" hreflang="fa" href="${origin}/?lang=fa" />`), 'language links')
+  const locales = { en: 'en_US', fa: 'fa_IR', ckb: 'cb_IQ', kmr: 'ku_TR', ar: 'ar_AR', tr: 'tr_TR', fr: 'fr_FR', es: 'es_ES', pt: 'pt_BR', de: 'de_DE', sv: 'sv_SE' }
+  const titles = new Set()
+  for (const [code, locale] of Object.entries(locales)) {
+    const page = await fetchPage(`/?lang=${code}`)
+    assert.equal(tag(page, 'og:locale'), locale, code)
+    assert.equal(tag(page, 'og:url'), `${origin}/?lang=${code}`, code)
+    assert.ok(page.includes(`<html lang="${code}" dir="${['fa', 'ckb', 'ar'].includes(code) ? 'rtl' : 'ltr'}">`), code)
+    titles.add(tag(page, 'og:title'))
+  }
+  assert.equal(titles.size, Object.keys(locales).length, 'a title in every language')
+  assert.equal(tag(await fetchPage('/', { 'Accept-Language': 'ku-IQ,ar;q=0.5' }), 'og:locale'), 'cb_IQ')
+  const shared = await fetchPage('/ab3d5?lang=sv')
+  assert.equal(tag(shared, 'robots'), 'noindex')
+  assert.equal(tag(shared, 'og:url'), `${origin}/ab3d5?lang=sv`)
+  assert.equal(tag(shared, 'og:title'), 'Din fil. Här.')
+  const image = tag(home, 'og:image')
+  assert.ok(image.startsWith(`${origin}/og.jpg?v=`), image)
+  const picture = await fetch(image.replace(origin, new URL(BASE).origin))
+  assert.equal(picture.headers.get('content-type'), 'image/jpeg')
+  const bytes = Buffer.from(await picture.arrayBuffer())
+  assert.ok(bytes.length < 300 * 1024, `the picture is ${bytes.length} bytes`)
+  let size = null
+  for (let i = 2; i + 9 < bytes.length && bytes[i] === 0xff; i += 2 + bytes.readUInt16BE(i + 2)) {
+    if (bytes[i + 1] >= 0xc0 && bytes[i + 1] <= 0xc3) {
+      size = `${bytes.readUInt16BE(i + 7)}x${bytes.readUInt16BE(i + 5)}`
+      break
+    }
+  }
+  assert.equal(size, `${tag(home, 'og:image:width')}x${tag(home, 'og:image:height')}`)
+  assert.equal(size, '1200x630')
+  ok(`link previews: Open Graph and X tags in ${titles.size} languages (?lang, Accept-Language), a shared link's own, and a 1200×630 picture of ${Math.round(bytes.length / 1024)} KB`)
+
+  // No zooming in the app: the viewport and touch-action stop pinch and double-tap zoom, and a touchpad pinch (a wheel with Ctrl) is cancelled.
+  const still = await newPage(await browser.createBrowserContext())
+  await still.goto(BASE)
+  await still.waitForSelector('.app-nav__label')
+  const zoom = await still.evaluate(() => {
+    const pinch = new WheelEvent('wheel', { ctrlKey: true, deltaY: -100, cancelable: true, bubbles: true })
+    const scroll = new WheelEvent('wheel', { deltaY: 100, cancelable: true, bubbles: true })
+    document.body.dispatchEvent(pinch)
+    document.body.dispatchEvent(scroll)
+    return {
+      viewport: document.querySelector('meta[name=viewport]').content,
+      touch: getComputedStyle(document.documentElement).touchAction,
+      pinch: pinch.defaultPrevented,
+      scroll: scroll.defaultPrevented,
+    }
+  })
+  assert.match(zoom.viewport, /maximum-scale=1, user-scalable=no/)
+  assert.equal(zoom.touch, 'pan-x pan-y')
+  assert.deepEqual([zoom.pinch, zoom.scroll], [true, false], 'a touchpad pinch is cancelled, scrolling is not')
+  await still.close()
+  ok('the app doesn’t zoom: not by pinching, double-tapping or a touchpad pinch, and it still scrolls')
+
   // On an iPhone, Install shows how to add the app to the Home Screen, once at the top.
   const iphone = await newPage(await browser.createBrowserContext())
   await iphone.setUserAgent(

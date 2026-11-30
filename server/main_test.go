@@ -16,7 +16,7 @@ func TestAppHandlerCaching(t *testing.T) {
 		"manifest.webmanifest": {Data: []byte("{}")},
 		"assets/index-x1.js":   {Data: []byte("console.log(1)")},
 	}
-	h := appHandler(static)
+	h := appHandler(static, nil)
 
 	cases := []struct {
 		path, cache, body string

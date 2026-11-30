@@ -275,6 +275,12 @@ The installed app opens in its own window, like any other app.
 
 The app updates itself. After `sudo ./yourfile update`, every open or installed copy notices the new version within half an hour (or right away when it's opened or brought back to the screen), downloads it in the background and reloads into it. It never does that in the middle of something: while a link is live, a file is on its way, a dialog is open or someone is typing, it waits and shows **Version … is ready** with a **Restart now** button, and reloads once the app is idle and out of sight. **About** shows the version and has **Check for updates**.
 
+### Link previews
+
+A link to the app pasted into WhatsApp, Telegram, Facebook, X, Slack or LinkedIn shows a preview: the app's picture, a title and a line about it, in the language of the phone that makes the preview where the app knows it. A shared link's preview only says that someone is sharing something with you, never what. Telegram and X don't say which language they want: add `?lang=` and a language code to the address (`https://yourfile.here/?lang=fa`) for a preview in that language, and the app opens in it too. The codes: en, fa, ckb (Sorani), kmr (Kurmanji), ar, tr, fr, es, pt, de, sv.
+
+A platform keeps a preview for a while after it first sees a link. To see a new one at once: Facebook's [Sharing Debugger](https://developers.facebook.com/tools/debug/) (**Scrape Again**), and for Telegram, send the link to [@WebpageBot](https://t.me/WebpageBot).
+
 ### Light and dark
 
 The app follows your device: light when your device is light, dark when it's dark. To choose one yourself, open **This device → Appearance** and pick **Light** or **Dark**; **Automatic** goes back to following the device. The choice is kept on that device only.

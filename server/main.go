@@ -46,6 +46,7 @@ func main() {
 	turnSecret := flag.String("turn-secret", env("TURN_SECRET", ""), "shared secret with coturn (static-auth-secret); prefer the env var")
 	turnTTL := flag.Duration("turn-ttl", envDuration("TURN_TTL", time.Hour), "lifetime of issued TURN credentials")
 	linkGrace := flag.Duration("link-grace", envDuration("LINK_GRACE", 2*time.Minute), "how long a link waits for its sender after the sender's connection drops (negative: not at all)")
+	publicURL := flag.String("public-url", env("PUBLIC_URL", ""), "the site's public address, like https://yourfile.here, for link previews (empty: the address each request came to)")
 	maxConns := flag.Int("max-connections", envInt("MAX_CONNECTIONS", defaultMaxConnections), "open WebSocket connections at most (about 45 KB each)")
 	maxConnsPerNet := flag.Int("max-connections-per-network", envInt("MAX_CONNECTIONS_PER_NETWORK", defaultMaxConnectionsPerNet), "open WebSocket connections per IPv4 address or IPv6 /64")
 	debug := flag.Bool("debug", os.Getenv("DEBUG") != "", "verbose logging")
@@ -100,10 +101,20 @@ func main() {
 		log.Error("embedded web app missing", "err", err)
 		os.Exit(1)
 	}
+	origin, err := publicOrigin(*publicURL)
+	if err != nil {
+		log.Error("bad configuration", "err", err)
+		os.Exit(1)
+	}
+	previews, err := loadPreviews(static, origin)
+	if err != nil {
+		log.Error("link previews", "err", err)
+		os.Exit(1)
+	}
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           newMux(hub, lobby, static, ice),
+		Handler:           newMux(hub, lobby, static, ice, previews),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -126,7 +137,7 @@ func main() {
 	_ = srv.Shutdown(shutdownCtx)
 }
 
-func newMux(hub *Hub, lobby *Lobby, static fs.FS, ice *iceConfig) http.Handler {
+func newMux(hub *Hub, lobby *Lobby, static fs.FS, ice *iceConfig, previews *previews) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /ws", hub)
 	mux.Handle("GET /ws/nearby", lobby)
@@ -147,13 +158,14 @@ func newMux(hub *Hub, lobby *Lobby, static fs.FS, ice *iceConfig) http.Handler {
 	mux.HandleFunc("POST /share-target", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	})
-	mux.Handle("/", appHandler(static))
+	mux.Handle("/", appHandler(static, previews))
 	return securityHeaders(mux)
 }
 
 // appHandler serves built assets and falls back to index.html, so share
-// links like /k9x4 load the app.
-func appHandler(static fs.FS) http.Handler {
+// links like /k9x4 load the app. With previews, the page carries the link
+// preview's tags (preview.go).
+func appHandler(static fs.FS, previews *previews) http.Handler {
 	files := http.FileServerFS(static)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
@@ -168,6 +180,9 @@ func appHandler(static fs.FS) http.Handler {
 				case strings.HasSuffix(name, ".webmanifest"):
 					w.Header().Set("Content-Type", "application/manifest+json")
 					w.Header().Set("Cache-Control", "no-cache")
+				case name == "og.jpg":
+					// Pages ask for it with ?v= and its hash.
+					w.Header().Set("Cache-Control", "public, max-age=604800")
 				}
 				files.ServeHTTP(w, r)
 				return
@@ -177,6 +192,10 @@ func appHandler(static fs.FS) http.Handler {
 		if err != nil {
 			http.Error(w, "web app not built: run `make web`", http.StatusServiceUnavailable)
 			return
+		}
+		if previews != nil {
+			index = previews.page(index, r)
+			w.Header().Set("Vary", "Accept-Language")
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")

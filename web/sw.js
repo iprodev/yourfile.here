@@ -45,7 +45,9 @@ const PAGE_WAIT_MS = 3500
 
 async function page(request) {
   const network = fetch(request)
-  const saved = await caches.match('/', { cacheName: SHELL })
+  // The page varies with Accept-Language (the link preview's language, see
+  // server/preview.go); any saved copy opens the same app.
+  const saved = await caches.match('/', { cacheName: SHELL, ignoreVary: true })
   if (!saved) return network
   // A server error is no page to show either (the server down, or
   // Cloudflare's 52x pages when it can't reach it): use the saved copy, so

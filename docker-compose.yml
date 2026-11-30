@@ -29,6 +29,8 @@ services:
       ADDR: ":8080"
       # nginx sets X-Real-IP from Cloudflare's CF-Connecting-IP.
       CLIENT_IP_HEADER: X-Real-IP
+      # Link previews name the page and its picture by this address.
+      PUBLIC_URL: "https://${DOMAIN:-yourfile.here}"
       # coturn answers TURN only (no-stun in deploy/turnserver.conf).
       ICE_SERVERS: '[{"urls":["stun:stun.cloudflare.com:3478"]}]'
       TURN_URLS: "turn:${TURN_DOMAIN:-turn.yourfile.here}:3478?transport=udp,turn:${TURN_DOMAIN:-turn.yourfile.here}:3478?transport=tcp"
