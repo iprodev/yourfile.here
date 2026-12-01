@@ -1,0 +1,973 @@
+//! Nearby mode (docs/PROTOCOL.md): this device among the others the server
+//! lists (on its network, paired with it, in its room), sending to one and
+//! taking what one sends, as the web app's `pages/useNearby.ts` and
+//! `lib/nearby/session.ts` do. Nothing is encrypted on top of the
+//! connection's own DTLS; both sides show a six-digit code made from both
+//! certificates instead, for people to compare.
+//!
+//! One connection to the server (`/ws/nearby`), kept and brought back when it
+//! drops, and one WebRTC connection per transfer, whose signals carry the
+//! transfer's id (`sid`).
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use bytes::BytesMut;
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use webrtc::data_channel::{DataChannel, DataChannelEvent};
+
+use crate::codec::Plain;
+use crate::frame::{COMMIT, REVEAL, frame};
+use crate::net::addresses::{fingerprint_of, without_own_addresses};
+use crate::net::ice::{self, IceConfig};
+use crate::net::origin_of;
+use crate::net::peer::{self, LinkEvent, PeerLink};
+use crate::net::socket::{self, Socket, SocketEvent};
+use crate::offer::Offer;
+use crate::sas::{self, NONCE_BYTES};
+use crate::speaks::Speaks;
+use crate::transfer::incoming::{Incoming, Output};
+use crate::transfer::outgoing::{Outgoing, Phase as Sent};
+use crate::transfer::{Sink, Source};
+
+/// The code has to be there this long after a transfer starts, or it has failed.
+const VERIFY_TIMEOUT: Duration = Duration::from_secs(30);
+/// Coming back to the server after a drop: the first wait, and the longest.
+const RETRY_FIRST: Duration = Duration::from_secs(1);
+const RETRY_MOST: Duration = Duration::from_secs(30);
+const PROGRESS_EVERY: Duration = Duration::from_millis(100);
+const TICK: Duration = Duration::from_secs(1);
+/// A last frame (Done, Decline) gets this long to leave before the connection closes.
+const LINGER: Duration = Duration::from_millis(1500);
+/// Transfers at once, both ways: more than that and a new one from outside isn't answered.
+const MAX_TRANSFERS: usize = 16;
+
+/// This device, as the others see it.
+#[derive(Debug, Clone)]
+pub struct Me {
+    pub name: String,
+    /// `desktop`, `mobile` or `tablet`.
+    pub device: String,
+    /// One of `iphone ipad android mac windows linux chromeos`, or empty.
+    pub platform: String,
+    /// The keys of the devices this one is paired with.
+    pub pair_keys: Vec<String>,
+}
+
+/// Another device the server lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Peer {
+    pub id: String,
+    pub name: String,
+    pub device: String,
+    pub platform: String,
+    /// Random per start: the same tag seen twice is the same device.
+    pub tag: String,
+    /// How it's seen: `network`, `paired`, `room`.
+    pub via: Vec<String>,
+    pub room: String,
+    pub speaks: Speaks,
+}
+
+impl Peer {
+    /// On this device's network, as far as the server can tell.
+    pub fn near(&self) -> bool {
+        self.via.iter().any(|v| v == "network")
+    }
+
+    fn of(value: &Value) -> Option<Peer> {
+        let text = |key: &str| value[key].as_str().unwrap_or_default().to_string();
+        let id = text("id");
+        (!id.is_empty()).then(|| Peer {
+            id,
+            name: text("name"),
+            device: text("device"),
+            platform: text("platform"),
+            tag: text("tag"),
+            via: value["via"]
+                .as_array()
+                .map(|via| via.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .unwrap_or_default(),
+            room: text("room"),
+            speaks: Speaks::of(value),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Connecting,
+    Online,
+    /// The server can't be reached; it's being tried again.
+    Offline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    /// Finding the other device, until both have the code.
+    Connecting,
+    /// Receiving: the offer is here, waiting for the person.
+    Asking,
+    /// Sending: the offer is there, waiting for theirs.
+    Waiting,
+    Moving,
+    Done,
+    /// The receiving side said no.
+    Declined,
+    /// This side stopped it.
+    Stopped,
+    Failed,
+}
+
+impl Phase {
+    pub fn finished(self) -> bool {
+        matches!(self, Phase::Done | Phase::Declined | Phase::Stopped | Phase::Failed)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Problem {
+    /// It didn't connect, or the connection was lost.
+    Failed,
+    /// The other side's nonce isn't the one it committed to: someone is in between.
+    Tampered,
+    /// Too many files for one offer.
+    TooLarge,
+}
+
+/// One transfer, either way, as it stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transfer {
+    pub sid: String,
+    /// The other device's id.
+    pub peer: String,
+    /// This side sends.
+    pub outgoing: bool,
+    pub phase: Phase,
+    /// The code both screens show ("123 456"), once there is one.
+    pub code: String,
+    /// Bytes written (receiving) or confirmed written (sending).
+    pub moved: u64,
+    /// Bytes that have arrived, written or not yet.
+    pub arrived: u64,
+    pub total: u64,
+    /// The connection dropped and is being brought back.
+    pub reconnecting: bool,
+    pub problem: Option<Problem>,
+}
+
+#[derive(Debug)]
+pub enum NearbyEvent {
+    Status(Status),
+    /// This device's id on the server.
+    Welcome {
+        id: String,
+    },
+    Peers(Vec<Peer>),
+    /// The code to give another device to pair with this one.
+    PairCode {
+        code: String,
+        expires_in: u64,
+    },
+    /// Paired: the key to keep (and say in the next hello), and the other device's name.
+    Paired {
+        key: String,
+        name: String,
+    },
+    PairError(String),
+    /// The room this device is in; empty for none.
+    Room(String),
+    RoomError(String),
+    /// A device wants to send this: answer with `accept` or `decline`.
+    Request {
+        sid: String,
+        /// The sending device's id and name.
+        from: String,
+        name: String,
+        code: String,
+        offer: Offer,
+    },
+    Transfer(Transfer),
+}
+
+/// Nearby mode, running. Dropping it leaves.
+pub struct Nearby {
+    inputs: mpsc::UnboundedSender<In>,
+}
+
+impl Nearby {
+    /// Offers files (and a message) to a device; returns the transfer's id.
+    pub fn send(&self, to: &str, offer: Offer, source: Arc<dyn Source>) -> String {
+        let sid: String = crate::random::<8>().iter().map(|b| format!("{b:02x}")).collect();
+        self.tell(Command::Send {
+            to: to.to_string(),
+            sid: sid.clone(),
+            offer,
+            source,
+        });
+        sid
+    }
+
+    /// Takes what a request offers, into `sink`.
+    pub fn accept(&self, sid: &str, sink: Box<dyn Sink>) {
+        self.tell(Command::Accept(sid.to_string(), sink));
+    }
+
+    pub fn decline(&self, sid: &str) {
+        self.tell(Command::Decline(sid.to_string()));
+    }
+
+    /// Stops a transfer, either way, wherever it is.
+    pub fn cancel(&self, sid: &str) {
+        self.tell(Command::Cancel(sid.to_string()));
+    }
+
+    pub fn rename(&self, name: &str) {
+        self.tell(Command::Rename(name.to_string()));
+    }
+
+    /// Asks for a code another device can pair with (`PairCode` follows).
+    pub fn pair_start(&self) {
+        self.tell(Command::Say(json!({ "type": "pair-start" })));
+    }
+
+    pub fn pair_cancel(&self) {
+        self.tell(Command::Say(json!({ "type": "pair-cancel" })));
+    }
+
+    /// Pairs with the device showing this code (`Paired` or `PairError` follows).
+    pub fn pair_join(&self, code: &str) {
+        self.tell(Command::Say(json!({ "type": "pair-join", "code": code })));
+    }
+
+    /// The keys of the devices this one is paired with, after one was added or forgotten.
+    pub fn pair_keys(&self, keys: Vec<String>) {
+        self.tell(Command::PairKeys(keys));
+    }
+
+    pub fn room_create(&self) {
+        self.tell(Command::Say(json!({ "type": "room-create" })));
+    }
+
+    pub fn room_join(&self, code: &str) {
+        self.tell(Command::Say(json!({ "type": "room-join", "code": code })));
+    }
+
+    pub fn room_leave(&self) {
+        self.tell(Command::Say(json!({ "type": "room-leave" })));
+    }
+
+    fn tell(&self, command: Command) {
+        let _ = self.inputs.send(In::Do(command));
+    }
+}
+
+impl Drop for Nearby {
+    fn drop(&mut self) {
+        self.tell(Command::Close);
+    }
+}
+
+/// Joins the site's nearby mode as `me`. What happens comes on `events`.
+pub fn nearby(site: &str, me: Me, events: mpsc::UnboundedSender<NearbyEvent>) -> Nearby {
+    let (inputs, rx) = mpsc::unbounded_channel();
+    let lobby = Lobby {
+        origin: origin_of(site),
+        me,
+        tag: crate::random::<8>().iter().map(|b| format!("{b:02x}")).collect(),
+        events,
+        inputs: inputs.clone(),
+        socket: Arc::new(Mutex::new(None)),
+        socket_gen: 0,
+        kept: None,
+        retry: RETRY_FIRST,
+        peers: Vec::new(),
+        transfers: HashMap::new(),
+        config: Arc::new(tokio::sync::Mutex::new(IceConfig::default())),
+    };
+    tokio::spawn(lobby.run(rx));
+    Nearby { inputs }
+}
+
+enum Command {
+    Send {
+        to: String,
+        sid: String,
+        offer: Offer,
+        source: Arc<dyn Source>,
+    },
+    Accept(String, Box<dyn Sink>),
+    Decline(String),
+    Cancel(String),
+    Rename(String),
+    PairKeys(Vec<String>),
+    /// A message for the server as it is.
+    Say(Value),
+    Close,
+}
+
+enum In {
+    Opened(u64, Socket),
+    Socket(u64, SocketEvent),
+    /// Connect (again) now.
+    Connect(u64),
+    Do(Command),
+    /// A transfer's task is over.
+    Ended(String),
+}
+
+/// The connection to the server and the transfers it carries signals for.
+struct Lobby {
+    origin: String,
+    me: Me,
+    tag: String,
+    events: mpsc::UnboundedSender<NearbyEvent>,
+    inputs: mpsc::UnboundedSender<In>,
+    /// The current connection to the server, which signals go through.
+    socket: Arc<Mutex<Option<Socket>>>,
+    socket_gen: u64,
+    /// This device's id and the token that keeps it across a drop.
+    kept: Option<(String, String)>,
+    retry: Duration,
+    peers: Vec<Peer>,
+    transfers: HashMap<String, mpsc::UnboundedSender<SessionIn>>,
+    config: Arc<tokio::sync::Mutex<IceConfig>>,
+}
+
+impl Lobby {
+    async fn run(mut self, mut rx: mpsc::UnboundedReceiver<In>) {
+        self.tell(NearbyEvent::Status(Status::Connecting));
+        self.connect();
+        while let Some(input) = rx.recv().await {
+            match input {
+                In::Opened(generation, socket) => {
+                    if generation != self.socket_gen {
+                        socket.close();
+                        continue;
+                    }
+                    socket.send(&self.hello());
+                    *self.socket.lock().unwrap() = Some(socket);
+                    self.retry = RETRY_FIRST;
+                    self.tell(NearbyEvent::Status(Status::Online));
+                }
+                In::Socket(generation, event) if generation == self.socket_gen => match event {
+                    SocketEvent::Message(message) => self.on_message(message),
+                    SocketEvent::Closed { .. } => self.lost(),
+                },
+                In::Socket(..) => {}
+                In::Connect(generation) => {
+                    if generation == self.socket_gen {
+                        self.connect();
+                    }
+                }
+                In::Ended(sid) => {
+                    self.transfers.remove(&sid);
+                }
+                In::Do(Command::Close) => break,
+                In::Do(command) => self.on_command(command),
+            }
+        }
+        self.socket_gen += 1;
+        if let Some(socket) = self.socket.lock().unwrap().take() {
+            socket.close();
+        }
+        for transfer in self.transfers.values() {
+            let _ = transfer.send(SessionIn::Cancel);
+        }
+    }
+
+    fn connect(&mut self) {
+        self.socket_gen += 1;
+        let generation = self.socket_gen;
+        let origin = self.origin.clone();
+        let inputs = self.inputs.clone();
+        tokio::spawn(async move {
+            match socket::connect(&origin, "/ws/nearby", &[]).await {
+                Ok((socket, mut events)) => {
+                    if inputs.send(In::Opened(generation, socket)).is_err() {
+                        return;
+                    }
+                    while let Some(event) = events.recv().await {
+                        if inputs.send(In::Socket(generation, event)).is_err() {
+                            return;
+                        }
+                    }
+                }
+                Err(e) => {
+                    log::info!("{e}");
+                    let _ = inputs.send(In::Socket(generation, SocketEvent::Closed { unexpected: true }));
+                }
+            }
+        });
+    }
+
+    /// The connection to the server is gone (or never came): nobody is in
+    /// sight until it's back. Transfers under way keep their own connections.
+    fn lost(&mut self) {
+        self.socket.lock().unwrap().take();
+        self.peers.clear();
+        self.tell(NearbyEvent::Status(Status::Offline));
+        self.tell(NearbyEvent::Peers(Vec::new()));
+        self.socket_gen += 1;
+        let generation = self.socket_gen;
+        let delay = self.retry;
+        self.retry = (self.retry * 2).min(RETRY_MOST);
+        let inputs = self.inputs.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            let _ = inputs.send(In::Connect(generation));
+        });
+    }
+
+    fn hello(&self) -> Value {
+        let mut hello = json!({
+            "type": "hello",
+            "name": self.me.name,
+            "device": self.me.device,
+            "tag": self.tag,
+            "pairKeys": self.me.pair_keys,
+        });
+        if !self.me.platform.is_empty() {
+            hello["platform"] = json!(self.me.platform);
+        }
+        Speaks::ours().add_to(&mut hello);
+        if let Some((id, token)) = &self.kept {
+            hello["id"] = json!(id);
+            hello["token"] = json!(token);
+        }
+        hello
+    }
+
+    fn say(&self, message: &Value) {
+        if let Some(socket) = self.socket.lock().unwrap().as_ref() {
+            socket.send(message);
+        }
+    }
+
+    fn on_message(&mut self, message: Value) {
+        let text = |key: &str| message[key].as_str().unwrap_or_default().to_string();
+        match message["type"].as_str().unwrap_or_default() {
+            "welcome" => {
+                self.kept = Some((text("peer"), text("token")));
+                self.tell(NearbyEvent::Welcome { id: text("peer") });
+            }
+            "peers" => {
+                self.peers = message["peers"]
+                    .as_array()
+                    .map(|list| list.iter().filter_map(Peer::of).collect())
+                    .unwrap_or_default();
+                self.tell(NearbyEvent::Peers(self.peers.clone()));
+            }
+            "pair-code" => self.tell(NearbyEvent::PairCode {
+                code: text("code"),
+                expires_in: message["expiresIn"].as_u64().unwrap_or(0),
+            }),
+            "paired" => self.tell(NearbyEvent::Paired {
+                key: text("key"),
+                name: text("name"),
+            }),
+            "pair-error" => self.tell(NearbyEvent::PairError(text("reason"))),
+            "room" => self.tell(NearbyEvent::Room(text("code"))),
+            "room-error" => self.tell(NearbyEvent::RoomError(text("reason"))),
+            "signal" => {
+                let from = text("from");
+                let mut data = message["data"].clone();
+                let Some(sid) = data["sid"].as_str().map(str::to_string) else {
+                    return;
+                };
+                if let Some(fields) = data.as_object_mut() {
+                    fields.remove("sid");
+                }
+                if let Some(transfer) = self.transfers.get(&sid) {
+                    let _ = transfer.send(SessionIn::Signal(data));
+                    return;
+                }
+                // A new transfer starts with its offer, and nothing else does.
+                if data.get("lane").is_some() || data["sdp"]["type"] != "offer" || self.transfers.len() >= MAX_TRANSFERS
+                {
+                    return;
+                }
+                self.start(from, sid, None, Some(data));
+            }
+            _ => {}
+        }
+    }
+
+    fn on_command(&mut self, command: Command) {
+        match command {
+            Command::Send { to, sid, offer, source } => self.start(to, sid, Some((offer, source)), None),
+            Command::Accept(sid, sink) => self.to(&sid, SessionIn::Accept(sink)),
+            Command::Decline(sid) => self.to(&sid, SessionIn::Decline),
+            Command::Cancel(sid) => self.to(&sid, SessionIn::Cancel),
+            Command::Rename(name) => {
+                self.me.name = name;
+                self.say(&json!({ "type": "rename", "name": self.me.name }));
+            }
+            Command::PairKeys(keys) => {
+                self.me.pair_keys = keys;
+                self.say(&json!({ "type": "pair-keys", "pairKeys": self.me.pair_keys }));
+            }
+            Command::Say(message) => self.say(&message),
+            Command::Close => {}
+        }
+    }
+
+    fn to(&self, sid: &str, input: SessionIn) {
+        if let Some(transfer) = self.transfers.get(sid) {
+            let _ = transfer.send(input);
+        }
+    }
+
+    /// A transfer with a device: sending `giving`, or answering its `first` signal.
+    fn start(&mut self, with: String, sid: String, giving: Option<(Offer, Arc<dyn Source>)>, first: Option<Value>) {
+        let seen = self.peers.iter().find(|p| p.id == with);
+        let near = seen.is_some_and(Peer::near);
+        let name = seen.map(|p| p.name.clone()).unwrap_or_default();
+        let socket = self.socket.clone();
+        let (to, id) = (with.clone(), sid.clone());
+        // Through whichever connection to the server is current. A device
+        // that isn't on this network isn't told this one's own addresses.
+        let signal: peer::Signal = Arc::new(move |data: Value| {
+            let Some(mut data) = (if near { Some(data) } else { without_own_addresses(data) }) else {
+                return;
+            };
+            data["sid"] = json!(id);
+            if let Some(socket) = socket.lock().unwrap().as_ref() {
+                socket.send(&json!({ "type": "signal", "to": to, "data": data }));
+            }
+        });
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.transfers.insert(sid.clone(), tx.clone());
+        let session = Session {
+            state: Transfer {
+                sid,
+                peer: with,
+                outgoing: giving.is_some(),
+                phase: Phase::Connecting,
+                code: String::new(),
+                moved: 0,
+                arrived: 0,
+                total: giving.as_ref().map(|(offer, _)| offer.total_size()).unwrap_or(0),
+                reconnecting: false,
+                problem: None,
+            },
+            giving,
+            name,
+            near,
+            origin: self.origin.clone(),
+            config: self.config.clone(),
+            events: self.events.clone(),
+            lobby: self.inputs.clone(),
+            inputs: tx,
+            signal,
+            peer: None,
+            dc: None,
+            nonce: crate::random::<NONCE_BYTES>(),
+            commit_sent: false,
+            their_commit: None,
+            outgoing: None,
+            incoming: None,
+            told: None,
+            linger: false,
+        };
+        tokio::spawn(session.run(rx, first));
+    }
+
+    fn tell(&self, event: NearbyEvent) {
+        let _ = self.events.send(event);
+    }
+}
+
+enum SessionIn {
+    Signal(Value),
+    Link(LinkEvent),
+    Channel(DataChannelEvent),
+    Accept(Box<dyn Sink>),
+    Decline,
+    Cancel,
+    VerifyTimeout,
+}
+
+/// One transfer: its connection, the code, and the frames either way.
+struct Session {
+    state: Transfer,
+    /// What this side sends; `None` on the receiving side.
+    giving: Option<(Offer, Arc<dyn Source>)>,
+    /// The other device's name, for the request.
+    name: String,
+    near: bool,
+    origin: String,
+    config: Arc<tokio::sync::Mutex<IceConfig>>,
+    events: mpsc::UnboundedSender<NearbyEvent>,
+    lobby: mpsc::UnboundedSender<In>,
+    inputs: mpsc::UnboundedSender<SessionIn>,
+    signal: peer::Signal,
+    peer: Option<PeerLink>,
+    dc: Option<Arc<dyn DataChannel>>,
+    nonce: [u8; NONCE_BYTES],
+    commit_sent: bool,
+    their_commit: Option<[u8; 32]>,
+    outgoing: Option<Outgoing>,
+    incoming: Option<Incoming>,
+    told: Option<Instant>,
+    linger: bool,
+}
+
+impl Session {
+    async fn run(mut self, mut rx: mpsc::UnboundedReceiver<SessionIn>, first: Option<Value>) {
+        self.tell();
+        match self.open().await {
+            Ok(()) => {
+                if let (Some(first), Some(peer)) = (first, &self.peer) {
+                    peer.handle(first);
+                }
+                let inputs = self.inputs.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(VERIFY_TIMEOUT).await;
+                    let _ = inputs.send(SessionIn::VerifyTimeout);
+                });
+            }
+            Err(e) => {
+                log::warn!("{e}");
+                self.fail(Problem::Failed);
+            }
+        }
+        let mut tick = tokio::time::interval(TICK);
+        while !self.state.phase.finished() {
+            // Everything that has come first: acknowledgements make room.
+            while let Ok(input) = rx.try_recv() {
+                self.on_input(input).await;
+            }
+            if self.state.phase.finished() {
+                break;
+            }
+            if self.send_next().await {
+                continue;
+            }
+            tokio::select! {
+                input = rx.recv() => match input {
+                    Some(input) => self.on_input(input).await,
+                    None => self.finish(Phase::Stopped),
+                },
+                _ = tick.tick() => self.progress(true),
+            }
+        }
+        if self.linger {
+            tokio::time::sleep(LINGER).await;
+        }
+        if let Some(dc) = self.dc.take() {
+            let _ = dc.close().await;
+        }
+        if let Some(peer) = self.peer.take() {
+            peer.shutdown().await;
+        }
+        let _ = self.lobby.send(In::Ended(self.state.sid.clone()));
+    }
+
+    /// The connection; on the sending side its data channel and the offer to make it.
+    async fn open(&mut self) -> Result<(), String> {
+        let config = {
+            let mut config = self.config.lock().await;
+            if !config.fresh() {
+                *config = ice::fetch(&self.origin).await;
+            }
+            config.clone()
+        };
+        let inputs = self.inputs.clone();
+        let events = Arc::new(move |event| {
+            let _ = inputs.send(SessionIn::Link(event));
+        });
+        let peer = PeerLink::new(&self.origin, &config, self.near, self.signal.clone(), events).await?;
+        if self.giving.is_some() {
+            let dc = peer
+                .pc()
+                .create_data_channel("nearby", None)
+                .await
+                .map_err(|e| e.to_string())?;
+            self.attach(dc);
+            peer.offer();
+        }
+        self.peer = Some(peer);
+        Ok(())
+    }
+
+    fn attach(&mut self, dc: Arc<dyn DataChannel>) {
+        let reader = dc.clone();
+        let inputs = self.inputs.clone();
+        tokio::spawn(async move {
+            while let Some(event) = reader.poll().await {
+                if inputs.send(SessionIn::Channel(event)).is_err() {
+                    return;
+                }
+            }
+            let _ = inputs.send(SessionIn::Channel(DataChannelEvent::OnClose));
+        });
+        self.dc = Some(dc);
+    }
+
+    async fn on_input(&mut self, input: SessionIn) {
+        match input {
+            SessionIn::Signal(data) => {
+                if let Some(lane) = data.get("lane") {
+                    // No lanes here yet (this side's Accept doesn't ask for
+                    // them): one that's offered anyway is refused.
+                    if data.get("sdp").is_some() {
+                        (self.signal)(json!({ "lane": lane, "refuse": true }));
+                    }
+                } else if let Some(peer) = &self.peer {
+                    peer.handle(data);
+                }
+            }
+            SessionIn::Link(LinkEvent::DataChannel(dc)) => {
+                if self.dc.is_none() && self.giving.is_none() {
+                    self.attach(dc);
+                }
+            }
+            SessionIn::Link(LinkEvent::Recovering(on)) => {
+                self.state.reconnecting = on;
+                self.tell();
+            }
+            SessionIn::Link(LinkEvent::Failed) => self.fail(Problem::Failed),
+            SessionIn::Channel(DataChannelEvent::OnOpen) => {
+                // The sender speaks first; the receiver only answers.
+                if self.giving.is_some() {
+                    self.send_commit().await;
+                }
+            }
+            SessionIn::Channel(DataChannelEvent::OnMessage(message)) => self.on_frame(&message.data).await,
+            SessionIn::Channel(DataChannelEvent::OnClose) => self.fail(Problem::Failed),
+            SessionIn::Channel(_) => {}
+            SessionIn::Accept(sink) => {
+                if self.state.phase == Phase::Asking
+                    && let Some(incoming) = self.incoming.as_mut()
+                {
+                    // No parts (0x01) until this side takes lanes too.
+                    let out = incoming.accept(sink, 0);
+                    self.state.phase = Phase::Moving;
+                    self.tell();
+                    self.handle(out).await;
+                }
+            }
+            SessionIn::Decline => {
+                if let Some(incoming) = self.incoming.as_mut() {
+                    let out = incoming.decline();
+                    self.handle(out).await;
+                }
+                self.finish(Phase::Declined);
+            }
+            SessionIn::Cancel => {
+                self.abort();
+                self.finish(Phase::Stopped);
+            }
+            SessionIn::VerifyTimeout => {
+                if self.state.code.is_empty() {
+                    self.fail(Problem::Failed);
+                }
+            }
+        }
+    }
+
+    async fn send(&mut self, frame: Vec<u8>) {
+        if let Some(dc) = &self.dc
+            && let Err(e) = dc.send(BytesMut::from(&frame[..])).await
+        {
+            log::debug!("send: {e}");
+        }
+    }
+
+    async fn send_commit(&mut self) {
+        if !self.commit_sent {
+            self.commit_sent = true;
+            self.send(frame(COMMIT, &sas::commit(&self.nonce))).await;
+        }
+    }
+
+    async fn on_frame(&mut self, data: &[u8]) {
+        if self.state.phase.finished() {
+            return;
+        }
+        if self.state.code.is_empty() {
+            // The code first (docs/PROTOCOL.md, "Nearby mode: the short code").
+            let nonce: Option<[u8; NONCE_BYTES]> = data.get(1..).and_then(|n| n.try_into().ok());
+            return match (data.first(), nonce, self.their_commit) {
+                (Some(&COMMIT), Some(commitment), None) => {
+                    self.their_commit = Some(commitment);
+                    self.send_commit().await;
+                    self.send(frame(REVEAL, &self.nonce)).await;
+                }
+                (Some(&REVEAL), Some(theirs), Some(commitment)) => {
+                    if sas::matches(&theirs, &commitment) {
+                        self.verified(&theirs).await;
+                    } else {
+                        self.fail(Problem::Tampered);
+                    }
+                }
+                _ => self.fail(Problem::Failed),
+            };
+        }
+        if let Some(outgoing) = self.outgoing.as_mut() {
+            if outgoing.receive(data) {
+                self.follow();
+            }
+        } else if let Some(incoming) = self.incoming.as_mut() {
+            let out = incoming.receive(data);
+            self.handle(out).await;
+        }
+    }
+
+    /// Both nonces are known: the code, then the offer (sending) or the wait for it.
+    async fn verified(&mut self, theirs: &[u8; NONCE_BYTES]) {
+        let Some(peer) = &self.peer else { return };
+        let remote = peer.pc().remote_description().await.map(|d| d.sdp).unwrap_or_default();
+        let Some(their_print) = fingerprint_of(&remote) else {
+            return self.fail(Problem::Failed);
+        };
+        let ours = peer::fingerprint();
+        // The offerer is the sender.
+        self.state.code = if self.giving.is_some() {
+            sas::short_code(&ours, &their_print, &self.nonce, theirs)
+        } else {
+            sas::short_code(&their_print, &ours, theirs, &self.nonce)
+        };
+        let Some((offer, _)) = &self.giving else {
+            self.incoming = Some(Incoming::new(Box::new(Plain)));
+            return self.tell();
+        };
+        let mut outgoing = Outgoing::new(Box::new(Plain), offer.clone(), peer::max_message(&remote));
+        match outgoing.start() {
+            Ok(offer) => {
+                self.send(offer).await;
+                self.outgoing = Some(outgoing);
+                self.state.phase = Phase::Waiting;
+                self.tell();
+            }
+            Err(_) => self.fail(Problem::TooLarge),
+        }
+    }
+
+    /// What the receiving side's transfer wants done.
+    async fn handle(&mut self, outputs: Vec<Output>) {
+        for output in outputs {
+            match output {
+                Output::Send(frame) => self.send(frame).await,
+                Output::Offer(offer) => {
+                    self.state.total = offer.total_size();
+                    self.state.phase = Phase::Asking;
+                    let _ = self.events.send(NearbyEvent::Request {
+                        sid: self.state.sid.clone(),
+                        from: self.state.peer.clone(),
+                        name: self.name.clone(),
+                        code: self.state.code.clone(),
+                        offer,
+                    });
+                    self.tell();
+                }
+                Output::Progress { .. } => self.progress(false),
+                Output::Done => self.finish(Phase::Done),
+                Output::Error(_) => self.fail(Problem::Failed),
+            }
+        }
+    }
+
+    /// Sends the next frame, if one may go: whether one went.
+    async fn send_next(&mut self) -> bool {
+        let (Some(outgoing), Some(dc), Some((_, source))) = (self.outgoing.as_mut(), &self.dc, &self.giving) else {
+            return false;
+        };
+        match outgoing.next_frame(&**source) {
+            Ok(Some(frame)) => {
+                // Waits while the channel holds as much as it may (peer::SEND_BUFFER).
+                if let Err(e) = dc.send(BytesMut::from(&frame[..])).await {
+                    log::info!("send: {e}");
+                    outgoing.fail();
+                    self.follow();
+                }
+                true
+            }
+            Ok(None) => false,
+            Err(e) => {
+                log::warn!("reading the files: {e}");
+                outgoing.fail();
+                self.follow();
+                false
+            }
+        }
+    }
+
+    /// The sending side's transfer, as this one's state.
+    fn follow(&mut self) {
+        let Some(outgoing) = &self.outgoing else { return };
+        let progress = outgoing.progress();
+        match progress.phase {
+            Sent::Offered => {}
+            Sent::Sending => {
+                let started = self.state.phase != Phase::Moving;
+                self.state.phase = Phase::Moving;
+                self.state.moved = progress.confirmed;
+                self.state.arrived = progress.arrived;
+                if started {
+                    self.told = Some(Instant::now());
+                    self.tell();
+                } else {
+                    self.progress(false);
+                }
+            }
+            Sent::Delivered => self.finish(Phase::Done),
+            Sent::Declined => self.finish(Phase::Declined),
+            Sent::Failed => self.fail(Problem::Failed),
+        }
+    }
+
+    /// Progress, at most every PROGRESS_EVERY unless `now`.
+    fn progress(&mut self, now: bool) {
+        if self.state.phase != Phase::Moving {
+            return;
+        }
+        if !now && self.told.is_some_and(|at| at.elapsed() < PROGRESS_EVERY) {
+            return;
+        }
+        if let Some(incoming) = &self.incoming {
+            (self.state.moved, self.state.arrived) = incoming.progress();
+        }
+        self.told = Some(Instant::now());
+        self.tell();
+    }
+
+    fn abort(&mut self) {
+        if let Some(incoming) = self.incoming.as_mut() {
+            incoming.abort();
+        }
+        if let Some(outgoing) = self.outgoing.as_mut() {
+            outgoing.fail();
+        }
+    }
+
+    fn fail(&mut self, problem: Problem) {
+        if self.state.phase.finished() {
+            return;
+        }
+        self.abort();
+        self.state.problem = Some(problem);
+        self.finish(Phase::Failed);
+    }
+
+    fn finish(&mut self, phase: Phase) {
+        if self.state.phase.finished() {
+            return;
+        }
+        self.state.phase = phase;
+        if phase == Phase::Done {
+            self.state.moved = self.state.total;
+            self.state.arrived = self.state.total;
+        }
+        // A last frame (Done, Decline) has to get out before the connection closes.
+        self.linger = matches!(phase, Phase::Done | Phase::Declined);
+        self.tell();
+    }
+
+    fn tell(&self) {
+        let _ = self.events.send(NearbyEvent::Transfer(self.state.clone()));
+    }
+}

@@ -1,4 +1,5 @@
 import { watchSocket } from '../signaling'
+import { speaks } from '../transfer/protocol'
 import type { DeviceKind, Platform } from './identity'
 
 export interface NearbyPeer {
@@ -12,6 +13,9 @@ export interface NearbyPeer {
   room?: string
   /** For a device connected offline: how that connection's data travels. */
   route?: 'local' | 'internet' | 'relay'
+  /** What its hello said it speaks (docs/PROTOCOL.md, "Versions"), when it said. */
+  v?: number
+  caps?: string[]
 }
 
 export type LobbyStatus = 'connecting' | 'online' | 'offline'
@@ -109,7 +113,7 @@ export class LobbyClient {
       clearTimeout(giveUp)
       this.retry = 0
       const keep = this.me ? { id: this.me.id, token: this.me.token } : {}
-      ws.send(JSON.stringify({ type: 'hello', ...this.handlers.hello(), ...keep }))
+      ws.send(JSON.stringify({ type: 'hello', ...this.handlers.hello(), ...speaks(), ...keep }))
       this.handlers.onStatus('online')
     }
     ws.onmessage = (e) => {

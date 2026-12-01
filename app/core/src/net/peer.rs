@@ -4,7 +4,7 @@
 //! connection that drops back, from the side that made the offer.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use rtc::peer_connection::configuration::RTCOfferOptions;
@@ -20,6 +20,7 @@ use webrtc::peer_connection::{
 use webrtc::runtime::TokioRuntime;
 
 use crate::net::ice::{self, IceConfig, IceServer};
+use crate::speaks::Speaks;
 
 // A direct connection normally forms within a second or two. Past this, the
 // side that made the offer brings in the relay, unless a direct path is still
@@ -100,6 +101,7 @@ pub type Events = Arc<dyn Fn(LinkEvent) + Send + Sync>;
 pub struct PeerLink {
     pc: Arc<dyn PeerConnection>,
     inputs: mpsc::UnboundedSender<Input>,
+    remote: Arc<Mutex<Speaks>>,
 }
 
 impl PeerLink {
@@ -129,8 +131,10 @@ impl PeerLink {
             direct.clone()
         };
         let pc = build(&first, handler).await?;
+        let remote = Arc::new(Mutex::new(Speaks::default()));
         let actor = Actor {
             pc: pc.clone(),
+            remote: remote.clone(),
             origin: origin.to_string(),
             direct,
             relayed: ice::to_rtc(&relays).is_empty(),
@@ -148,7 +152,13 @@ impl PeerLink {
             timers: [0; 4],
         };
         tokio::spawn(actor.run(rx));
-        Ok(PeerLink { pc, inputs })
+        Ok(PeerLink { pc, inputs, remote })
+    }
+
+    /// What the other side said it speaks, beside its last description
+    /// (docs/PROTOCOL.md, "Versions"); version 1, plainly, until it has said.
+    pub fn remote(&self) -> Speaks {
+        self.remote.lock().unwrap().clone()
     }
 
     pub fn pc(&self) -> Arc<dyn PeerConnection> {
@@ -356,6 +366,7 @@ impl PeerConnectionEventHandler for Handler {
 
 struct Actor {
     pc: Arc<dyn PeerConnection>,
+    remote: Arc<Mutex<Speaks>>,
     origin: String,
     direct: Vec<IceServer>,
     relays: Vec<IceServer>,
@@ -455,6 +466,7 @@ impl Actor {
         if let Some(sdp) = data.get("sdp") {
             let text = sdp["sdp"].as_str().ok_or("a description without SDP")?.to_string();
             let offer = sdp["type"] == "offer";
+            *self.remote.lock().unwrap() = Speaks::of(&data);
             // A second offer is the other side bringing in the relay (an ICE
             // restart): answer with relay addresses too.
             let retry = data["retry"] == true;
@@ -516,7 +528,9 @@ impl Actor {
                 RTCSdpType::Offer => "offer",
                 _ => "answer",
             };
-            (self.signal)(json!({ "sdp": { "type": kind, "sdp": local.sdp } }));
+            let mut signal = json!({ "sdp": { "type": kind, "sdp": local.sdp } });
+            Speaks::ours().add_to(&mut signal);
+            (self.signal)(signal);
         }
     }
 

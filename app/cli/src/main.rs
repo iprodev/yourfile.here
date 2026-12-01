@@ -1,5 +1,6 @@
 //! yourfile.here from a terminal: the app's core, sending with a link and
-//! receiving what a link offers, to and from the web app or another of these.
+//! receiving what a link offers, and nearby mode (devices on one network, or
+//! in a room), to and from the web app or another of these.
 //!
 //! `--json` prints one JSON object per line instead of text, for scripts and
 //! the end-to-end checks (web/e2e/native.mjs).
@@ -16,6 +17,7 @@ use tokio::io::AsyncBufReadExt;
 use tokio::sync::mpsc;
 use yourfile_core::files::{DiskFiles, FolderSink};
 use yourfile_core::link::parse_link;
+use yourfile_core::nearby::{Me, NearbyEvent, Peer, Phase, Problem, Status, nearby};
 use yourfile_core::offer::{MAX_TEXT_CHARS, Offer};
 use yourfile_core::receive::{ReceiveError, ReceiveEvent, WaitingFor, receive};
 use yourfile_core::share::{PeerPhase, ShareError, ShareEvent, share};
@@ -24,7 +26,7 @@ use yourfile_core::share::{PeerPhase, ShareError, ShareEvent, share};
 #[command(
     name = "yourfile-cli",
     version,
-    about = "Send files with a yourfile.here link, or receive what a link offers"
+    about = "Send files with a yourfile.here link, receive what a link offers, or send to and receive from devices nearby"
 )]
 struct Cli {
     /// One JSON object per line instead of text.
@@ -64,6 +66,35 @@ enum Command {
         #[arg(long, short)]
         yes: bool,
     },
+    /// Nearby mode: seen by devices on this network (or in a room), receiving
+    /// what they send; with --to, sends to one of them instead.
+    Nearby {
+        /// With --to: files, and folders with everything in them.
+        paths: Vec<PathBuf>,
+        /// Send to the device with this name, once it's in sight, then leave.
+        #[arg(long)]
+        to: Option<String>,
+        /// With --to: a message, with the files or without.
+        #[arg(long)]
+        text: Option<String>,
+        /// This device's name, as the others see it.
+        #[arg(long, default_value = "Terminal")]
+        name: String,
+        /// Join the room with this code, or make one with "new".
+        #[arg(long)]
+        room: Option<String>,
+        /// The folder to save into.
+        #[arg(long, default_value = ".")]
+        out: PathBuf,
+        /// Accept what's sent without asking.
+        #[arg(long, short)]
+        yes: bool,
+        /// Leave after the first transfer that arrives.
+        #[arg(long)]
+        once: bool,
+        #[arg(long, default_value = "https://yourfile.here")]
+        site: String,
+    },
 }
 
 #[tokio::main]
@@ -82,7 +113,259 @@ async fn main() -> ExitCode {
             once,
         } => send(&out, paths, text, site, once).await,
         Command::Receive { link, out: dir, yes } => receive_link(&out, &link, dir, yes).await,
+        Command::Nearby {
+            paths,
+            to,
+            text,
+            name,
+            room,
+            out: dir,
+            yes,
+            once,
+            site,
+        } => {
+            let sending = match to {
+                Some(to) => match offer_of(&out, paths, text) {
+                    Ok((offer, files)) => Some((to, offer, files)),
+                    Err(code) => return code,
+                },
+                None => None,
+            };
+            be_nearby(&out, &site, name, room, sending, dir, yes, once).await
+        }
     }
+}
+
+/// What's to be sent, checked: the offer, and the files it's read from.
+fn offer_of(out: &Out, paths: Vec<PathBuf>, text: Option<String>) -> Result<(Offer, Arc<DiskFiles>), ExitCode> {
+    if paths.is_empty() && text.is_none() {
+        out.error(
+            "nothing-to-send",
+            "Give files or folders to send, or a message with --text.",
+        );
+        return Err(ExitCode::from(2));
+    }
+    if text.as_ref().is_some_and(|t| t.encode_utf16().count() > MAX_TEXT_CHARS) {
+        out.error(
+            "too-long",
+            &format!("A message can be {MAX_TEXT_CHARS} characters at most."),
+        );
+        return Err(ExitCode::from(2));
+    }
+    match DiskFiles::open(&paths) {
+        Ok(files) => Ok((
+            Offer {
+                files: files.entries().to_vec(),
+                text,
+            },
+            Arc::new(files),
+        )),
+        Err(e) => {
+            out.error("files", &format!("Couldn't read the files: {e}"));
+            Err(ExitCode::FAILURE)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn be_nearby(
+    out: &Out,
+    site: &str,
+    name: String,
+    room: Option<String>,
+    mut sending: Option<(String, Offer, Arc<DiskFiles>)>,
+    dir: PathBuf,
+    yes: bool,
+    once: bool,
+) -> ExitCode {
+    let me = Me {
+        name,
+        device: "desktop".into(),
+        platform: match std::env::consts::OS {
+            "macos" => "mac",
+            "windows" => "windows",
+            _ => "linux",
+        }
+        .into(),
+        pair_keys: Vec::new(),
+    };
+    let leave_after_sending = sending.is_some();
+    let (events, mut rx) = mpsc::unbounded_channel();
+    let near = nearby(site, me, events);
+    // Each transfer that arrives, and the folder it's saved through.
+    let mut sinks: std::collections::HashMap<String, yourfile_core::files::SharedSink> = Default::default();
+    let mut sent: Option<String> = None;
+    let mut code = if leave_after_sending {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    };
+    // With --json and without --yes, a script answers each request on stdin:
+    // "accept <sid>" or "decline <sid>".
+    let (answers, mut answered) = mpsc::unbounded_channel::<String>();
+    if out.json && !yes {
+        // A thread of its own, which the tool doesn't wait for when it leaves:
+        // a read of stdin can't be stopped.
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lines() {
+                let Ok(line) = line else { return };
+                if answers.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+    }
+    let mut shown = Instant::now() - Duration::from_secs(10);
+    loop {
+        tokio::select! {
+            event = rx.recv() => match event {
+                None => break,
+                Some(NearbyEvent::Status(status)) => {
+                    let (word, text) = match status {
+                        Status::Connecting => ("connecting", ""),
+                        Status::Online => ("online", "Nearby mode is on. Ctrl-C leaves."),
+                        Status::Offline => ("offline", "Can't reach the server; trying again."),
+                    };
+                    out.event(json!({"event": "status", "status": word}), text);
+                    if status == Status::Online && let Some(room) = &room {
+                        if room == "new" { near.room_create() } else { near.room_join(room) }
+                    }
+                }
+                Some(NearbyEvent::Welcome { id }) => out.event(json!({"event": "me", "id": id}), ""),
+                Some(NearbyEvent::Peers(peers)) => {
+                    let list: Vec<Value> = peers.iter().map(peer_json).collect();
+                    let names: Vec<String> = peers.iter().map(|p| p.name.clone()).collect();
+                    let text = if names.is_empty() { "Nobody in sight.".to_string() } else { format!("In sight: {}", names.join(", ")) };
+                    out.event(json!({"event": "peers", "peers": list}), &text);
+                    // Whoever this is for has come into sight.
+                    if let Some((to, ..)) = &sending
+                        && let Some(peer) = peers.iter().find(|p| p.name.eq_ignore_ascii_case(to))
+                        && let Some((_, offer, files)) = sending.take()
+                    {
+                        sent = Some(near.send(&peer.id, offer, files));
+                    }
+                }
+                Some(NearbyEvent::Room(room)) => out.event(
+                    json!({"event": "room", "code": room}),
+                    &if room.is_empty() { "Left the room.".to_string() } else { format!("In room {room}.") },
+                ),
+                Some(NearbyEvent::RoomError(reason)) => out.error("room", &format!("Couldn't join the room ({reason}).")),
+                Some(NearbyEvent::PairCode { .. } | NearbyEvent::Paired { .. } | NearbyEvent::PairError(_)) => {}
+                Some(NearbyEvent::Request { sid, from, name, code: sas, offer }) => {
+                    let files: Vec<Value> = offer.files.iter().map(|f| json!({"name": f.name, "size": f.size, "type": f.mime})).collect();
+                    out.event(
+                        json!({"event": "request", "sid": sid, "from": from, "name": name, "code": sas, "files": files, "text": offer.text}),
+                        &format!("{} wants to send this. The code on both screens should be {sas}.", if name.is_empty() { "A nearby device" } else { &name }),
+                    );
+                    if !out.json {
+                        show_offer(out, &offer);
+                    }
+                    if offer.files.is_empty() || (out.json && !yes) {
+                        continue;
+                    }
+                    if yes || ask("Save it? [y/N] ").await {
+                        accept(out, &near, &sid, &dir, &mut sinks);
+                    } else {
+                        near.decline(&sid);
+                    }
+                }
+                Some(NearbyEvent::Transfer(t)) => {
+                    let phase = match t.phase {
+                        Phase::Connecting => "connecting",
+                        Phase::Asking => "asking",
+                        Phase::Waiting => "waiting",
+                        Phase::Moving => "moving",
+                        Phase::Done => "done",
+                        Phase::Declined => "declined",
+                        Phase::Stopped => "stopped",
+                        Phase::Failed => "failed",
+                    };
+                    let problem = t.problem.map(|p| match p {
+                        Problem::Failed => "failed",
+                        Problem::Tampered => "tampered",
+                        Problem::TooLarge => "too-large",
+                    });
+                    let text = match t.phase {
+                        Phase::Waiting => format!("Waiting for them to accept. The code on both screens should be {}.", t.code),
+                        Phase::Moving if shown.elapsed() >= Duration::from_secs(1) => {
+                            shown = Instant::now();
+                            format!("{} of {}", size(t.moved), size(t.total))
+                        }
+                        Phase::Done if t.outgoing => "Delivered.".to_string(),
+                        Phase::Declined if t.outgoing => "They declined.".to_string(),
+                        Phase::Failed => match t.problem {
+                            Some(Problem::Tampered) => "Stopped: something between the two devices changed what was sent.".to_string(),
+                            Some(Problem::TooLarge) => "Too many files to send at once.".to_string(),
+                            _ => "Couldn't connect, or the connection broke.".to_string(),
+                        },
+                        _ => String::new(),
+                    };
+                    out.event(
+                        json!({
+                            "event": "transfer", "sid": t.sid, "peer": t.peer, "outgoing": t.outgoing, "phase": phase,
+                            "code": t.code, "moved": t.moved, "arrived": t.arrived, "total": t.total,
+                            "reconnecting": t.reconnecting, "problem": problem,
+                        }),
+                        &text,
+                    );
+                    if !t.phase.finished() {
+                        continue;
+                    }
+                    if t.phase == Phase::Done && let Some(sink) = sinks.remove(&t.sid) {
+                        let saved: Vec<String> = sink.saved().iter().map(|p| p.display().to_string()).collect();
+                        out.event(json!({"event": "done", "sid": t.sid, "saved": saved}), &format!("Saved:\n  {}", saved.join("\n  ")));
+                    }
+                    if sent.as_deref() == Some(&t.sid) {
+                        if t.phase == Phase::Done {
+                            code = ExitCode::SUCCESS;
+                        }
+                        break;
+                    }
+                    if once && !t.outgoing && t.phase == Phase::Done {
+                        break;
+                    }
+                }
+            },
+            Some(answer) = answered.recv() => match answer.trim().split_once(' ') {
+                Some(("accept", sid)) => accept(out, &near, sid.trim(), &dir, &mut sinks),
+                Some(("decline", sid)) => near.decline(sid.trim()),
+                _ => {}
+            },
+            _ = tokio::signal::ctrl_c() => break,
+        }
+    }
+    drop(near);
+    // A moment for the last frame and the goodbye to leave.
+    tokio::time::sleep(Duration::from_millis(1700)).await;
+    code
+}
+
+/// Takes a request's files into the folder.
+fn accept(
+    out: &Out,
+    near: &yourfile_core::nearby::Nearby,
+    sid: &str,
+    dir: &std::path::Path,
+    sinks: &mut std::collections::HashMap<String, yourfile_core::files::SharedSink>,
+) {
+    match FolderSink::new(dir) {
+        Ok(sink) => {
+            let sink = sink.shared();
+            near.accept(sid, Box::new(sink.clone()));
+            sinks.insert(sid.to_string(), sink);
+        }
+        Err(e) => {
+            out.error("folder", &format!("Can't save into {}: {e}", dir.display()));
+            near.decline(sid);
+        }
+    }
+}
+
+fn peer_json(peer: &Peer) -> Value {
+    json!({
+        "id": peer.id, "name": peer.name, "device": peer.device, "platform": peer.platform,
+        "via": peer.via, "room": peer.room, "v": peer.speaks.v, "caps": peer.speaks.caps,
+    })
 }
 
 async fn send(out: &Out, paths: Vec<PathBuf>, text: Option<String>, site: String, once: bool) -> ExitCode {

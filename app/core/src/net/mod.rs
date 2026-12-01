@@ -2,6 +2,7 @@
 //! servers ([`ice`]), and a WebRTC connection that tries without the relay
 //! first ([`peer`]), as the web app's `lib/signaling.ts` and `lib/rtc.ts` do.
 
+pub mod addresses;
 pub mod ice;
 pub mod peer;
 pub mod socket;

@@ -207,6 +207,24 @@ func TestUnknownPlatformIsLeftOut(t *testing.T) {
 	}
 }
 
+func TestVersionAndCapabilitiesArePassedOn(t *testing.T) {
+	srv := newTestLobby(t)
+	a := connectDevice(t, srv, "203.0.113.9", "Quiet Otter")
+	b := connectWith(t, srv, "203.0.113.9", map[string]any{
+		"type": "hello", "name": "App", "device": "mobile", "platform": "android",
+		"v": 1, "caps": []string{"quic", "quic", "Not A Name", "", "lanes-2", strings.Repeat("x", 25)},
+	})
+	peers := a.waitPeers(hasPeer(b.id, "network"))
+	if peers[0].V != 1 || strings.Join(peers[0].Caps, ",") != "quic,lanes-2" {
+		t.Fatalf("unexpected view %+v", peers[0])
+	}
+	// A client that says neither (every one before 0.8.0) is shown with neither.
+	peers = b.waitPeers(hasPeer(a.id, "network"))
+	if peers[0].V != 0 || peers[0].Caps != nil {
+		t.Fatalf("unexpected view %+v", peers[0])
+	}
+}
+
 func TestIPv6DevicesGroupBySlash64(t *testing.T) {
 	srv := newTestLobby(t)
 	a := connectDevice(t, srv, "2001:db8:1:2:aaaa::1", "A")

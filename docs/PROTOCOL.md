@@ -33,7 +33,7 @@ Recipient: `/ws?role=receiver&code=<code>`, or after a drop `&peer=<id>&ptoken=<
 
 ### Nearby mode: `GET /ws/nearby`
 
-On open the client sends `{"type":"hello","name":"…","device":"desktop|mobile|tablet","platform":"…","tag":"…","pairKeys":[…]}`, and after a dropped socket also the `id` and `token` it was given, to keep its id. `platform` is one of `iphone ipad android mac windows linux chromeos`; `tag` is random per start, so the same device seen twice is recognised. The server answers `{"type":"welcome","peer":"<id>","token":"…"}` and keeps sending `{"type":"peers","peers":[{"id","name","device","platform","tag","via":["network"|"paired"|"room"],"room"}]}`.
+On open the client sends `{"type":"hello","name":"…","device":"desktop|mobile|tablet","platform":"…","tag":"…","pairKeys":[…],"v":1,"caps":[…]}`, and after a dropped socket also the `id` and `token` it was given, to keep its id. `platform` is one of `iphone ipad android mac windows linux chromeos`; `tag` is random per start, so the same device seen twice is recognised; `v` and `caps` are what the client speaks (see Versions). The server answers `{"type":"welcome","peer":"<id>","token":"…"}` and keeps sending `{"type":"peers","peers":[{"id","name","device","platform","tag","via":["network"|"paired"|"room"],"room","v","caps"}]}`, with each device's `v` and `caps` as it said them (left out when it said none).
 
 Other messages: `rename` (`name`), `pair-keys`, `pair-start` / `pair-cancel` / `pair-join` (`code`, six ASCII digits) answered with `pair-code` (`code`, `expiresIn`), `paired` (`key`, `name`) or `pair-error`; `room-create`, `room-join` (`code`), `room-leave`, answered with `room` or `room-error`. A transfer's setup goes as `{"type":"signal","to":"<id>","data":{…}}` and arrives as `{"type":"signal","from":"<id>","data":{…}}`.
 
@@ -43,7 +43,7 @@ A device "near" this one is one listed with `via` containing `network`: on the s
 
 The sending side always makes the WebRTC offer. Signals (`data` above) are:
 
-- `{"sdp":{"type":"offer"|"answer","sdp":"…"}}`, with `"retry":true` on an offer that restarts ICE to try again for a direct path rather than to bring in the relay;
+- `{"sdp":{"type":"offer"|"answer","sdp":"…"}}`, with `"retry":true` on an offer that restarts ICE to try again for a direct path rather than to bring in the relay, and with `"v"` and `"caps"` beside it: what the client that made the description speaks (see Versions);
 - `{"candidate":{…RTCIceCandidateInit…}}`, or `{"candidate":null}` at the end of gathering (trickle ICE);
 - in nearby mode every signal also carries `"sid"`, the transfer's id, chosen by the sender; a new `sid` with an offer is a new transfer. Lane signals (below) carry `"lane"`.
 
@@ -128,8 +128,15 @@ Both sides check that a lane's other end has the main connection's certificate f
 
 Offline mode (two devices connected by scanning each other's QR codes, no server), resuming a transfer after a page reloads, and the relay of one's own (`docs/ARCHITECTURE.md`, its setup links included) are the web app's; the app's core doesn't speak them yet, and this document will describe them when it does.
 
-The app's core speaks link mode, both ends, without lanes: its Accept doesn't set `0x01`, so a browser sends it Chunk frames on the one connection and opens no lanes, and when it sends, it opens none. Nearby mode comes next.
+The app's core speaks link mode and nearby mode (pairing and rooms included), both ends, without lanes: its Accept doesn't set `0x01`, so a browser sends it Chunk frames on the one connection and opens no lanes, and when it sends, it opens none. A lane offered to it anyway is refused.
 
 ## Versions
 
-This is version 1. A change that an older client can't ignore needs a new version, said in the hello (nearby) and the signals (link) so that each side can tell what the other speaks; nothing says so yet, because everything here is what version 1 clients already do. Additions an older client ignores (a new flag in Accept, a longer Ack) don't.
+This is version 1. Every client says what it speaks, so that each side can tell before a transfer starts:
+
+- `v`: the version of this document, a whole number. A client that says none speaks 1 (every one before 0.8.0 said none).
+- `caps`: what it can do beyond that version's plain form, as a list of names (lower-case letters, digits and `-`, at most 24 characters each and 16 of them). A client ignores the names it doesn't know. None is defined yet: the first come with what two apps do between themselves that a browser can't.
+
+In nearby mode both are in the hello, and the server passes them on in `peers`. In link mode, and again in nearby mode, both are beside every session description (`{"sdp":…,"v":1,"caps":[…]}`), so they also hold for a connection made without the server's list.
+
+A change that an older client can't ignore needs a new version. Additions an older client ignores (a new flag in Accept, a longer Ack, a capability) don't: they're only used with a client that says it has them.

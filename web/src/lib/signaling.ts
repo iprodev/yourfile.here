@@ -3,7 +3,9 @@ import type { LaneSignal } from './transfer/lanes'
 
 export type SignalData =
   // "retry": an ICE restart to try again for a direct path, not to bring in the relay.
-  | { sdp: RTCSessionDescriptionInit; retry?: boolean }
+  // "v" and "caps": the protocol version and the capabilities of the client
+  // that made the description (docs/PROTOCOL.md, "Versions").
+  | { sdp: RTCSessionDescriptionInit; retry?: boolean; v?: number; caps?: string[] }
   | { candidate: RTCIceCandidateInit | null }
 
 export type ServerMessage =

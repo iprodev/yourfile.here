@@ -1,6 +1,8 @@
 // The app's core (app/, Rust) against the web app, end to end: its
 // command-line tool receives what a browser shares and shares what a browser
-// receives, through the same server, and the two tools send to each other.
+// receives, through the same server, and the two tools send to each other;
+// then the same in nearby mode, where the tool is one of a browser's nearby
+// devices and both screens have to show the same code.
 //
 //   cargo build --release --manifest-path app/Cargo.toml
 //   BASE_URL=http://127.0.0.1:8080 node e2e/native.mjs
@@ -25,6 +27,7 @@ import {
   makeFile,
   newPage,
   ok,
+  plain,
   scratchDir,
   sha256,
   unzip,
@@ -41,7 +44,7 @@ const SIZE = Number(process.env.FILE_BYTES ?? 24 * 1024 * 1024 + 123)
 
 /** Runs the tool with --json; its events are read as they come. */
 function tool(args) {
-  const child = spawn(CLI, ['--json', ...args], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(CLI, ['--json', ...args], { stdio: ['pipe', 'pipe', 'pipe'] })
   const events = []
   let waiting = []
   let rest = ''
@@ -65,6 +68,8 @@ function tool(args) {
     events,
     exited,
     kill: () => child.kill('SIGINT'),
+    /** A line on its stdin: nearby mode's answers to requests. */
+    say: (line) => child.stdin.write(`${line}\n`),
     /** The first event that passes `test`, once it has come. */
     async next(test, timeout = 60_000) {
       const until = Date.now() + timeout
@@ -90,6 +95,112 @@ function tree(dir) {
   }
   walk(dir)
   return out.sort()
+}
+
+// A nearby device's tile in a browser, and what it says (as e2e/nearby.mjs reads them).
+const tileFor = (page, name) =>
+  page
+    .waitForSelector(`.device ::-p-text(${name})`, { timeout: 20_000 })
+    .then((el) => el.evaluateHandle((n) => n.closest('.device')))
+const statusOf = (tile) => tile.$eval('.device__status', (el) => el.textContent)
+async function waitStatus(page, name, pattern, timeout = 90_000) {
+  await page.waitForFunction(
+    (n, source) => {
+      const tile = [...document.querySelectorAll('.device')].find((d) => d.querySelector('.device__name')?.textContent === n)
+      return tile && new RegExp(source).test(tile.querySelector('.device__status').textContent)
+    },
+    { timeout },
+    name,
+    pattern.source,
+  )
+}
+async function dialogTitle(page) {
+  await page.waitForSelector('dialog.incoming[open]', { timeout: 30_000 })
+  return plain(await page.$eval('dialog.incoming[open] .modal__title', (el) => el.textContent))
+}
+
+/** Nearby mode: the app as one of a browser's nearby devices, both ways. */
+async function nearbyChecks(browser, dir, big, small, message) {
+  const page = await newPage(await browser.createBrowserContext(), { name: 'Gamma Hare' })
+  await page.goto(`${BASE}/#nearby`)
+  const into = join(dir, 'nearby')
+  const listener = tool(['nearby', '--site', BASE, '--name', 'Tin Robot', '--out', into])
+  const tile = await tileFor(page, 'Tin Robot')
+  assert.equal(await statusOf(tile), 'On this network')
+  assert.equal(await tile.$eval('.device__type', (el) => el.textContent), 'Linux computer')
+  const seen = await listener.next((e) => e.event === 'peers' && e.peers.some((p) => p.name === 'Gamma Hare'))
+  assert.deepEqual(seen.peers.find((p) => p.name === 'Gamma Hare').via, ['network'])
+  ok('the app and a browser on one network see each other')
+
+  // A browser sends; both show the same code; the app saves.
+  await (await tile.$('input[type=file]')).uploadFile(big.path, small.path)
+  const request = await listener.next((e) => e.event === 'request')
+  assert.equal(request.name, 'Gamma Hare')
+  assert.deepEqual(
+    request.files.map((f) => [f.name, f.size]),
+    [big, small].map((f) => [f.name, f.size]),
+  )
+  await waitStatus(page, 'Tin Robot', /code \d{3} \d{3}/)
+  const onPage = (await statusOf(await tileFor(page, 'Tin Robot'))).match(/\d{3} \d{3}/)[0]
+  assert.equal(request.code, onPage)
+  listener.say(`accept ${request.sid}`)
+  const done = await listener.next((e) => e.event === 'done' && e.sid === request.sid)
+  assert.equal(done.saved.length, 2)
+  assert.deepEqual(tree(into), [[big.name, big.sha], [small.name, small.sha]].sort())
+  await waitStatus(page, 'Tin Robot', /^Sent$/)
+  ok(`a browser sent two files to the app nearby, both showing ${onPage}`)
+
+  // One the app says no to.
+  await (await (await tileFor(page, 'Tin Robot')).$('input[type=file]')).uploadFile(small.path)
+  const unwanted = await listener.next((e) => e.event === 'request' && e.sid !== request.sid)
+  listener.say(`decline ${unwanted.sid}`)
+  await waitStatus(page, 'Tin Robot', /declined/)
+  ok('and the browser is told when the app declines')
+
+  // A message from the browser.
+  await (await (await tileFor(page, 'Tin Robot')).$('.device__message')).click()
+  await page.waitForSelector('dialog[open] textarea')
+  await page.type('dialog[open] textarea', message)
+  await clickText(page, 'Send', 'dialog[open]')
+  const note = await listener.next((e) => e.event === 'request' && e.files.length === 0)
+  assert.equal(note.text, message)
+  assert.equal(note.files.length, 0)
+  ok('and a message, exactly as written')
+
+  // The app sends; the browser's dialog shows the code the app has.
+  const sender = tool(['nearby', '--site', BASE, '--name', 'Copper Robot', '--to', 'Gamma Hare', big.path, small.path])
+  assert.equal(await dialogTitle(page), 'Copper Robot wants to send you 2 files')
+  const shown = await page.$eval('dialog.incoming[open] .code', (el) => el.textContent)
+  const waiting = await sender.next((e) => e.event === 'transfer' && e.phase === 'waiting')
+  assert.match(shown, /^\d{3} \d{3}$/)
+  assert.equal(waiting.code, shown)
+  await clickText(page, 'Accept', 'dialog.incoming[open]')
+  await page.waitForSelector('dialog.received[open] ::-p-text(Your 2 files are here.)', { timeout: 90_000 })
+  const entries = unzip(await downloadReceived(page))
+  assert.deepEqual(
+    entries.map((e) => [e.name, sha256(e.data)]),
+    [big, small].map((f) => [f.name, f.sha]),
+  )
+  assert.equal(await sender.exited, 0)
+  await clickText(page, 'Close', 'dialog.received[open]')
+  ok(`the app sent two files to a browser nearby, both showing ${shown}`)
+
+  // And a message from the app; then one the browser says no to.
+  const noter = tool(['nearby', '--site', BASE, '--name', 'Copper Robot', '--to', 'Gamma Hare', '--text', message])
+  assert.equal(await dialogTitle(page), 'Message from Copper Robot')
+  assert.equal(await page.$eval('dialog.incoming[open] .message', (el) => el.textContent), message)
+  assert.equal(await noter.exited, 0)
+  await clickText(page, 'Close', 'dialog.incoming[open]')
+  const refused = tool(['nearby', '--site', BASE, '--name', 'Copper Robot', '--to', 'Gamma Hare', small.path])
+  assert.match(await dialogTitle(page), /^Copper Robot wants to send you/)
+  await clickText(page, 'Decline', 'dialog.incoming[open]')
+  assert.equal((await refused.next((e) => e.event === 'transfer' && e.phase === 'declined')).outgoing, true)
+  assert.notEqual(await refused.exited, 0)
+  ok('a message from the app arrived, and the app is told when the browser declines')
+
+  listener.kill()
+  await listener.exited
+  await page.close()
 }
 
 async function shareLink(sender, paths, input = '.dropzone input[type=file]') {
@@ -349,6 +460,8 @@ try {
     ['sample.bin', big.sha],
   ])
   ok('the app sent files, folders and a message to another app')
+
+  await nearbyChecks(browser, dir, big, inTrip[0], message)
 
   await relayChecks(big)
 

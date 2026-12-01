@@ -1,5 +1,6 @@
 import { isSiteRelay, ownRelay, relayPolicy } from './relay'
 import { SerialQueue, type SignalData, loadRelayServers } from './signaling'
+import { type Speaks, speaks, spokenBy } from './transfer/protocol'
 
 // A direct connection normally forms within a second or two. Past this, the
 // side that made the offer brings in the relay, unless a direct path is still
@@ -85,6 +86,8 @@ export class PeerLink {
   private giveUpTimer = 0
   /** Told when the connection drops after it had connected, and when it's back. */
   onRecovering: ((recovering: boolean) => void) | null = null
+  /** What the other device said it speaks, with its last description. */
+  remote: Required<Speaks> = spokenBy(null)
 
   constructor(
     iceServers: RTCIceServer[],
@@ -129,12 +132,13 @@ export class PeerLink {
   async offer(): Promise<void> {
     this.offerer = true
     await this.pc.setLocalDescription(await this.pc.createOffer())
-    this.send({ sdp: this.pc.localDescription!.toJSON() })
+    this.send({ sdp: this.pc.localDescription!.toJSON(), ...speaks() })
   }
 
   handle(data: SignalData): void {
     this.signals.push(async () => {
       if ('sdp' in data) {
+        this.remote = spokenBy(data)
         // A second offer is the other side bringing in the relay (an ICE
         // restart): answer with relay addresses too.
         if (data.sdp.type === 'offer' && this.pc.remoteDescription && !this.relayed && !data.retry) {
@@ -146,7 +150,7 @@ export class PeerLink {
         await this.pc.setRemoteDescription(data.sdp)
         if (data.sdp.type === 'offer') {
           await this.pc.setLocalDescription(await this.pc.createAnswer())
-          this.send({ sdp: this.pc.localDescription!.toJSON() })
+          this.send({ sdp: this.pc.localDescription!.toJSON(), ...speaks() })
           this.answeredAt ||= performance.now()
         } else if (data.sdp.type === 'answer') {
           this.answeredAt ||= performance.now()
@@ -189,7 +193,7 @@ export class PeerLink {
       // An offer the other side never answered (the server was out of reach
       // too) is simply replaced.
       await this.pc.setLocalDescription(await this.pc.createOffer({ iceRestart: true }))
-      this.send({ sdp: this.pc.localDescription!.toJSON() })
+      this.send({ sdp: this.pc.localDescription!.toJSON(), ...speaks() })
     })
     this.restartTimer = window.setTimeout(() => this.restart(), RESTART_MS)
   }
@@ -218,7 +222,7 @@ export class PeerLink {
       this.signals.push(async () => {
         if (this.done || this.pc.signalingState !== 'stable') return resolve(false)
         await this.pc.setLocalDescription(await this.pc.createOffer({ iceRestart: true }))
-        this.send({ sdp: this.pc.localDescription!.toJSON(), retry: true })
+        this.send({ sdp: this.pc.localDescription!.toJSON(), retry: true, ...speaks() })
         resolve(true)
       }),
     )
@@ -258,7 +262,7 @@ export class PeerLink {
       this.startTimer(RELAY_MS, () => this.fail())
       await this.useRelay()
       await this.pc.setLocalDescription(await this.pc.createOffer({ iceRestart: true }))
-      this.send({ sdp: this.pc.localDescription!.toJSON() })
+      this.send({ sdp: this.pc.localDescription!.toJSON(), ...speaks() })
     })
   }
 

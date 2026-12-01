@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { type Wire, plainCodec, wireFor } from '../src/lib/transfer/channel'
 import { Incoming } from '../src/lib/transfer/incoming'
 import { Outgoing } from '../src/lib/transfer/outgoing'
-import { Frame, decodeAck, encodeAck, encodeJSON, frame, partFrame } from '../src/lib/transfer/protocol'
+import { Frame, PROTOCOL_VERSION, decodeAck, encodeAck, encodeJSON, frame, partFrame, speaks, spokenBy } from '../src/lib/transfer/protocol'
 import type { Sink } from '../src/lib/transfer/sinks'
 
 const buffer = (bytes: Uint8Array | ArrayBuffer): ArrayBuffer =>
@@ -304,4 +304,15 @@ test('a wait for the send buffer to drain ends when the line moves up past it, w
   const next = wire.drain()
   dc.bufferedAmount = 350
   await next
+})
+
+test('a client says its version and capabilities; one that says nothing speaks version 1, plainly', () => {
+  assert.equal(speaks().v, PROTOCOL_VERSION)
+  assert.deepEqual(spokenBy(speaks()), { v: PROTOCOL_VERSION, caps: speaks().caps ?? [] })
+  // A client from before any of this, and one that says something odd.
+  assert.deepEqual(spokenBy({}), { v: 1, caps: [] })
+  assert.deepEqual(spokenBy(null), { v: 1, caps: [] })
+  assert.deepEqual(spokenBy({ v: '2', caps: 'quic' }), { v: 1, caps: [] })
+  // A newer one: its version and names are kept as said, unknown ones too.
+  assert.deepEqual(spokenBy({ v: 2, caps: ['quic', 7, 'something-new'] }), { v: 2, caps: ['quic', 'something-new'] })
 })

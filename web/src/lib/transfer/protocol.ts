@@ -177,6 +177,34 @@ export function cleanFileName(name: string): string {
   return cleaned || 'file'
 }
 
+/** The version of docs/PROTOCOL.md this client speaks. */
+export const PROTOCOL_VERSION = 1
+
+/**
+ * What this client can do beyond that version's plain form, by name
+ * (docs/PROTOCOL.md, "Versions"). Said in nearby's hello and with every
+ * session description, so the other device knows before a transfer starts.
+ * Nothing yet: the names come with what the app's core adds between two apps.
+ */
+export const CAPABILITIES: readonly string[] = []
+
+/** What a client says of itself, as it goes in a hello or beside a description. */
+export interface Speaks {
+  v?: number
+  caps?: string[]
+}
+
+export function speaks(): Speaks {
+  return CAPABILITIES.length ? { v: PROTOCOL_VERSION, caps: [...CAPABILITIES] } : { v: PROTOCOL_VERSION }
+}
+
+/** What another client said of itself: one that says nothing speaks version 1, plainly. */
+export function spokenBy(said: { v?: unknown; caps?: unknown } | null | undefined): Required<Speaks> {
+  const v = typeof said?.v === 'number' && Number.isInteger(said.v) && said.v >= 1 ? said.v : 1
+  const caps = Array.isArray(said?.caps) ? said.caps.filter((c): c is string => typeof c === 'string') : []
+  return { v, caps }
+}
+
 // Folders inside folders, at most.
 const MAX_DEPTH = 16
 

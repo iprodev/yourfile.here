@@ -68,6 +68,8 @@ type device struct {
 	kind     string
 	platform string
 	tag      string
+	version  int
+	caps     []string
 	groups   map[string]bool
 	room     string
 	pairCode string
@@ -91,6 +93,10 @@ type PeerView struct {
 	Tag  string   `json:"tag,omitempty"`
 	Via  []string `json:"via"`
 	Room string   `json:"room,omitempty"`
+	// What the device said it speaks in its hello (docs/PROTOCOL.md,
+	// "Versions"): passed on as it said them, for the other device to read.
+	V    int      `json:"v,omitempty"`
+	Caps []string `json:"caps,omitempty"`
 }
 
 type lobbyMessage struct {
@@ -99,6 +105,8 @@ type lobbyMessage struct {
 	Device   string          `json:"device,omitempty"`
 	Platform string          `json:"platform,omitempty"`
 	Tag      string          `json:"tag,omitempty"`
+	V        int             `json:"v,omitempty"`
+	Caps     []string        `json:"caps,omitempty"`
 	PairKeys []string        `json:"pairKeys,omitempty"`
 	Code     string          `json:"code,omitempty"`
 	To       string          `json:"to,omitempty"`
@@ -305,6 +313,8 @@ func (l *Lobby) join(c *client, network string, hello *lobbyMessage) (*device, b
 		kind:     cleanKind(hello.Device),
 		platform: cleanPlatform(hello.Platform),
 		tag:      cleanTag(hello.Tag),
+		version:  cleanVersion(hello.V),
+		caps:     cleanCaps(hello.Caps),
 		groups:   make(map[string]bool),
 		limits:   newMessageLimits(),
 	}
@@ -561,7 +571,7 @@ func (l *Lobby) refreshLocked(devs ...*device) {
 				}
 				v := views[m.id]
 				if v == nil {
-					v = &PeerView{ID: m.id, Name: m.name, Device: m.kind, Platform: m.platform, Tag: m.tag}
+					v = &PeerView{ID: m.id, Name: m.name, Device: m.kind, Platform: m.platform, Tag: m.tag, V: m.version, Caps: m.caps}
 					views[m.id] = v
 				}
 				if !contains(v.Via, via) {
@@ -655,6 +665,43 @@ func cleanTag(s string) string {
 		return ""
 	}
 	return strings.ToLower(s)
+}
+
+// cleanVersion is the protocol version a hello names, or 0 (left out of what
+// others see) when it names none a client could mean.
+func cleanVersion(v int) int {
+	if v < 1 || v > 255 {
+		return 0
+	}
+	return v
+}
+
+// cleanCaps keeps the capabilities of a hello that could be names: short,
+// lower-case, at most 16 of them. The server doesn't know what any of them
+// means; the devices do.
+func cleanCaps(caps []string) []string {
+	var kept []string
+	for _, c := range caps {
+		if len(kept) == 16 {
+			break
+		}
+		if capName(c) && !contains(kept, c) {
+			kept = append(kept, c)
+		}
+	}
+	return kept
+}
+
+func capName(s string) bool {
+	if len(s) == 0 || len(s) > 24 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9') && r != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // token is what a device keeps its id with when it reconnects: an HMAC of the id.

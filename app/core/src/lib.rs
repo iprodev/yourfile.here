@@ -18,11 +18,13 @@ pub mod crypto;
 pub mod files;
 pub mod frame;
 pub mod link;
+pub mod nearby;
 pub mod net;
 pub mod offer;
 pub mod receive;
 pub mod sas;
 pub mod share;
+pub mod speaks;
 pub mod transfer;
 
 use std::fmt;
