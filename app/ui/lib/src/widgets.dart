@@ -1,0 +1,373 @@
+/// The pieces the screens are made of, after the web app's.
+library;
+
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:qr/qr.dart' as qr;
+
+import 'theme.dart';
+
+/// Pip, the app's mascot: a file with a folded corner and a face
+/// (web/src/components/Pip.tsx, the same drawing).
+class Pip extends StatelessWidget {
+  const Pip({super.key, this.size = 104, this.happy = false, this.limbs = true});
+
+  final double size;
+
+  /// Eyes closed in a smile, for when something arrived.
+  final bool happy;
+  final bool limbs;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: size,
+    height: size * 96 / 90,
+    child: CustomPaint(painter: _PipPainter(happy: happy, limbs: limbs)),
+  );
+}
+
+class _PipPainter extends CustomPainter {
+  const _PipPainter({required this.happy, required this.limbs});
+
+  final bool happy;
+  final bool limbs;
+
+  static const _ink = Color(0xff101511);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 90);
+    Paint stroke(double width) => Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = _ink;
+    final body = Path()
+      ..moveTo(20, 6)
+      ..lineTo(55, 6)
+      ..lineTo(76, 27)
+      ..lineTo(76, 84)
+      ..quadraticBezierTo(76, 91, 69, 91)
+      ..lineTo(20, 91)
+      ..quadraticBezierTo(13, 91, 13, 84)
+      ..lineTo(13, 13)
+      ..quadraticBezierTo(13, 6, 20, 6)
+      ..close();
+    final fold = Path()
+      ..moveTo(55, 6)
+      ..lineTo(55, 20)
+      ..quadraticBezierTo(55, 27, 62, 27)
+      ..lineTo(76, 27)
+      ..close();
+    if (limbs) {
+      canvas.drawShadow(body.shift(const Offset(0, 3)), const Color(0x38283c14), 5, false);
+      canvas.drawLine(const Offset(77, 52), const Offset(86, 40), stroke(4.5));
+      canvas.drawLine(const Offset(13, 57), const Offset(6, 65), stroke(4.5));
+    }
+    canvas.drawPath(body, Paint()..color = const Color(0xffffffff));
+    canvas.drawPath(body, stroke(4));
+    canvas.drawPath(fold, Paint()..color = Brand.fold);
+    canvas.drawPath(fold, stroke(4));
+    if (happy) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(29, 49)
+          ..relativeQuadraticBezierTo(5, -6, 10, 0)
+          ..moveTo(50, 49)
+          ..relativeQuadraticBezierTo(5, -6, 10, 0),
+        stroke(3.5),
+      );
+    } else {
+      final eye = Paint()..color = _ink;
+      canvas.drawOval(Rect.fromCenter(center: const Offset(34, 47), width: 8.4, height: 11.2), eye);
+      canvas.drawOval(Rect.fromCenter(center: const Offset(55, 47), width: 8.4, height: 11.2), eye);
+    }
+    final cheek = Paint()..color = Brand.cheek;
+    canvas.drawCircle(const Offset(26, 59), 4.5, cheek);
+    canvas.drawCircle(const Offset(63, 59), 4.5, cheek);
+    canvas.drawPath(
+      Path()
+        ..moveTo(37, 59)
+        ..quadraticBezierTo(44.5, 67, 52, 59),
+      stroke(3.5),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PipPainter old) => old.happy != happy || old.limbs != limbs;
+}
+
+/// Pip in a small pale circle: the app's mark, at the top of every screen.
+class PipMark extends StatelessWidget {
+  const PipMark({super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 40,
+    height: 40,
+    decoration: const BoxDecoration(color: Brand.tileLime, shape: BoxShape.circle),
+    alignment: Alignment.center,
+    child: const Pip(size: 21, limbs: false),
+  );
+}
+
+/// The card with the brand's gradient that every screen opens with.
+class GradientCard extends StatelessWidget {
+  const GradientCard({super.key, required this.child, this.padding = const EdgeInsets.all(20)});
+
+  final Widget child;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: padding,
+    decoration: BoxDecoration(gradient: Brand.gradient, borderRadius: BorderRadius.circular(32)),
+    child: DefaultTextStyle.merge(style: const TextStyle(color: Brand.onGradient), child: child),
+  );
+}
+
+enum PillKind {
+  /// Dark on the gradient: the main thing to do there.
+  ink,
+
+  /// An outline on the gradient: the other thing.
+  outline,
+
+  /// Green on the page: the main thing to do on a plain screen.
+  green,
+
+  /// Grey on the page.
+  quiet,
+}
+
+class Pill extends StatelessWidget {
+  const Pill(this.label, {super.key, required this.onPressed, this.kind = PillKind.ink, this.icon});
+
+  final String label;
+  final VoidCallback? onPressed;
+  final PillKind kind;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final (Color bg, Color fg, BorderSide side) = switch (kind) {
+      PillKind.ink => (Brand.onGradient, const Color(0xffffffff), BorderSide.none),
+      PillKind.outline => (const Color(0x00000000), Brand.onGradient, const BorderSide(color: Brand.onGradientSoft)),
+      PillKind.green => (Brand.green, Brand.onGreen, BorderSide.none),
+      PillKind.quiet => (p.quiet, p.ink, BorderSide.none),
+    };
+    final style = FilledButton.styleFrom(
+      backgroundColor: bg,
+      foregroundColor: fg,
+      disabledBackgroundColor: p.quiet,
+      disabledForegroundColor: p.inkFaint,
+      side: side,
+      elevation: 0,
+      minimumSize: const Size(0, 48),
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      shape: const StadiumBorder(),
+      textStyle: type(16, 700),
+    );
+    final text = Text(label, maxLines: 1, overflow: TextOverflow.ellipsis);
+    return icon == null
+        ? FilledButton(onPressed: onPressed, style: style, child: text)
+        : FilledButton.icon(onPressed: onPressed, style: style, icon: Icon(icon, size: 20), label: text);
+  }
+}
+
+/// A coloured square with an icon and a word under it: one of a row of things to do.
+class Tile extends StatelessWidget {
+  const Tile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+    this.ink = Brand.onGradient,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  /// The icon's colour: dark on the pale tiles, the page's ink on a grey one.
+  final Color ink;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 62,
+                height: 62,
+                decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(22)),
+                child: Icon(icon, color: ink, size: 24),
+              ),
+              const SizedBox(height: 8),
+              ExcludeSemantics(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: type(14, 600, color: p.ink, height: 1.2),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A dark square with an icon, a title and a line under it.
+class IconRow extends StatelessWidget {
+  const IconRow({super.key, required this.icon, required this.title, this.body, this.trailing, this.onTap});
+
+  final IconData icon;
+  final String title;
+  final String? body;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(color: p.rowIconBg, borderRadius: BorderRadius.circular(14)),
+            child: Icon(icon, color: Brand.lime, size: 20),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: type(16, 650, color: p.ink, height: 1.3)),
+                if (body != null) ...[
+                  const SizedBox(height: 2),
+                  Text(body!, style: type(14.5, 450, color: p.inkSoft, height: 1.4)),
+                ],
+              ],
+            ),
+          ),
+          if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+        ],
+      ),
+    );
+    return onTap == null ? row : InkWell(onTap: onTap, borderRadius: BorderRadius.circular(16), child: row);
+  }
+}
+
+/// A grey note with an icon: something worth knowing, not something to do.
+class Note extends StatelessWidget {
+  const Note(this.text, {super.key, this.icon = Icons.schedule});
+
+  final String text;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(22)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: p.ink),
+          const SizedBox(width: 12),
+          Expanded(child: Text(text, style: type(15, 450, color: p.inkSoft, height: 1.45))),
+        ],
+      ),
+    );
+  }
+}
+
+/// How far a transfer is: a thin bar.
+class Meter extends StatelessWidget {
+  const Meter(this.fraction, {super.key, this.label});
+
+  final double fraction;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Semantics(
+      label: label,
+      value: '${(fraction * 100).round()}%',
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(99),
+        child: LinearProgressIndicator(
+          value: fraction.clamp(0, 1).toDouble(),
+          minHeight: 8,
+          backgroundColor: p.track,
+          color: p.meter,
+        ),
+      ),
+    );
+  }
+}
+
+/// A QR code of a text, dark on white whatever the theme, so every camera reads it.
+class QrView extends StatelessWidget {
+  const QrView(this.text, {super.key, this.size = 240});
+
+  final String text;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    padding: EdgeInsets.all(size / 15),
+    decoration: BoxDecoration(color: const Color(0xffffffff), borderRadius: BorderRadius.circular(20)),
+    child: CustomPaint(painter: _QrPainter(text)),
+  );
+}
+
+class _QrPainter extends CustomPainter {
+  _QrPainter(this.text) : image = qr.QrImage(qr.QrCode(payload: qr.QrPayload.fromString(text)));
+
+  final String text;
+  final qr.QrImage image;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final n = image.moduleCount;
+    final cell = math.min(size.width, size.height) / n;
+    final dark = Paint()..color = const Color(0xff101511);
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        // A hair wider than a cell, so no seams show between them.
+        if (image.isDark(y, x)) canvas.drawRect(Rect.fromLTWH(x * cell, y * cell, cell + 0.4, cell + 0.4), dark);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_QrPainter old) => old.text != text;
+}

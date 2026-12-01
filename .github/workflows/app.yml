@@ -1,0 +1,144 @@
+name: App
+
+# The app's interface (app/ui, Flutter) and its bridge to the core, and an
+# Android build of it to try on a phone. Runs when the app changes, or what
+# it shares with the web app (the translations, the protocol's examples); the
+# core itself is checked on every push (ci.yml).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'protocol/**'
+      - 'web/src/i18n/**'
+      - 'web/scripts/i18n.mjs'
+      - 'VERSION'
+      - '.github/workflows/app.yml'
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'protocol/**'
+      - 'web/src/i18n/**'
+      - 'web/scripts/i18n.mjs'
+      - 'VERSION'
+      - '.github/workflows/app.yml'
+  workflow_dispatch:
+
+# A newer push makes an older run of the same branch pointless.
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+
+jobs:
+  interface:
+    name: Interface and bridge
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: server/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+          key: bridge
+
+      # Every text in the interface has its translation in every catalog.
+      - name: Translations
+        run: node web/scripts/i18n.mjs
+
+      # Analysis, the screens with a fake core behind them, and the real core
+      # through the bridge (built for this machine) against the command-line
+      # tool, with the server between them.
+      - name: Interface and bridge
+        run: make app-check
+
+  android:
+    name: Android build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Rust for Android, and the NDK the app names
+        run: |
+          rustup target add aarch64-linux-android
+          ndk=$(grep -oP 'ndkVersion = "\K[^"]+' app/ui/android/app/build.gradle.kts)
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" >/dev/null
+
+      # The core is built into the interface's build folder, not app/target.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app -> ui/build/rust_lib_yourfile/build
+          key: android-arm64
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('app/ui/android/**/*.kts', 'app/ui/android/gradle/wrapper/gradle-wrapper.properties', 'app/ui/pubspec.lock') }}
+          restore-keys: gradle-
+
+      # For today's phones only: the release workflow builds every kind. Signed
+      # with the release key when the repository has it, so it installs over
+      # the release on a phone (and the next release over it); with a key made
+      # for this run alone otherwise.
+      - name: The release key
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: app/ui/tool/signing-key.sh
+
+      - name: Build the APK
+        working-directory: app/ui
+        run: |
+          version=$(cat ../../VERSION)
+          code=$(echo "$version" | awk -F. '{ print $1 * 1000000 + $2 * 1000 + $3 }')
+          flutter build apk --release --target-platform android-arm64 --split-per-abi \
+            --build-name="$version-dev" --build-number="$code" \
+            --android-project-arg=force-version-code-ignoring-abi=true
+          mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk yourfile.here-dev-android-arm64-v8a.apk
+
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/yourfile-release.jks" app/ui/android/key.properties
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yourfile.here-dev-android-arm64-v8a
+          path: app/ui/yourfile.here-dev-android-arm64-v8a.apk
+          retention-days: 14
+          compression-level: 0

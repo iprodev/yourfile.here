@@ -2,7 +2,8 @@ name: Release
 
 # Push a tag like v0.2.0 (matching the VERSION file) to publish a release,
 # or publish a release with a new tag on GitHub's Releases page: the files
-# are then added to that release.
+# are then added to that release. The server's binaries and source come
+# first; the app's Android APKs are added when they're built.
 on:
   push:
     tags: ['v*']
@@ -64,3 +65,73 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" dist/* --title "yourfile.here $GITHUB_REF_NAME" --generate-notes
           fi
+
+  # The app for Android, added to the same release: an APK per kind of
+  # processor (arm64-v8a, armeabi-v7a, x86_64) and a universal one.
+  android:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Rust for Android, and the NDK the app names
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          ndk=$(grep -oP 'ndkVersion = "\K[^"]+' app/ui/android/app/build.gradle.kts)
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" >/dev/null
+
+      # The core is built into the interface's build folder, not app/target.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app -> ui/build/rust_lib_yourfile/build
+          key: android-release
+
+      # The key every release is signed with, from the repository's secrets.
+      # Without them the APKs are signed with a key made for this run alone:
+      # they install, but the next release won't install over them, so their
+      # names say so.
+      - name: The release key
+        id: key
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          app/ui/tool/signing-key.sh >> "$GITHUB_OUTPUT"
+          grep -q signed=true "$GITHUB_OUTPUT" || echo "::warning::No ANDROID_KEYSTORE secret: these APKs are signed with a throwaway key."
+
+      - name: Build the APKs
+        run: app/ui/tool/build-apks.sh
+
+      - name: Add them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ steps.key.outputs.signed }}
+        run: |
+          cd app/ui/build/apks
+          if [ "$SIGNED" != true ]; then
+            for apk in *.apk; do mv "$apk" "${apk%.apk}-debug-key.apk"; done
+          fi
+          gh release download "$GITHUB_REF_NAME" --pattern SHA256SUMS --repo "$GITHUB_REPOSITORY"
+          # Run again, this job replaces its own lines rather than adding to them.
+          grep -v '\.apk$' SHA256SUMS > sums || true
+          sha256sum *.apk >> sums
+          mv sums SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" *.apk SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/yourfile-release.jks" app/ui/android/key.properties

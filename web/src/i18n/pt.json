@@ -398,5 +398,16 @@
  "v2pwdb": "Esse código QR não é um código de configuração de retransmissor.",
  "87wg8d": "Para adicioná-lo em outro dispositivo, escaneie o código QR dele lá com Escanear um código de configuração ou abra o link de configuração nele. Os dois incluem a senha.",
  "bqci5i": "Como este dispositivo o usa",
- "cf77gb": "Quando os dispositivos não conseguem se conectar diretamente, este dispositivo tenta primeiro o seu e depois o nosso."
+ "cf77gb": "Quando os dispositivos não conseguem se conectar diretamente, este dispositivo tenta primeiro o seu e depois o nosso.",
+ "1b52u9e": "Abrir um link",
+ "4cfvjd": "Cole um link que enviaram a você para receber os arquivos.",
+ "dijfv9": "Isso não é um link do yourfile.here.",
+ "1dqva14": "Colar",
+ "n6hn1l": "Abrir",
+ "a0elv3": "O remetente parou de compartilhar, então o arquivo não está mais aqui. Peça para compartilhar de novo.",
+ "97oe94": "O remetente saiu antes de o arquivo terminar.",
+ "cwxlop": "Não foi possível salvar os arquivos neste dispositivo.",
+ "orombz": "Mantenha o app aberto até terminar.",
+ "ptugy5": "Salvo em {folder}.",
+ "g6377l": "Não foi possível ler esses arquivos."
 }

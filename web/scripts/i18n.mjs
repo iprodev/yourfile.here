@@ -1,16 +1,23 @@
 // Checks the translations in src/i18n/*.json against the English texts in
-// the code: every t('…'), tx('…') and msg('…') with a plain string.
+// the code: every t('…'), tx('…') and msg('…') with a plain string, here and
+// in the app's interface (app/ui/lib, Dart). The app carries its own texts'
+// translations (app/ui/assets/i18n/), which are made from these catalogs and
+// checked against them: they're translated here, once, for both.
 //
 //   node scripts/i18n.mjs              check every catalog (fails on a gap)
 //   node scripts/i18n.mjs missing fa   print fa's missing texts, to translate
 //   node scripts/i18n.mjs texts        print every text with its id
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+//   node scripts/i18n.mjs app          write the app's catalogs from these
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const WEB = fileURLToPath(new URL('..', import.meta.url))
 const SRC = join(WEB, 'src')
+// The app's interface: its own code, not what the bridge generates.
+const APP = join(WEB, '../app/ui/lib')
 const CATALOGS = join(SRC, 'i18n')
+const APP_CATALOGS = join(WEB, '../app/ui/assets/i18n')
 const FORMS = new Set(['zero', 'one', 'two', 'few', 'many', 'other'])
 
 /** Same as idOf in src/lib/i18n.ts. */
@@ -23,11 +30,12 @@ function idOf(text) {
   return (h >>> 0).toString(36)
 }
 
-function files(dir) {
+function files(dir, kind = /\.tsx?$/, skip = 'i18n') {
+  if (!existsSync(dir)) return []
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name)
-    if (statSync(path).isDirectory()) return name === 'i18n' ? [] : files(path)
-    return /\.tsx?$/.test(name) ? [path] : []
+    if (statSync(path).isDirectory()) return name === skip ? [] : files(path, kind, skip)
+    return kind.test(name) ? [path] : []
   })
 }
 
@@ -43,7 +51,8 @@ function unescape(body) {
 function texts() {
   const found = new Map()
   const call = /\b(?:t|tx|msg)\(\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`((?:\\.|[^`\\$])*)`)/g
-  for (const path of files(SRC)) {
+  const app = new Set(files(APP, /\.dart$/, 'rust'))
+  for (const path of [...files(SRC), ...app]) {
     const source = readFileSync(path, 'utf8')
     for (const m of source.matchAll(call)) {
       const text = unescape(m[1] ?? m[2] ?? m[3])
@@ -52,9 +61,16 @@ function texts() {
       if (seen && seen.text !== text) throw new Error(`two texts share the id ${id}: "${seen.text}" and "${text}"`)
       if (seen) seen.where.add(relative(WEB, path))
       else found.set(id, { text, where: new Set([relative(WEB, path)]) })
+      if (app.has(path)) found.get(id).app = true
     }
   }
   return found
+}
+
+/** The app's catalog for a language: its own texts, out of the whole catalog. */
+function appCatalog(catalog) {
+  const own = Object.fromEntries(Object.entries(catalog).filter(([id]) => all.get(id)?.app))
+  return JSON.stringify(own, null, 1) + '\n'
 }
 
 const placeholders = (s) => [...new Set([...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort().join(',')
@@ -77,6 +93,17 @@ if (mode === 'missing') {
   const catalog = langs.includes(lang) ? JSON.parse(readFileSync(join(CATALOGS, `${lang}.json`), 'utf8')) : {}
   const missing = Object.fromEntries([...all].filter(([id]) => !(id in catalog)).map(([id, { text }]) => [id, text]))
   console.log(JSON.stringify(missing, null, 1))
+  process.exit(0)
+}
+
+if (mode === 'app') {
+  mkdirSync(APP_CATALOGS, { recursive: true })
+  for (const name of readdirSync(APP_CATALOGS)) if (!langs.includes(name.replace(/\.json$/, ''))) rmSync(join(APP_CATALOGS, name))
+  for (const code of langs) {
+    const catalog = JSON.parse(readFileSync(join(CATALOGS, `${code}.json`), 'utf8'))
+    writeFileSync(join(APP_CATALOGS, `${code}.json`), appCatalog(catalog))
+  }
+  console.log(`the app's catalogs: ${[...all.values()].filter((t) => t.app).length} texts in ${langs.length} languages`)
   process.exit(0)
 }
 
@@ -107,7 +134,15 @@ for (const code of langs) {
     }
   }
   for (const id of Object.keys(catalog)) if (!all.has(id)) problem(`unused ${id} ${JSON.stringify(catalog[id])}`)
+  if (existsSync(APP)) {
+    const path = join(APP_CATALOGS, `${code}.json`)
+    if (!existsSync(path) || readFileSync(path, 'utf8') !== appCatalog(catalog))
+      problem(`the app's ${code}.json is behind this one: "node scripts/i18n.mjs app" writes it`)
+  }
 }
+if (existsSync(APP_CATALOGS))
+  for (const name of readdirSync(APP_CATALOGS))
+    if (!langs.includes(name.replace(/\.json$/, ''))) problem(`the app has a catalog this folder doesn't: ${name}`)
 if (problems) {
   console.log(`${problems} problem(s). "node scripts/i18n.mjs missing <lang>" lists what to translate.`)
   process.exit(1)

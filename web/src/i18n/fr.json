@@ -398,5 +398,16 @@
  "v2pwdb": "Ce code QR n’est pas un code de configuration de relais.",
  "87wg8d": "Pour l’ajouter sur un autre appareil, scannez-y son code QR avec Scanner un code de configuration, ou ouvrez-y le lien de configuration. Les deux contiennent le mot de passe.",
  "bqci5i": "Utilisation sur cet appareil",
- "cf77gb": "Quand les appareils ne peuvent pas se connecter directement, cet appareil essaie d’abord le vôtre, puis le nôtre."
+ "cf77gb": "Quand les appareils ne peuvent pas se connecter directement, cet appareil essaie d’abord le vôtre, puis le nôtre.",
+ "1b52u9e": "Ouvrir un lien",
+ "4cfvjd": "Collez un lien qu’on vous a envoyé pour obtenir ses fichiers.",
+ "dijfv9": "Ce n’est pas un lien yourfile.here.",
+ "1dqva14": "Coller",
+ "n6hn1l": "Ouvrir",
+ "a0elv3": "L’expéditeur a arrêté le partage, le fichier n’est donc plus là. Demandez-lui de le partager à nouveau.",
+ "97oe94": "L’expéditeur est parti avant la fin du fichier.",
+ "cwxlop": "Impossible d’enregistrer les fichiers sur cet appareil.",
+ "orombz": "Gardez l’app ouverte jusqu’à la fin.",
+ "ptugy5": "Enregistré dans {folder}.",
+ "g6377l": "Impossible de lire ces fichiers."
 }

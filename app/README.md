@@ -1,6 +1,6 @@
 # The yourfile.here app
 
-The native app: a Rust core that speaks the same protocol as the web app (`docs/PROTOCOL.md`), with a Flutter interface to come. It works with yourfile.here in a browser on the other end, and between two apps it will use faster ways the browser can't (QUIC on the local network, and over the internet).
+The native app: a Rust core that speaks the same protocol as the web app (`docs/PROTOCOL.md`), and a Flutter interface on it, for Android first. It works with yourfile.here in a browser on the other end, and between two apps it will use faster ways the browser can't (QUIC on the local network, and over the internet).
 
 ## So far
 
@@ -22,6 +22,8 @@ cargo build --release
 
 `--site` makes the link on another copy of the site, `--once` stops after the first delivery, and `--json` prints one JSON object per line, which is how `web/e2e/native.mjs` drives it against real browsers, directly and through a relay of its own when coturn is installed (`make app && make e2e E2E_SUITES=native` from the repository's root).
 
+`ui/` (`yourfile`) is the app itself, in Flutter, for Android so far: sending by link and opening a link, with the core underneath through `ui/rust`, the bridge between the two. See `ui/README.md`. A release has its APKs (arm64-v8a, armeabi-v7a, x86_64 and a universal one), and every change to the app builds one to try (the **App** workflow's artifact).
+
 Checks:
 
 ```sh
@@ -29,8 +31,9 @@ cd app
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+make -C .. app-check        # the interface and the bridge; needs Flutter
 ```
 
 ## Not yet
 
-Lanes (the extra connections on a slow path), nearby mode, offline mode, a relay of one's own, and the Flutter interface, starting with Android. See the roadmap whiteboard for the order. Between two apps whose only way is through the relay at both ends, webrtc-rs's SCTP gets far less through than a browser's would (try it with `--relay-only` on both); two apps will talk over QUIC instead.
+Lanes (the extra connections on a slow path), nearby mode, offline mode, a relay of one's own, and the interface for iOS and the desktops. See the roadmap whiteboard for the order, and `ui/README.md` for what the Android app doesn't do yet. Between two apps whose only way is through the relay at both ends, webrtc-rs's SCTP gets far less through than a browser's would (try it with `--relay-only` on both); two apps will talk over QUIC instead.

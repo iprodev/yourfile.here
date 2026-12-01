@@ -1,11 +1,32 @@
 name: CI
 
+# The app's interface has its own workflow (app.yml): a change to only its
+# Dart or Android side doesn't run the browsers. Its Rust side is part of the
+# workspace the "App core" job checks, so that does.
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'docs/**']
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'app/ui/lib/**'
+      - 'app/ui/test/**'
+      - 'app/ui/android/**'
+      - 'app/ui/assets/**'
+      - 'app/ui/tool/**'
+      - 'app/ui/pubspec.*'
+      - '.github/workflows/app.yml'
   pull_request:
-    paths-ignore: ['**.md', 'docs/**']
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'app/ui/lib/**'
+      - 'app/ui/test/**'
+      - 'app/ui/android/**'
+      - 'app/ui/assets/**'
+      - 'app/ui/tool/**'
+      - 'app/ui/pubspec.*'
+      - '.github/workflows/app.yml'
 
 # A newer push makes an older run of the same branch pointless.
 concurrency:

@@ -1,0 +1,120 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'backend.dart';
+import 'device.dart';
+import 'i18n.dart';
+import 'pages/home.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+/// The core and the device, for every screen under it.
+class Services extends InheritedWidget {
+  const Services({super.key, required this.backend, required this.device, required super.child});
+
+  final Backend backend;
+  final Device device;
+
+  static Services of(BuildContext context) => context.getInheritedWidgetOfExactType<Services>()!;
+
+  @override
+  bool updateShouldNotify(Services old) => old.backend != backend || old.device != device;
+}
+
+class YourfileApp extends StatelessWidget {
+  const YourfileApp({super.key, required this.backend, required this.device, this.home});
+
+  final Backend backend;
+  final Device device;
+
+  /// The first screen, when it isn't Home (tests).
+  final Widget? home;
+
+  @override
+  Widget build(BuildContext context) => Services(
+    backend: backend,
+    device: device,
+    // Everything is built again when the language changes.
+    child: ListenableBuilder(
+      listenable: i18n,
+      builder: (context, _) {
+        final language = i18n.language;
+        return MaterialApp(
+          title: 'yourfile.here',
+          debugShowCheckedModeBanner: false,
+          theme: themeFor(Brightness.light),
+          darkTheme: themeFor(Brightness.dark),
+          // The framework's own few words (a button's hint, say) in the nearest
+          // language it has; the app's are its own (i18n.dart).
+          locale: Locale(language.material),
+          supportedLocales: {for (final l in languages) Locale(l.material)}.toList(),
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          builder: (context, child) => Directionality(
+            textDirection: language.rtl ? TextDirection.rtl : TextDirection.ltr,
+            child: child!,
+          ),
+          home: KeyedSubtree(key: ValueKey(language.code), child: home ?? const HomePage()),
+        );
+      },
+    ),
+  );
+}
+
+/// A screen: the app's mark and name (or a way back) on top, its content under it.
+class Screen extends StatelessWidget {
+  const Screen({super.key, required this.children, this.back = false, this.actions = const []});
+
+  final List<Widget> children;
+
+  /// A way back instead of the mark alone.
+  final bool back;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+              children: [
+                SizedBox(
+                  height: 48,
+                  child: Row(
+                    children: [
+                      if (back) ...[
+                        IconButton(
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          icon: const BackButtonIcon(),
+                          tooltip: t('Back'),
+                          color: p.ink,
+                          style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(40, 40)),
+                        ),
+                        const SizedBox(width: 10),
+                      ],
+                      const PipMark(),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'yourfile.here',
+                          textDirection: TextDirection.ltr,
+                          textAlign: Directionality.of(context) == TextDirection.rtl ? TextAlign.right : TextAlign.left,
+                          style: type(18, 750, color: p.ink, spacing: -0.3),
+                        ),
+                      ),
+                      ...actions,
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                ...children,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

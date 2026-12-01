@@ -398,5 +398,16 @@
  "v2pwdb": "Dieser QR-Code ist kein Einrichtungscode für ein Relay.",
  "87wg8d": "Um es auf einem anderen Gerät hinzuzufügen, scanne dort seinen QR-Code mit Einrichtungscode scannen oder öffne dort den Einrichtungslink. Beide enthalten das Passwort.",
  "bqci5i": "So nutzt es dieses Gerät",
- "cf77gb": "Wenn die Geräte sich nicht direkt verbinden können, versucht dieses Gerät zuerst deines, dann unseres."
+ "cf77gb": "Wenn die Geräte sich nicht direkt verbinden können, versucht dieses Gerät zuerst deines, dann unseres.",
+ "1b52u9e": "Link öffnen",
+ "4cfvjd": "Füge einen Link ein, den du bekommen hast, um seine Dateien zu holen.",
+ "dijfv9": "Das ist kein yourfile.here-Link.",
+ "1dqva14": "Einfügen",
+ "n6hn1l": "Öffnen",
+ "a0elv3": "Der Absender hat das Teilen beendet, die Datei ist also nicht mehr da. Bitte ihn, sie noch einmal zu teilen.",
+ "97oe94": "Der Absender ist gegangen, bevor die Datei fertig war.",
+ "cwxlop": "Die Dateien konnten auf diesem Gerät nicht gespeichert werden.",
+ "orombz": "Lass die App offen, bis es fertig ist.",
+ "ptugy5": "In {folder} gespeichert.",
+ "g6377l": "Diese Dateien konnten nicht gelesen werden."
 }

@@ -1,0 +1,40 @@
+name: yourfile
+description: "yourfile.here: files straight from one device to another."
+publish_to: 'none'
+# The release build takes its version from the repository's VERSION file.
+version: 0.0.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.12.0
+  intl: any
+  rust_lib_yourfile:
+    path: rust_builder
+  flutter_rust_bridge: 2.13.0
+  file_picker: ^13.4.1
+  share_plus: ^13.3.1
+  path_provider: ^2.1.6
+  qr: ^4.0.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    # The app's texts in every language, made from the web app's catalogs
+    # (node web/scripts/i18n.mjs app), where they're translated for both.
+    - assets/i18n/
+  fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope.ttf
+    - family: Vazirmatn
+      fonts:
+        - asset: assets/fonts/Vazirmatn.ttf

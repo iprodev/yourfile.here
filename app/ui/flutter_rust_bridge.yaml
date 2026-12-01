@@ -1,0 +1,8 @@
+# The bridge between the interface (Dart) and the core (Rust): `flutter_rust_bridge_codegen generate`
+# reads rust/src/api and writes lib/src/rust and rust/src/frb_generated.rs.
+rust_input: crate::api
+rust_root: rust/
+dart_output: lib/src/rust
+# Sizes are whole numbers of bytes, plain ints in Dart.
+type_64bit_int: true
+web: false
