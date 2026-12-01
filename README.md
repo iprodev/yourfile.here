@@ -283,9 +283,14 @@ Connections can go through a relay of your own (a TURN server), alongside ours, 
 - **Instead of ours**: the same, only yours.
 - **Always**: everything this device sends and receives goes through yours, even when it could connect directly.
 
-It's kept on that device only, and one side is enough: the other device reaches the relay's address. **Copy setup link** or **QR code** carries it to your other devices, which ask before they use it and then test it (the link includes the password, and none of it reaches our server). Files stay encrypted end to end through any relay.
+It's kept on that device only, and one side is enough: the other device reaches the relay's address. **Copy setup link** or **QR code** carries it to your other devices, which ask before they use it and then test it (the link includes the password, and none of it reaches our server). On the other device, scan the code from inside the app with **Scan a setup code** (also in **Scan QR** on Home), open the link, or paste the link into the address field. Files stay encrypted end to end through any relay.
 
-The quickest way to run one is [YourTURN](https://github.com/iprodev/YourTURN): a relay in one click on Windows, macOS, Linux or an Android phone. Turn it on, then scan its **yourfile.here** QR code on each device, or open the link next to it. It uses YourTURN's username and password, not its shared secret, whose passwords expire. On an Android phone sharing its hotspot, the devices on that hotspot can use the phone as their relay.
+Where the app is installed:
+
+- **Android and computers**: the app and the browser share what's saved, and a link to the app opens in it when it's installed (Chrome 139 and later on computers). Opened while the app is open, the link doesn't reload it, so a transfer carries on.
+- **iPhone and iPad**: an app on the Home Screen keeps its own storage, apart from Safari, and links always open in Safari. So scan the code from inside the app, with **Scan a setup code**.
+
+The quickest way to run one is [YourTURN](https://github.com/iprodev/YourTURN): a relay in one click on Windows, macOS, Linux or an Android phone. Turn it on, then scan its **yourfile.here** QR code on each device (from inside the app with **Scan a setup code**, or with the camera), or open the link next to it. It uses YourTURN's username and password, not its shared secret, whose passwords expire. On an Android phone sharing its hotspot, the devices on that hotspot can use the phone as their relay.
 
 Other apps can make a setup link too: its format is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (**Setup links**).
 

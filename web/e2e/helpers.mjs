@@ -3,7 +3,9 @@ import { createHash, randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { crc32, deflateSync } from 'node:zlib'
 import puppeteer from 'puppeteer-core'
+import { encode } from 'uqr'
 
 export const BASE = process.env.BASE_URL ?? 'http://127.0.0.1:8080'
 export const FORCE_RELAY = process.env.FORCE_RELAY === '1'
@@ -138,4 +140,38 @@ export const headingContains = (page, text, timeout = 30_000) =>
 export async function clickText(page, text, root = 'body') {
   const el = await page.waitForSelector(`${root} ::-p-text(${text})`, { visible: true })
   await el.click()
+}
+
+/** A QR code (or, for null, nothing) as a greyscale PNG, like a photo of the other screen. */
+export function qrPhoto(file, text) {
+  const qr =
+    text === null
+      ? { size: 30, data: Array.from({ length: 30 }, () => Array(30).fill(false)) }
+      : encode(text, { ecc: 'M', border: 4 })
+  const px = 10
+  const size = qr.size * px
+  const rows = Buffer.alloc((size + 1) * size)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) rows[y * (size + 1) + 1 + x] = qr.data[(y / px) | 0][(x / px) | 0] ? 0 : 255
+  }
+  const chunk = (type, data) => {
+    const head = Buffer.alloc(8)
+    head.writeUInt32BE(data.length)
+    head.write(type, 4)
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])))
+    return Buffer.concat([head, data, crc])
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(size, 0)
+  ihdr.writeUInt32BE(size, 4)
+  ihdr[8] = 8 // bit depth; colour type 0 (grey), the rest 0
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+  writeFileSync(file, png)
+  return file
 }

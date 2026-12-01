@@ -105,12 +105,23 @@ export function saveOwnRelay(relay: OwnRelay | null): void {
   listeners.forEach((listener) => listener())
 }
 
-/** This device's own relay, kept up to date. */
+/**
+ * This device's own relay, kept up to date, also when another window or tab
+ * of the app saves one (the installed app and the browser share it on
+ * Android and computers).
+ */
 export function useOwnRelay(): OwnRelay | null {
   return useSyncExternalStore(
     (listener) => {
+      const onStorage = (event: StorageEvent) => {
+        if (event.key === KEY || event.key === null) listener()
+      }
       listeners.add(listener)
-      return () => listeners.delete(listener)
+      window.addEventListener('storage', onStorage)
+      return () => {
+        listeners.delete(listener)
+        window.removeEventListener('storage', onStorage)
+      }
     },
     ownRelay,
     () => null,
@@ -177,6 +188,20 @@ function fromBase64url(text: string): string {
 export function setupLink(relay: OwnRelay, origin: string = location.origin): string {
   const data = JSON.stringify({ u: relay.urls, n: relay.username, p: relay.credential, m: relay.use })
   return `${origin}/#device/${SETUP}${toBase64url(data)}`
+}
+
+/**
+ * The relay in a whole setup link, scanned or pasted, or null. Any copy of
+ * the app's link will do: what it carries is the same, and it's still asked
+ * before it's used.
+ */
+export function relayFromText(text: string): OwnRelay | null {
+  try {
+    const url = new URL(text.trim())
+    return /^https?:$/.test(url.protocol) ? relayFromLink(url.hash) : null
+  } catch {
+    return null
+  }
 }
 
 /** The relay a setup link's address (#device/relay=…) carries, or null. */

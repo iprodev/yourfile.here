@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { t, tx } from '../lib/i18n'
 import {
   type OwnRelay,
@@ -8,11 +9,14 @@ import {
   checkRelay,
   parseRelayUrls,
   relayFromLink,
+  relayFromText,
   saveOwnRelay,
   setupLink,
   useOwnRelay,
 } from '../lib/relay'
+import { Modal } from './Modal'
 import { QrCode } from './QrCode'
+import { PhotoCode, Scanner } from './Scanner'
 
 type Problem = 'bad-address' | 'missing'
 
@@ -64,6 +68,7 @@ export function OwnRelaySection() {
   const [justSaved, setJustSaved] = useState(false)
   const [qr, setQr] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [scanning, setScanning] = useState(false)
 
   // A setup link opened while the app already is.
   useEffect(() => {
@@ -86,6 +91,21 @@ export function OwnRelaySection() {
     setCheck(null)
     setQr(false)
   }
+
+  // Saved in another window or tab of the app (a setup link opened in the
+  // browser while the installed app is open, say): the form shows it too.
+  const shown = useRef(saved)
+  useEffect(() => {
+    if (saved === shown.current) return
+    shown.current = saved
+    const same =
+      saved !== null &&
+      saved.urls.join('\n') === address &&
+      saved.username === username &&
+      saved.credential === password &&
+      saved.use === use
+    if (!same) fill(saved)
+  }, [saved])
   const edited = () => {
     setCheck(null)
     setJustSaved(false)
@@ -121,6 +141,13 @@ export function OwnRelaySection() {
               ),
             })}
           </p>
+        )}
+        {!offered && (
+          <div className="inline-form">
+            <button className="button button--quiet" onClick={() => setScanning(true)}>
+              {t('Scan a setup code')}
+            </button>
+          </div>
         )}
 
         {offered && (
@@ -186,6 +213,12 @@ export function OwnRelaySection() {
               spellCheck={false}
               value={address}
               onChange={(e) => {
+                // A whole setup link pasted here: offered like one opened.
+                const relay = relayFromText(e.target.value)
+                if (relay) {
+                  setOffered(relay)
+                  return
+                }
                 setAddress(e.target.value)
                 edited()
               }}
@@ -290,7 +323,11 @@ export function OwnRelaySection() {
 
         {saved && (
           <div className="stack stack--tight">
-            <p className="muted">{t('To add the same relay on another device, open this link there. It includes the password.')}</p>
+            <p className="muted">
+              {t(
+                'To add it on another device, scan its QR code there with Scan a setup code, or open the setup link there. Both include the password.',
+              )}
+            </p>
             <div className="inline-form">
               <button
                 className="button button--quiet"
@@ -310,6 +347,63 @@ export function OwnRelaySection() {
           </div>
         )}
       </div>
+      <ScanSetup
+        open={scanning}
+        onClose={() => setScanning(false)}
+        onRelay={(relay) => {
+          setScanning(false)
+          setOffered(relay)
+        }}
+      />
     </details>
+  )
+}
+
+/**
+ * Scans a relay's setup code (from YourTURN, or another device's QR code)
+ * inside the app. It's the way into an app added to an iPhone's Home Screen,
+ * which keeps its own storage apart from Safari, where the link would open.
+ * The sheet goes to the end of the page: inside the section, its styles
+ * would reach into it.
+ */
+function ScanSetup({ open, onClose, onRelay }: { open: boolean; onClose(): void; onRelay(relay: OwnRelay): void }) {
+  const [hint, setHint] = useState<string | null>(null)
+  useEffect(() => {
+    if (open) setHint(null)
+  }, [open])
+
+  async function take(text: string): Promise<boolean> {
+    const relay = relayFromText(text)
+    if (relay) {
+      onRelay(relay)
+      return true
+    }
+    setHint(t('That QR code isn’t a setup code for a relay.'))
+    return false
+  }
+
+  return createPortal(
+    <Modal open={open} title={t('Scan a setup code')} onClose={onClose} className="offline scan-link scan-setup">
+      {open && <Scanner onCode={take} paused={false} />}
+      <p className="muted offline__center">{t('Point the camera at the relay’s setup code, from YourTURN or another device.')}</p>
+      {hint && (
+        <p className="notice notice--alert offline__center" role="alert">
+          {hint}
+        </p>
+      )}
+      <div className="offline__alts">
+        <PhotoCode
+          onCode={take}
+          disabled={false}
+          onMissing={() => setHint(t('No QR code found in that picture. Try again with the whole code in view and in focus.'))}
+        />
+      </div>
+      <div className="modal__actions">
+        <button className="button button--quiet" onClick={onClose}>
+          {t('Cancel')}
+        </button>
+      </div>
+    </Modal>,
+    document.body,
   )
 }

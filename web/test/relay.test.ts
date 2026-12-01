@@ -10,6 +10,7 @@ import {
   laneRelays,
   parseRelayUrls,
   relayFromLink,
+  relayFromText,
   setupLink,
   siteRelays,
   withOwnRelay,
@@ -123,6 +124,18 @@ test('other apps make setup links too (YourTURN, say): the format stays put', ()
   assert.match(plain, /[/+=]/)
   for (const encoded of [json.toString('base64url'), plain.replace(/\+/g, '-').replace(/\//g, '_'), plain]) {
     assert.deepEqual(relayFromLink(`#device/relay=${encoded}`), { ...relay, use: 'alongside' }, encoded)
+  }
+})
+
+test('a whole setup link, scanned or pasted, from any copy of the app', () => {
+  const link = setupLink(lan, 'https://yourfile.here')
+  assert.deepEqual(relayFromText(link), lan)
+  assert.deepEqual(relayFromText(`  ${link}\n`), lan)
+  assert.deepEqual(relayFromText(setupLink(lan, 'https://files.example.org')), lan)
+  assert.deepEqual(relayFromText(setupLink(lan, 'http://192.168.1.5:8080')), lan)
+  const hash = new URL(link).hash
+  for (const text of ['', 'turn:192.168.1.10:3478', hash, 'https://yourfile.here/abc123', `ftp://x${hash}`, `javascript:1${hash}`]) {
+    assert.equal(relayFromText(text), null, text)
   }
 })
 

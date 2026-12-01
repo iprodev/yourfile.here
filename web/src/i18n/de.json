@@ -385,7 +385,6 @@
  "mgqox3": "Wird getestet…",
  "dbbxmt": "Testen",
  "9c35st": "Entfernen",
- "pg5twd": "Um dasselbe Relay auf einem anderen Gerät hinzuzufügen, öffne diesen Link dort. Er enthält das Passwort.",
  "1sljib3": "Einrichtungslink kopieren",
  "dxqh1p": "Einrichtungslink für dein eigenes Relay",
  "135pldd": "Wenn die Geräte sich nicht direkt verbinden können, kann dieses Gerät deines oder unseres verwenden.",
@@ -394,5 +393,9 @@
  "gydry1": "Alles, was dieses Gerät sendet und empfängt, läuft über deines, auch wenn es sich direkt verbinden könnte. Das andere Gerät sieht die Adresse dieses Geräts nicht.",
  "1f6rl03": "Verbindungen können über ein eigenes Relay (einen TURN-Server) laufen, in deinem Netzwerk oder wo du willst. Die Dateien bleiben unterwegs verschlüsselt.",
  "i0epn2": "Gespeichert. Dieses Gerät verwendet es ab jetzt.",
- "1tz3wla": "Noch keins? {yourturn} richtet dir mit einem Klick eins auf deinem Computer oder Handy ein."
+ "1tz3wla": "Noch keins? {yourturn} richtet dir mit einem Klick eins auf deinem Computer oder Handy ein.",
+ "1by9g6j": "Einrichtungscode scannen",
+ "16nioj0": "Richte die Kamera auf den Einrichtungscode des Relays, von YourTURN oder einem anderen Gerät.",
+ "v2pwdb": "Dieser QR-Code ist kein Einrichtungscode für ein Relay.",
+ "87wg8d": "Um es auf einem anderen Gerät hinzuzufügen, scanne dort seinen QR-Code mit Einrichtungscode scannen oder öffne dort den Einrichtungslink. Beide enthalten das Passwort."
 }

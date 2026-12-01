@@ -3,6 +3,7 @@ import { codeKind } from '../lib/nearby/offline'
 import { Modal } from './Modal'
 import { PhotoCode, Scanner } from './Scanner'
 import { t } from '../lib/i18n'
+import { relayFromText } from '../lib/relay'
 
 /** A download link on this site in a scanned code, or null. */
 export function linkIn(text: string): string | null {
@@ -14,7 +15,7 @@ export function linkIn(text: string): string | null {
   }
 }
 
-/** Scans the QR code of a download link and opens it here. */
+/** Scans the QR code of a download link and opens it here (or a relay's setup code). */
 export function ScanLink({ open, onClose }: { open: boolean; onClose(): void }) {
   const [hint, setHint] = useState<string | null>(null)
   const [opening, setOpening] = useState(false)
@@ -31,6 +32,12 @@ export function ScanLink({ open, onClose }: { open: boolean; onClose(): void }) 
     if (link) {
       setOpening(true)
       location.assign(link)
+      return true
+    }
+    // A relay's setup code: offered in This device → Advanced, right here.
+    if (relayFromText(text)) {
+      location.hash = new URL(text.trim()).hash
+      onClose()
       return true
     }
     setHint(

@@ -385,7 +385,6 @@
  "mgqox3": "Probando…",
  "dbbxmt": "Probar",
  "9c35st": "Quitar",
- "pg5twd": "Para añadir el mismo servidor de retransmisión en otro dispositivo, abre este enlace allí. Incluye la contraseña.",
  "1sljib3": "Copiar enlace de configuración",
  "dxqh1p": "Enlace de configuración de tu propio servidor de retransmisión",
  "135pldd": "Cuando los dispositivos no pueden conectarse directamente, este dispositivo puede usar el tuyo o el nuestro.",
@@ -394,5 +393,9 @@
  "gydry1": "Todo lo que este dispositivo envía y recibe pasa por el tuyo, incluso cuando podría conectarse directamente. El otro dispositivo no ve la dirección de este.",
  "1f6rl03": "Las conexiones pueden pasar por tu propio servidor de retransmisión (un servidor TURN), en tu red o donde quieras. Los archivos siguen cifrados por el camino.",
  "i0epn2": "Guardado. Este dispositivo lo usa a partir de ahora.",
- "1tz3wla": "¿No tienes uno? {yourturn} te pone uno en marcha en tu ordenador o tu teléfono con un clic."
+ "1tz3wla": "¿No tienes uno? {yourturn} te pone uno en marcha en tu ordenador o tu teléfono con un clic.",
+ "1by9g6j": "Escanear un código de configuración",
+ "16nioj0": "Apunta la cámara al código de configuración del servidor de retransmisión, desde YourTURN u otro dispositivo.",
+ "v2pwdb": "Ese código QR no es un código de configuración de un servidor de retransmisión.",
+ "87wg8d": "Para añadirlo en otro dispositivo, escanea allí su código QR con Escanear un código de configuración, o abre allí el enlace de configuración. Ambos incluyen la contraseña."
 }

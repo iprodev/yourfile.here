@@ -19,7 +19,7 @@ import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import puppeteer from 'puppeteer-core'
-import { clickText, downloadReceived, launch, makeFile, newPage, ok, scratchDir, sha256 } from './helpers.mjs'
+import { clickText, downloadReceived, launch, makeFile, newPage, ok, qrPhoto, scratchDir, sha256 } from './helpers.mjs'
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const BIN = join(ROOT, 'bin/yourfile-here')
@@ -436,6 +436,74 @@ try {
   await checked(third, 'It works.')
   await logged(() => ownAllocations() > beforeYes)
   ok('its setup link adds the same relay on another device, after asking how it’s used, and tests it there')
+
+  // Inside the app, without opening the link: an app on an iPhone's Home
+  // Screen keeps its storage apart from Safari, where the link would open.
+  const inApp = await newPage(await browser.createBrowserContext(), { name: 'Own E' })
+  const offerShown = (page) => page.waitForSelector('.advanced__offer', { timeout: 20_000 })
+  const noOffer = (page) => page.waitForFunction(() => !document.querySelector('.advanced__offer'))
+  await advanced(inApp)
+  // Pasted into the address: offered as if opened, and the field stays as it was.
+  await typeInto(inApp, '#relay-address', setup)
+  await offerShown(inApp)
+  assert.equal(await inApp.$eval('#relay-address', (el) => el.value), '')
+  await press(inApp, 'Cancel')
+  await noOffer(inApp)
+  // Scanned from a picture: anything else says so, the setup code is offered.
+  await press(inApp, 'Scan a setup code')
+  const photo = await inApp.waitForSelector('dialog.scan-setup[open] .offline__photo input')
+  const [ink, paper] = await inApp.$eval('dialog.scan-setup[open] .modal__actions button', (b) => {
+    const style = getComputedStyle(b)
+    return [style.color, style.backgroundColor]
+  })
+  assert.notEqual(ink, paper, 'the sheet’s buttons are blank')
+  await photo.uploadFile(qrPhoto(join(dir, 'not-setup.png'), `${BASE}/abc123`))
+  await inApp.waitForSelector('dialog.scan-setup[open] ::-p-text(isn’t a setup code for a relay)', { timeout: 45_000 })
+  await photo.uploadFile(qrPhoto(join(dir, 'setup.png'), setup))
+  await offerShown(inApp)
+  await inApp.waitForFunction(() => !document.querySelector('dialog.scan-setup[open]'))
+  await press(inApp, 'Cancel')
+  await noOffer(inApp)
+  // Scan QR on the Home tab takes it too, and opens This device with it.
+  await inApp.goto(BASE)
+  await clickText(inApp, 'Scan QR', '.tiles')
+  const homePhoto = await inApp.waitForSelector('dialog.scan-link[open] .offline__photo input')
+  await homePhoto.uploadFile(join(dir, 'setup.png'))
+  await offerShown(inApp)
+  assert.match(await inApp.evaluate(() => location.hash), /^#device\/relay=/)
+  await press(inApp, 'Cancel')
+  ok('a setup code is offered when scanned inside the app (This device or Scan QR), or pasted into the address')
+
+  // Opened while the app is already open (on a phone, the link goes to the
+  // open app): only the part after the # changes, so nothing reloads, even
+  // when the app was opened from its icon (/?source=app).
+  await inApp.goto(`${BASE}/?source=app#nearby`)
+  await inApp.waitForSelector('.app-nav')
+  assert.equal(await inApp.evaluate(() => location.search), '', 'the address keeps ?source=app')
+  await inApp.evaluate(() => {
+    window.__stayed = true
+  })
+  await inApp.goto(setup)
+  await offerShown(inApp)
+  assert.equal(await inApp.evaluate(() => window.__stayed), true, 'the app reloaded')
+  await press(inApp, 'Cancel')
+
+  // Two windows of the app (the installed app and a tab, sharing storage):
+  // saved in one, the other shows it at once.
+  const appWindow = await newPage(inApp.browserContext())
+  await advanced(appWindow)
+  const tab = await newPage(inApp.browserContext())
+  await tab.goto(setup)
+  await offerShown(tab)
+  const beforeTab = ownAllocations()
+  await press(tab, 'Use it')
+  await checked(tab, 'It works.')
+  await logged(() => ownAllocations() > beforeTab)
+  await appWindow.waitForFunction((address) => document.querySelector('#relay-address')?.value === address, {}, `turn:${HOST}:3490`)
+  await appWindow.waitForSelector('.advanced ::-p-text(Copy setup link)')
+  assert.equal(await appWindow.$eval('input[name=relay-use]:checked', (input) => input.value), 'instead')
+  ok('opened while the app is open, it’s offered without a reload; saved in one window, the others show it at once')
+  await inApp.browserContext().close()
   await owner.close()
 
   // Always: everything through it, though a direct connection would work,

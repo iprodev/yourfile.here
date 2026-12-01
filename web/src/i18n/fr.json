@@ -385,7 +385,6 @@
  "mgqox3": "Test en cours…",
  "dbbxmt": "Tester",
  "9c35st": "Supprimer",
- "pg5twd": "Pour ajouter le même relais sur un autre appareil, ouvrez ce lien dessus. Il contient le mot de passe.",
  "1sljib3": "Copier le lien de configuration",
  "dxqh1p": "Lien de configuration de votre propre relais",
  "135pldd": "Quand les appareils ne peuvent pas se connecter directement, cet appareil peut utiliser le vôtre ou le nôtre.",
@@ -394,5 +393,9 @@
  "gydry1": "Tout ce que cet appareil envoie et reçoit passe par le vôtre, même quand il pourrait se connecter directement. L’autre appareil ne voit pas l’adresse de celui-ci.",
  "1f6rl03": "Les connexions peuvent passer par votre propre relais (un serveur TURN), sur votre réseau ou où vous voulez. Les fichiers restent chiffrés en chemin.",
  "i0epn2": "Enregistré. Cet appareil l’utilise désormais.",
- "1tz3wla": "Vous n’en avez pas ? {yourturn} en installe un sur votre ordinateur ou votre téléphone en un clic."
+ "1tz3wla": "Vous n’en avez pas ? {yourturn} en installe un sur votre ordinateur ou votre téléphone en un clic.",
+ "1by9g6j": "Scanner un code de configuration",
+ "16nioj0": "Pointez la caméra vers le code de configuration du relais, depuis YourTURN ou un autre appareil.",
+ "v2pwdb": "Ce code QR n’est pas un code de configuration de relais.",
+ "87wg8d": "Pour l’ajouter sur un autre appareil, scannez-y son code QR avec Scanner un code de configuration, ou ouvrez-y le lien de configuration. Les deux contiennent le mot de passe."
 }
