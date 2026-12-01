@@ -1,5 +1,5 @@
-import { relayPolicy } from '../relay'
-import { fingerprintOf, pageCertificates, routeOf, usesPageCertificate } from '../rtc'
+import { laneRelays, relayPolicy } from '../relay'
+import { fingerprintOf, isOwnRelayEnd, pageCertificates, routeOf, routeOfPair, selectedPair, usesPageCertificate } from '../rtc'
 import { SerialQueue, isRelayServer, loadLaneServers } from '../signaling'
 import { type Codec, type Wire, wireFor } from './channel'
 
@@ -62,13 +62,21 @@ export async function wantsLanes(main: RTCPeerConnection, bytesLeft: number, nea
  * The ICE servers for this side's lanes: the relay of their own if the main
  * connection goes through the relay (at either end: a lane may find the
  * other end's way blocked where the main connection didn't), otherwise none.
- * Null if they'd need one and there isn't one.
+ * Through this device's own relay (relay.ts), at either end, only that: the
+ * lanes go the way the main connection does, never through ours. Null if
+ * they'd need one and there isn't one.
  */
 async function laneServers(main: RTCPeerConnection, servers: RTCIceServer[]): Promise<RTCIceServer[] | null> {
   const direct = servers.filter((s) => !isRelayServer(s))
-  const route = await routeOf(main)
-  if (route === null) return null
-  if (route !== 'relay') return direct
+  let pair: ReturnType<typeof selectedPair> = null
+  try {
+    pair = selectedPair(await main.getStats())
+  } catch {
+    return null
+  }
+  if (!pair) return null
+  if (routeOfPair(pair.local, pair.remote) !== 'relay') return direct
+  if (isOwnRelayEnd(pair.local) || isOwnRelayEnd(pair.remote)) return [...direct, ...laneRelays([])]
   const lanes = await loadLaneServers()
   return lanes.length ? [...direct, ...lanes] : null
 }

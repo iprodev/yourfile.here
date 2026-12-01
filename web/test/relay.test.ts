@@ -15,7 +15,7 @@ import {
   siteRelays,
   withOwnRelay,
 } from '../src/lib/relay'
-import { type PairEnd, keepWaiting, pairsUnderWay, routeOfPair } from '../src/lib/rtc'
+import { type PairEnd, isOwnRelayEnd, keepWaiting, pairsUnderWay, routeOfPair } from '../src/lib/rtc'
 
 const lan: OwnRelay = { urls: ['turn:192.168.1.10:3478'], username: 'office', credential: 'pässwörd 🔑', use: 'alongside' }
 const stun = { urls: 'stun:stun.cloudflare.com:3478' }
@@ -177,6 +177,19 @@ test('alongside ours, a device’s own relay still being tried gets a relay’s 
   assert.equal(keepWaiting(5_000, false, { ...plain, forming: true }), true)
   assert.equal(keepWaiting(5_000, true, plain), true)
   assert.equal(keepWaiting(12_000, true, plain), false)
+})
+
+test('a pair’s relay end is told apart as this device’s own relay, or not', () => {
+  const hosts = ['192.168.1.10', 'relay.example.org']
+  // Gathered by this device: the browser says which server it came from.
+  assert.ok(isOwnRelayEnd({ candidateType: 'relay', address: '192.168.1.10', url: 'turn:192.168.1.10:3478?transport=udp' }, hosts))
+  assert.ok(isOwnRelayEnd({ candidateType: 'relay', address: '203.0.113.5', url: 'turns:relay.example.org:5349' }, hosts))
+  // Gathered by the other device from the same relay (one setup link): its address.
+  assert.ok(isOwnRelayEnd({ candidateType: 'relay', address: '192.168.1.10' }, hosts))
+  // Ours, not a relay, or no relay of its own.
+  assert.ok(!isOwnRelayEnd({ candidateType: 'relay', address: '198.51.100.7', url: 'turn:turn.yourfile.here:3479?transport=udp' }, hosts))
+  assert.ok(!isOwnRelayEnd({ candidateType: 'host', address: '192.168.1.10' }, hosts))
+  assert.ok(!isOwnRelayEnd({ candidateType: 'relay', address: '192.168.1.10' }, []))
 })
 
 test('through this device’s own relay on the devices’ network, the data stays there', () => {

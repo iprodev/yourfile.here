@@ -313,10 +313,25 @@ export type Route = 'local' | 'internet' | 'relay'
 
 /** The hosts of this device's own relay (relay.ts), to tell its relay addresses. */
 function ownRelayHosts(): string[] {
-  return (ownRelay()?.urls ?? []).map((url) => {
-    const rest = url.replace(/^turns?:/i, '').split('?')[0]
-    return (rest.startsWith('[') ? rest.slice(1, rest.indexOf(']')) : rest.split(':')[0]).toLowerCase()
-  })
+  return (ownRelay()?.urls ?? []).map(hostOf)
+}
+
+/** The host of a turn: or turns: address, lower case, without brackets. */
+function hostOf(url: string): string {
+  const rest = url.replace(/^(turns?|stuns?):/i, '').split('?')[0]
+  return (rest.startsWith('[') ? rest.slice(1, rest.indexOf(']')) : rest.split(':')[0]).toLowerCase()
+}
+
+/**
+ * Whether an end of an address pair is a relay address on this device's own
+ * relay: given by it (the url a browser reports for a candidate it gathered),
+ * or at its address (one the other device gathered, from the same relay: a
+ * setup link gives both devices the same one).
+ */
+export function isOwnRelayEnd(end: PairEnd, ownHosts: string[] = ownRelayHosts()): boolean {
+  if (end.candidateType !== 'relay' || ownHosts.length === 0) return false
+  const address = (end.address ?? end.ip ?? '').toLowerCase()
+  return ownHosts.includes(address) || (!!end.url && ownHosts.includes(hostOf(end.url)))
 }
 
 const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd]|fe80:)/i
@@ -347,6 +362,8 @@ export interface PairEnd {
   ip?: string
   port?: number
   networkType?: string
+  /** For a candidate this device gathered: the STUN or TURN server it came from. */
+  url?: string
 }
 
 /** The address pair a connection is using, from its statistics. */

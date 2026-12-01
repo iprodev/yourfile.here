@@ -549,6 +549,51 @@ try {
   await third.close()
   await fourth.close()
 
+  // Alongside ours, on both devices (one setup link), with one that can't
+  // go directly: a transfer big enough for extra lanes sends them the way
+  // the main connection goes, through that relay, never through ours.
+  const alongside = { urls: [`turn:${HOST}:3490`], username: 'office', credential: 'open-sesame', use: 'alongside' }
+  const both = []
+  for (const name of ['Own F', 'Own G']) {
+    const page = await newPage(await browser.createBrowserContext(), { name })
+    await page.evaluateOnNewDocument((relay, onlyRelay) => {
+      localStorage.setItem('yourfile.relay', relay)
+      if (!onlyRelay) return
+      const Native = window.RTCPeerConnection
+      window.RTCPeerConnection = function (config = {}) {
+        return new Native({ ...config, iceTransportPolicy: 'relay' })
+      }
+      window.RTCPeerConnection.prototype = Native.prototype
+      window.RTCPeerConnection.generateCertificate = Native.generateCertificate.bind(Native)
+    }, JSON.stringify(alongside), both.length === 0)
+    await page.goto(`${BASE}/#nearby`)
+    both.push(page)
+  }
+  const [fifth, sixth] = both
+  const [siteSide, lanesSide, ownSide] = [allocations(), laneAllocations(), ownAllocations()]
+  const tile5 = await (await fifth.waitForSelector('.device ::-p-text(Own G)', { timeout: 15_000 })).evaluateHandle((n) =>
+    n.closest('.device'),
+  )
+  const file5 = makeFile(dir, 'alongside.bin', 60_000_000)
+  await (await tile5.$('input[type=file]')).uploadFile(file5.path)
+  await sixth.waitForSelector('dialog.incoming[open]', { timeout: 30_000 })
+  await clickText(sixth, 'Accept', 'dialog.incoming[open]')
+  assert.equal(sha256(await downloadReceived(sixth)), file5.sha)
+  await logged(() => ownAllocations() > ownSide)
+  // Each side's main connection takes a session on it; with lanes, each lane on each side one more.
+  const ownSessions = ownAllocations() - ownSide
+  const laned = !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(HOST)
+  if (laned) assert.ok(ownSessions >= 4, `no lanes through one’s own relay (${ownSessions} sessions on it)`)
+  assert.equal(allocations() - siteSide, 0, 'it used our relay')
+  assert.equal(laneAllocations() - lanesSide, 0, 'its lanes used our lanes’ relay')
+  ok(
+    laned
+      ? `alongside ours, a transfer through one’s own relay sends its lanes that way too (${ownSessions} sessions), never through ours`
+      : 'alongside ours, a transfer through one’s own relay on the devices’ network stays there, and never goes through ours',
+  )
+  await fifth.close()
+  await sixth.close()
+
   // 4. The whole link and nearby suites, every byte through the relay.
   for (const suite of ['link', 'nearby']) {
     const run = spawnSync(process.execPath, [fileURLToPath(new URL(`./${suite}.mjs`, import.meta.url))], {
