@@ -255,24 +255,24 @@ export function OwnRelaySection() {
               }}
             />
           </label>
-          <div className="segmented" role="radiogroup" aria-label={t('Your own relay')}>
-            {RELAY_USES.map((value) => (
-              <label key={value} className="segmented__option">
-                <input
-                  className="visually-hidden"
-                  type="radio"
-                  name="relay-use"
-                  value={value}
-                  checked={use === value}
-                  onChange={() => {
-                    setUse(value)
-                    edited()
-                  }}
-                />
-                <span>{USES[value].label()}</span>
-              </label>
-            ))}
-          </div>
+          <label className="stack stack--tight">
+            <span className="label">{t('How this device uses it')}</span>
+            <select
+              id="relay-use"
+              className="field"
+              value={use}
+              onChange={(e) => {
+                setUse(e.target.value as RelayUse)
+                edited()
+              }}
+            >
+              {RELAY_USES.map((value) => (
+                <option key={value} value={value}>
+                  {USES[value].label()}
+                </option>
+              ))}
+            </select>
+          </label>
           <p className="muted advanced__use">{USES[use].hint()}</p>
           <div className="inline-form advanced__actions">
             <button

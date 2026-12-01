@@ -368,7 +368,7 @@ try {
   // Saved instead of ours, on the sending device only, which can't be
   // reached directly: the transfer goes through it, and never through ours.
   await typeInto(owner, '#relay-address', `turn:${HOST}:3490`)
-  await owner.$eval('input[name=relay-use][value=instead]', (input) => input.click())
+  await owner.select('#relay-use', 'instead')
   await owner.$eval('.advanced button[type=submit]', (b) => b.click())
   await owner.waitForSelector('.advanced .notice--live')
   assert.equal(await owner.$('.advanced a[href*="YourTURN"]'), null, 'still offers a relay once there is one')
@@ -501,7 +501,7 @@ try {
   await logged(() => ownAllocations() > beforeTab)
   await appWindow.waitForFunction((address) => document.querySelector('#relay-address')?.value === address, {}, `turn:${HOST}:3490`)
   await appWindow.waitForSelector('.advanced ::-p-text(Copy setup link)')
-  assert.equal(await appWindow.$eval('input[name=relay-use]:checked', (input) => input.value), 'instead')
+  assert.equal(await appWindow.$eval('#relay-use', (select) => select.value), 'instead')
   ok('opened while the app is open, it’s offered without a reload; saved in one window, the others show it at once')
   await inApp.browserContext().close()
   await owner.close()
@@ -509,7 +509,7 @@ try {
   // Always: everything through it, though a direct connection would work,
   // and the other device never gets this one's addresses.
   await advanced(third)
-  await third.$eval('input[name=relay-use][value=always]', (input) => input.click())
+  await third.select('#relay-use', 'always')
   await third.$eval('.advanced button[type=submit]', (b) => b.click())
   await third.waitForSelector('.advanced .notice--live')
   await third.goto(`${BASE}/#nearby`)
