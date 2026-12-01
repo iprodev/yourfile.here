@@ -2,7 +2,7 @@ import './setup'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { test } from 'node:test'
-import { type Wire, plainCodec } from '../src/lib/transfer/channel'
+import { type Wire, plainCodec, wireFor } from '../src/lib/transfer/channel'
 import { Incoming } from '../src/lib/transfer/incoming'
 import { Outgoing } from '../src/lib/transfer/outgoing'
 import { Frame, decodeAck, encodeAck, encodeJSON, frame, partFrame } from '../src/lib/transfer/protocol'
@@ -266,4 +266,42 @@ test('a lane that goes away mid-transfer takes nothing with it', async () => {
       }, 400),
   })
   assert.ok(run.intact)
+})
+
+/**
+ * An RTCDataChannel's send buffer, as browsers keep it: bufferedamountlow
+ * fires only when the amount falls from above the line to it or below.
+ */
+class BrowserBuffer extends EventTarget {
+  readyState = 'open'
+  bufferedAmountLowThreshold = 0
+  private amount = 0
+  get bufferedAmount(): number {
+    return this.amount
+  }
+  set bufferedAmount(next: number) {
+    const crossed = this.amount > this.bufferedAmountLowThreshold && next <= this.bufferedAmountLowThreshold
+    this.amount = next
+    if (crossed) this.dispatchEvent(new Event('bufferedamountlow'))
+  }
+}
+
+test('a wait for the send buffer to drain ends when the line moves up past it, which fires no event', async () => {
+  const dc = new BrowserBuffer()
+  const wire = wireFor(dc as unknown as RTCDataChannel, {} as RTCPeerConnection, 100)
+  dc.bufferedAmount = 500
+  let drained = false
+  const waiting = wire.drain().then(() => (drained = true))
+  dc.bufferedAmount = 300
+  await new Promise((r) => setTimeout(r, 10))
+  assert.equal(drained, false)
+  // The sender measured a faster channel and lets it hold more.
+  wire.setLowWater(400)
+  await waiting
+  assert.ok(drained)
+  // And the event still ends the next wait.
+  dc.bufferedAmount = 900
+  const next = wire.drain()
+  dc.bufferedAmount = 350
+  await next
 })

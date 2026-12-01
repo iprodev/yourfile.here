@@ -36,8 +36,9 @@ export function sendOn(dc: RTCDataChannel, data: ArrayBuffer | Bytes): void {
 export function wireFor(dc: RTCDataChannel, pc: RTCPeerConnection, lowWater = LOW_WATER): Wire {
   dc.bufferedAmountLowThreshold = lowWater
   const limit = pc.sctp?.maxMessageSize ?? 0
-  // One wait shared by everyone waiting on this channel.
+  // One wait shared by everyone waiting on this channel, and what ends it.
   let draining: Promise<void> | null = null
+  let drained: (() => void) | null = null
   return {
     send: (data) => sendOn(dc, data),
     bufferedAmount: () => dc.bufferedAmount,
@@ -48,8 +49,10 @@ export function wireFor(dc: RTCDataChannel, pc: RTCPeerConnection, lowWater = LO
           dc.removeEventListener('bufferedamountlow', done)
           dc.removeEventListener('close', done)
           draining = null
+          drained = null
           resolve()
         }
+        drained = done
         dc.addEventListener('bufferedamountlow', done)
         dc.addEventListener('close', done)
       })
@@ -57,6 +60,10 @@ export function wireFor(dc: RTCDataChannel, pc: RTCPeerConnection, lowWater = LO
     },
     setLowWater: (bytes) => {
       dc.bufferedAmountLowThreshold = bytes
+      // The event comes only as the amount falls past the line. Moved up past
+      // what's waiting to go, it never would, and a receiver that acknowledges
+      // every 16 chunks may have nothing more to say: the wait ends now.
+      if (drained && dc.bufferedAmount <= bytes) drained()
     },
     isOpen: () => dc.readyState === 'open',
     maxMessage: limit > 0 && Number.isFinite(limit) ? limit : 256 * 1024,
