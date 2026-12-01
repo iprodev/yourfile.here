@@ -1,0 +1,17 @@
+[package]
+name = "yourfile-cli"
+version = "0.1.0"
+description = "yourfile.here from a terminal: send files with a link, or receive what a link offers"
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "yourfile-cli"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
+serde_json = "1"
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "signal"] }
+yourfile-core = { path = "../core" }

@@ -309,7 +309,9 @@ web/
   test/              unit tests of the transfer protocol (scripts/unit.mjs builds and runs them);
                      vectors.test.ts makes protocol/vectors/ and checks it
   e2e/               end-to-end tests in real browsers
-app/                 the native app: core/ is its Rust core, checked against protocol/vectors/
+app/core/            the native app's Rust core: the protocol (checked against protocol/vectors/),
+                     the transfer, the connection (webrtc-rs), link mode both ends
+app/cli/             yourfile-cli: the core from a terminal, which e2e/native.mjs runs against browsers
 protocol/vectors/    worked examples of the protocol (docs/PROTOCOL.md), shared by web/ and app/
 deploy/              coturn config and the nginx site template
 tools/netsim/        a path with delay, loss and a line speed, for web/e2e/relay-bench.mjs and lanes-bench.mjs
@@ -326,6 +328,6 @@ The release workflow checks that the tag matches `VERSION`, builds the web app a
 
 ## Roadmap
 
-- The native app (`app/`): a Rust core and a Flutter interface, speaking `docs/PROTOCOL.md` with browsers, and QUIC between apps
+- The native app (`app/`): a Rust core and a Flutter interface, speaking `docs/PROTOCOL.md` with browsers, and QUIC between apps. The core sends and receives with links (to and from browsers, and between apps) and has a command-line tool; next are the Android app, then lanes and nearby mode in the core
 - QR codes for pairing codes and rooms (share links and Connect offline already have them)
 - Streaming downloads in Firefox and Safari through a service worker

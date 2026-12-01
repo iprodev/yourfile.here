@@ -128,6 +128,8 @@ Both sides check that a lane's other end has the main connection's certificate f
 
 Offline mode (two devices connected by scanning each other's QR codes, no server), resuming a transfer after a page reloads, and the relay of one's own (`docs/ARCHITECTURE.md`, its setup links included) are the web app's; the app's core doesn't speak them yet, and this document will describe them when it does.
 
+The app's core speaks link mode, both ends, without lanes: its Accept doesn't set `0x01`, so a browser sends it Chunk frames on the one connection and opens no lanes, and when it sends, it opens none. Nearby mode comes next.
+
 ## Versions
 
 This is version 1. A change that an older client can't ignore needs a new version, said in the hello (nearby) and the signals (link) so that each side can tell what the other speaks; nothing says so yet, because everything here is what version 1 clients already do. Additions an older client ignores (a new flag in Accept, a longer Ack) don't.

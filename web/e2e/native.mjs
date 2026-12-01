@@ -1,0 +1,365 @@
+// The app's core (app/, Rust) against the web app, end to end: its
+// command-line tool receives what a browser shares and shares what a browser
+// receives, through the same server, and the two tools send to each other.
+//
+//   cargo build --release --manifest-path app/Cargo.toml
+//   BASE_URL=http://127.0.0.1:8080 node e2e/native.mjs
+//
+// YOURFILE_CLI says where the tool is; without it, the suite skips itself
+// when the tool isn't built. With coturn (turnserver) installed, it also runs
+// its own relay and a server that hands it out, and checks the app with a
+// browser that can only use the relay, as one behind a strict NAT.
+import assert from 'node:assert/strict'
+import { execSync, spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { createSocket } from 'node:dgram'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { networkInterfaces } from 'node:os'
+import { join, relative, resolve } from 'node:path'
+import {
+  BASE,
+  clickText,
+  downloadReceived,
+  headingContains,
+  launch,
+  makeFile,
+  newPage,
+  ok,
+  scratchDir,
+  sha256,
+  unzip,
+} from './helpers.mjs'
+
+const BUILT = ['release', 'debug'].map((p) => resolve(import.meta.dirname, `../../app/target/${p}/yourfile-cli`))
+const CLI = process.env.YOURFILE_CLI ?? BUILT.find((path) => existsSync(path))
+if (!CLI || !existsSync(CLI)) {
+  if (process.env.YOURFILE_CLI) throw new Error(`no command-line tool at ${CLI}`)
+  console.log('native app: skipped (build it first: cargo build --release in app/)\n')
+  process.exit(0)
+}
+const SIZE = Number(process.env.FILE_BYTES ?? 24 * 1024 * 1024 + 123)
+
+/** Runs the tool with --json; its events are read as they come. */
+function tool(args) {
+  const child = spawn(CLI, ['--json', ...args], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const events = []
+  let waiting = []
+  let rest = ''
+  let errors = ''
+  child.stdout.on('data', (data) => {
+    rest += data
+    for (let at = rest.indexOf('\n'); at >= 0; at = rest.indexOf('\n')) {
+      const line = rest.slice(0, at).trim()
+      rest = rest.slice(at + 1)
+      if (line) events.push(JSON.parse(line))
+    }
+    for (const wake of waiting) wake()
+    waiting = []
+  })
+  child.stderr.on('data', (data) => (errors += data))
+  const exited = new Promise((done) => child.on('exit', (code) => done(code)))
+  // One that hangs fails its check (no exit code) instead of the whole run.
+  const watchdog = setTimeout(() => child.kill('SIGKILL'), 180_000)
+  exited.then(() => clearTimeout(watchdog))
+  return {
+    events,
+    exited,
+    kill: () => child.kill('SIGINT'),
+    /** The first event that passes `test`, once it has come. */
+    async next(test, timeout = 60_000) {
+      const until = Date.now() + timeout
+      for (;;) {
+        const found = events.find(test)
+        if (found) return found
+        if (Date.now() > until) throw new Error(`no such event; got ${JSON.stringify(events)} ${errors}`)
+        await Promise.race([new Promise((r) => waiting.push(r)), exited, new Promise((r) => setTimeout(r, 250))])
+      }
+    },
+  }
+}
+
+/** Every file under `dir`, by its path there, with its hash. */
+function tree(dir) {
+  const out = []
+  const walk = (at) => {
+    for (const name of readdirSync(at)) {
+      const path = join(at, name)
+      if (statSync(path).isDirectory()) walk(path)
+      else out.push([relative(dir, path), sha256(readFileSync(path))])
+    }
+  }
+  walk(dir)
+  return out.sort()
+}
+
+async function shareLink(sender, paths, input = '.dropzone input[type=file]') {
+  await sender.goto(BASE)
+  await (await sender.$(input)).uploadFile(...paths)
+  await sender.waitForFunction(() => document.querySelector('.link-field')?.value.includes('#'))
+  return sender.$eval('.link-field', (el) => el.value)
+}
+
+/**
+ * The relay: a browser that can only use it sends to the app and receives
+ * from it, through coturn and a server of their own (as e2e/relay.mjs runs them).
+ */
+async function relayChecks(file) {
+  const turnserver = (() => {
+    try {
+      return execSync('command -v turnserver', { shell: '/bin/sh' }).toString().trim()
+    } catch {
+      return ''
+    }
+  })()
+  const bin = resolve(import.meta.dirname, '../../bin/yourfile-here')
+  if (!turnserver || !existsSync(bin)) {
+    console.log(`  --  relay checks skipped: ${turnserver ? 'build the server first (make build)' : 'coturn (turnserver) is not installed'}`)
+    return
+  }
+  // Browsers don't use loopback relay addresses: the relay sits on a real interface.
+  const host =
+    Object.values(networkInterfaces())
+      .flat()
+      .find((a) => a?.family === 'IPv4' && !a.internal)?.address ?? '127.0.0.1'
+  const secret = randomBytes(16).toString('hex')
+  const log = join(dir, 'turn.log')
+  const root = resolve(import.meta.dirname, '../..')
+  const turn = spawn(
+    'sh',
+    [
+      '-c',
+      `exec "$0" "$@" > "${log}" 2>&1`,
+      turnserver,
+      '-c',
+      join(root, 'deploy/turnserver.conf'),
+      '--listening-port=3488',
+      `--listening-ip=${host}`,
+      `--relay-ip=${host}`,
+      // Production relays only to public addresses; here both ends are this machine.
+      `--allowed-peer-ip=${host}`,
+      '--realm=e2e.local',
+      `--static-auth-secret=${secret}`,
+      '--min-port=49600',
+      '--max-port=49640',
+      `--pidfile=${join(dir, 'turn.pid')}`,
+      '--verbose',
+    ],
+    { stdio: 'ignore' },
+  )
+  const addr = '127.0.0.1:18095'
+  const site = `http://${addr}`
+  const server = spawn(bin, [], {
+    env: {
+      ...process.env,
+      ADDR: addr,
+      ICE_SERVERS: '[]',
+      TURN_URLS: `turn:${host}:3488?transport=udp`,
+      TURN_SECRET: secret,
+    },
+    stdio: 'ignore',
+  })
+  const allocations = () => (readFileSync(log, 'utf8').match(/ALLOCATE processed, success/g) ?? []).length
+  try {
+    for (let i = 0; i < 50 && !((await healthy(site)) && (await turnAnswers(host, 3488))); i++) {
+      await new Promise((r) => setTimeout(r, 100))
+    }
+
+    const before = allocations()
+    const relaySender = await newPage(browser, { relay: true })
+    await relaySender.goto(site)
+    await (await relaySender.$('.dropzone input[type=file]')).uploadFile(file.path)
+    await relaySender.waitForFunction(() => document.querySelector('.link-field')?.value.includes('#'))
+    const link = await relaySender.$eval('.link-field', (el) => el.value)
+    const into = join(dir, 'through-the-relay')
+    const receiver = tool(['receive', link, '--yes', '--out', into])
+    assert.equal(await receiver.exited, 0)
+    assert.deepEqual(tree(into), [[file.name, file.sha]])
+    assert.ok(allocations() > before, 'the relay gave out no session')
+    ok('a browser that can only use the relay sent to the app through it')
+
+    const middle = allocations()
+    const sender = tool(['send', '--site', site, '--once', file.path])
+    const url = (await sender.next((e) => e.event === 'link')).url
+    const relayReceiver = await newPage(browser, { relay: true })
+    await relayReceiver.goto(url)
+    await headingContains(relayReceiver, 'your file is here', 60_000)
+    await relayReceiver.click('.button--primary')
+    assert.equal(sha256(await downloadReceived(relayReceiver)), file.sha)
+    assert.equal(await sender.exited, 0)
+    assert.ok(allocations() > middle, 'the relay gave out no session')
+    ok('and received from the app through it')
+  } finally {
+    server.kill()
+    turn.kill()
+    try {
+      process.kill(Number(readFileSync(join(dir, 'turn.pid'), 'utf8')))
+    } catch {
+      // Gone already.
+    }
+  }
+}
+
+async function healthy(site) {
+  try {
+    return (await fetch(`${site}/healthz`)).ok
+  } catch {
+    return false
+  }
+}
+
+/** Whether coturn answers a request for a relay (with "401": no credentials). */
+function turnAnswers(host, port) {
+  return new Promise((resolve) => {
+    const socket = createSocket('udp4')
+    const head = Buffer.alloc(20)
+    head.writeUInt16BE(0x0003, 0)
+    head.writeUInt32BE(0x2112a442, 4)
+    randomBytes(12).copy(head, 8)
+    const timer = setTimeout(() => {
+      socket.close()
+      resolve(false)
+    }, 500)
+    socket.on('message', () => {
+      clearTimeout(timer)
+      socket.close()
+      resolve(true)
+    })
+    socket.send(head, port, host)
+  })
+}
+
+console.log('native app')
+const browser = await launch()
+const { dir, cleanup } = scratchDir()
+
+try {
+  // A browser shares; the app receives.
+  const big = makeFile(dir, 'sample.bin', SIZE)
+  const notes = makeFile(dir, 'notes.txt', 1500)
+  const empty = makeFile(dir, 'empty.dat', 0)
+  const sender = await newPage(browser)
+  const link = await shareLink(sender, [big.path, notes.path, empty.path])
+  const into = join(dir, 'from-browser')
+  const started = Date.now()
+  const receiver = tool(['receive', link, '--yes', '--out', into])
+  const offer = await receiver.next((e) => e.event === 'offer')
+  assert.deepEqual(
+    offer.files.map((f) => [f.name, f.size]),
+    [big, notes, empty].map((f) => [f.name, f.size]),
+  )
+  assert.equal(await receiver.exited, 0)
+  assert.deepEqual(
+    tree(into),
+    [big, notes, empty].map((f) => [f.name, f.sha]).sort(),
+  )
+  ok(`the app received three files from a browser, one empty, ${(SIZE / 1e6).toFixed(1)} MB in all, in ${((Date.now() - started) / 1000).toFixed(1)}s`)
+  await sender.waitForSelector('.recipient--delivered', { timeout: 10_000 })
+  ok('and the browser shows them delivered')
+
+  // A folder keeps its folders.
+  const trip = join(dir, 'Trip')
+  mkdirSync(join(trip, 'Day 1'), { recursive: true })
+  const inTrip = [makeFile(trip, 'plan.txt', 900), makeFile(join(trip, 'Day 1'), 'beach.raw', 250_000)]
+  const folderSender = await newPage(browser)
+  const folderLink = await shareLink(folderSender, [trip], 'input[aria-label="Choose a folder to share with a link"]')
+  const folderInto = join(dir, 'folder-from-browser')
+  const folderReceiver = tool(['receive', folderLink, '--yes', '--out', folderInto])
+  assert.equal(await folderReceiver.exited, 0)
+  assert.deepEqual(tree(folderInto), [
+    [join('Trip', 'Day 1', 'beach.raw'), inTrip[1].sha],
+    [join('Trip', 'plan.txt'), inTrip[0].sha],
+  ])
+  ok('a folder from a browser arrived with its folders')
+
+  // A wrong key: the offer doesn't open, and the app says so.
+  const wrong = tool(['receive', link.replace(/#.*/, `#${'A'.repeat(22)}`), '--yes', '--out', join(dir, 'wrong')])
+  assert.equal((await wrong.next((e) => e.event === 'error')).error, 'bad-key')
+  assert.notEqual(await wrong.exited, 0)
+  ok('a link with the wrong key is refused')
+
+  // The app shares; a browser receives.
+  const appSender = tool(['send', '--site', BASE, '--once', big.path])
+  const { url } = await appSender.next((e) => e.event === 'link')
+  assert.match(url, /\/[a-z2-9]{5}#[A-Za-z0-9_-]{22}$/)
+  const browserReceiver = await newPage(browser)
+  await browserReceiver.goto(url)
+  await headingContains(browserReceiver, 'your file is here')
+  assert.equal(await browserReceiver.$eval('.slot__name', (el) => el.textContent), 'sample.bin')
+  const sentAt = Date.now()
+  await browserReceiver.click('.button--primary')
+  assert.equal(sha256(await downloadReceived(browserReceiver)), big.sha)
+  ok(`a browser received ${(SIZE / 1e6).toFixed(1)} MB from the app in ${((Date.now() - sentAt) / 1000).toFixed(1)}s`)
+  assert.equal(await appSender.exited, 0)
+  assert.ok(appSender.events.some((e) => e.event === 'peer' && e.phase === 'delivered'))
+  ok('and the app saw it delivered, and stopped (--once)')
+
+  // Several files, an empty one and a folder from the app: one ZIP, folders kept.
+  const several = tool(['send', '--site', BASE, '--once', notes.path, empty.path, trip])
+  const severalLink = (await several.next((e) => e.event === 'link')).url
+  const zipReceiver = await newPage(browser)
+  await zipReceiver.goto(severalLink)
+  await headingContains(zipReceiver, 'your file is here')
+  assert.equal(await zipReceiver.$eval('.slot__name', (el) => el.textContent), '4 files')
+  await zipReceiver.click('.button--primary')
+  const inZip = unzip(await downloadReceived(zipReceiver))
+    .map((e) => [e.name, sha256(e.data)])
+    .sort()
+  assert.deepEqual(inZip, [
+    ['Trip/Day 1/beach.raw', inTrip[1].sha],
+    ['Trip/plan.txt', inTrip[0].sha],
+    ['empty.dat', empty.sha],
+    ['notes.txt', notes.sha],
+  ])
+  assert.equal(await several.exited, 0)
+  ok('four files from the app, one empty and two in folders, arrived in one ZIP with their folders')
+
+  // A message.
+  const message = 'سلام! The Wi-Fi password is 7f3a-91.'
+  const texter = tool(['send', '--site', BASE, '--once', '--text', message])
+  const textLink = (await texter.next((e) => e.event === 'link')).url
+  const reader = await newPage(browser)
+  await reader.goto(textLink)
+  await headingContains(reader, 'Your text is here')
+  assert.equal(await reader.$eval('.text-card p', (el) => el.textContent), message)
+  assert.equal(await texter.exited, 0)
+  ok('a message from the app arrived exactly as written')
+
+  // A browser with the wrong key, against the app.
+  const guarded = tool(['send', '--site', BASE, big.path])
+  const guardedLink = (await guarded.next((e) => e.event === 'link')).url
+  const wrongBrowser = await newPage(browser)
+  await wrongBrowser.goto(guardedLink.replace(/#.*/, `#${'A'.repeat(22)}`))
+  await headingContains(wrongBrowser, 'doesn’t match')
+  guarded.kill()
+  assert.equal(await guarded.exited, 0)
+  ok('a browser with the wrong key is refused by the app’s link too')
+
+  // The app to the app.
+  const appToApp = tool(['send', '--site', BASE, '--once', big.path, trip, '--text', message])
+  const appLink = (await appToApp.next((e) => e.event === 'link')).url
+  const appInto = join(dir, 'from-app')
+  const appReceiver = tool(['receive', appLink, '--yes', '--out', appInto])
+  const appOffer = await appReceiver.next((e) => e.event === 'offer')
+  assert.equal(appOffer.text, message)
+  assert.equal(await appReceiver.exited, 0)
+  assert.equal(await appToApp.exited, 0)
+  assert.deepEqual(tree(appInto), [
+    [join('Trip', 'Day 1', 'beach.raw'), inTrip[1].sha],
+    [join('Trip', 'plan.txt'), inTrip[0].sha],
+    ['sample.bin', big.sha],
+  ])
+  ok('the app sent files, folders and a message to another app')
+
+  await relayChecks(big)
+
+  // The app stopped sharing that link once it was delivered (--once): it's gone.
+  const late = tool(['receive', appLink, '--yes', '--out', join(dir, 'late')])
+  assert.equal((await late.next((e) => e.event === 'error')).error, 'gone')
+  assert.notEqual(await late.exited, 0)
+  ok('a link the app stopped sharing is gone')
+
+  console.log('  all native app checks passed\n')
+} finally {
+  await browser.close()
+  cleanup()
+}

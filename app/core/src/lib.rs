@@ -2,16 +2,28 @@
 //! `docs/PROTOCOL.md` describes it, checked against the worked examples the
 //! web app's own code makes (`protocol/vectors/`).
 //!
-//! So far the parts that are bytes and arithmetic: data channel frames and
-//! acknowledgements, offers and the paths a receiver uses, link keys and the
-//! sealing of link-mode frames, and nearby mode's short code. Connections and
-//! the transfer itself come next.
+//! - The parts that are bytes and arithmetic: data channel frames and
+//!   acknowledgements ([`frame`]), offers and the paths a receiver uses
+//!   ([`offer`]), link keys ([`link`]), link mode's sealed frames
+//!   ([`crypto`], [`codec`]) and nearby mode's short code ([`sas`]).
+//! - The transfer, without any I/O of its own ([`transfer`]): what the
+//!   receiving side and the sending side do with each frame.
+//! - Files on disk to send, and a folder to receive into ([`files`]).
+//! - The connection: the server's signaling, its ICE servers and a WebRTC
+//!   connection that brings in the relay only when it must ([`net`]).
+//! - Link mode, both ends ([`share`], [`receive`]).
 
+pub mod codec;
 pub mod crypto;
+pub mod files;
 pub mod frame;
 pub mod link;
+pub mod net;
 pub mod offer;
+pub mod receive;
 pub mod sas;
+pub mod share;
+pub mod transfer;
 
 use std::fmt;
 
@@ -52,4 +64,19 @@ pub(crate) fn utf16_prefix(text: &str, n: usize) -> &str {
         }
     }
     text
+}
+
+/// Random bytes from the system.
+pub(crate) fn random<const N: usize>() -> [u8; N] {
+    let mut bytes = [0u8; N];
+    getrandom::fill(&mut bytes).expect("the system has randomness");
+    bytes
+}
+
+/// Milliseconds since 1970, as JavaScript's `Date.now()`.
+pub(crate) fn now_ms() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as f64)
+        .unwrap_or(0.0)
 }

@@ -2,7 +2,7 @@ BIN := bin/yourfile-here
 VERSION := $(shell cat VERSION)
 E2E_ADDR := 127.0.0.1:18080
 
-.PHONY: all web build run test e2e clean
+.PHONY: all web build run test app e2e clean
 
 all: build
 
@@ -19,6 +19,11 @@ run: build
 test:
 	cd server && go vet ./... && go test -race ./...
 	cd web && npm run typecheck && npm run -s i18n && npm run -s unit
+
+# The app's core and its command-line tool (app/, Rust), which e2e/native.mjs
+# runs against the web app: make app && make e2e E2E_SUITES=native.
+app:
+	cd app && cargo build --release -p yourfile-cli
 
 # Two headless Chrome tabs, one real WebRTC transfer. Needs Chrome (CHROME_PATH).
 # E2E_SUITES runs only those (make e2e E2E_SUITES="link relay"), as CI's

@@ -24,9 +24,10 @@ export async function launch() {
 
 /**
  * A page that can't open save dialogs (headless) and records what it would
- * have downloaded in window.__saved. `name` presets the nearby device name.
+ * have downloaded in window.__saved. `name` presets the nearby device name;
+ * `relay` makes its connections use TURN only (FORCE_RELAY does it for every page).
  */
-export async function newPage(context, { name } = {}) {
+export async function newPage(context, { name, relay = FORCE_RELAY } = {}) {
   const page = await context.newPage()
   // Desktop width: the side rail instead of the floating tab bar, which would
   // sit over whatever a test clicks near the bottom of a short window.
@@ -65,7 +66,7 @@ export async function newPage(context, { name } = {}) {
         window.RTCPeerConnection.generateCertificate = Native.generateCertificate.bind(Native)
       }
     },
-    FORCE_RELAY,
+    relay,
     name ?? null,
   )
   return page
