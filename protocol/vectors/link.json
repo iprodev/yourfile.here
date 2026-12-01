@@ -1,0 +1,108 @@
+{
+  "link": {
+    "url": "https://yourfile.here/a8d6w#EBESExQVFhcYGRobHB0eHw",
+    "code": "a8d6w",
+    "key": "101112131415161718191a1b1c1d1e1f"
+  },
+  "salt": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+  "info": "yourfile.here/v1 session",
+  "sessionKey": "4cf7ad72430babc9c746fbd2ed0c767f",
+  "sealed": [
+    {
+      "name": "sender to receiver",
+      "direction": 1,
+      "frames": [
+        {
+          "counter": 0,
+          "nonce": "000000010000000000000000",
+          "plain": "03",
+          "sealed": "af464d92ad2a3b5a1f95710122d28d6d96"
+        },
+        {
+          "counter": 1,
+          "nonce": "000000010000000000000001",
+          "plain": "1001",
+          "sealed": "009fd39758128fe383d33b1971a148d4f9fd"
+        },
+        {
+          "counter": 2,
+          "nonce": "000000010000000000000002",
+          "plain": "0400000002000102030405060708090a0b0c0d0e0f10111213",
+          "sealed": "135dd76daa5f858ecbe87f98b1242c519d08758d19ed59e06166cd440cd12f9c0f31f6b14e889d5afd"
+        }
+      ]
+    },
+    {
+      "name": "receiver to sender",
+      "direction": 2,
+      "frames": [
+        {
+          "counter": 0,
+          "nonce": "000000020000000000000000",
+          "plain": "03",
+          "sealed": "aced160b2600a5d107ee70cc2986803097"
+        },
+        {
+          "counter": 1,
+          "nonce": "000000020000000000000001",
+          "plain": "1001",
+          "sealed": "fc93a4e281c2c0b1d5e0e87ffa12e1ab6a77"
+        },
+        {
+          "counter": 2,
+          "nonce": "000000020000000000000002",
+          "plain": "0400000002000102030405060708090a0b0c0d0e0f10111213",
+          "sealed": "a55aedca39598d4ef1b9e18569c958bc43a86305bb8862f85b76e26a531517fc1ca11b8d198076b8a5"
+        }
+      ]
+    },
+    {
+      "name": "lane 1, sender to receiver",
+      "direction": 257,
+      "frames": [
+        {
+          "counter": 0,
+          "nonce": "000001010000000000000000",
+          "plain": "03",
+          "sealed": "f1f7dd114965e0e4aca0f337c35c843543"
+        },
+        {
+          "counter": 1,
+          "nonce": "000001010000000000000001",
+          "plain": "1001",
+          "sealed": "a3ef142376a0569e80976970e80dc177c75f"
+        },
+        {
+          "counter": 2,
+          "nonce": "000001010000000000000002",
+          "plain": "0400000002000102030405060708090a0b0c0d0e0f10111213",
+          "sealed": "b24c1e25b1c3c157c5850fcf3a5284dcc6ee5ef5f5096c0f250aec09a5bb91de859528cfe2af036059"
+        }
+      ]
+    },
+    {
+      "name": "lane 7, receiver to sender",
+      "direction": 519,
+      "frames": [
+        {
+          "counter": 0,
+          "nonce": "000002070000000000000000",
+          "plain": "03",
+          "sealed": "ec649026548531e4e5b135c4e73dbe4f61"
+        },
+        {
+          "counter": 1,
+          "nonce": "000002070000000000000001",
+          "plain": "1001",
+          "sealed": "0fb25dcff3a4a89a62883d1af69dbce66122"
+        },
+        {
+          "counter": 2,
+          "nonce": "000002070000000000000002",
+          "plain": "0400000002000102030405060708090a0b0c0d0e0f10111213",
+          "sealed": "ec46223cfd603b5407178669f1a5c011f8502964c6d4ea19b0ab240f0218bce93bb36d603ec6249693"
+        }
+      ]
+    }
+  ]
+}

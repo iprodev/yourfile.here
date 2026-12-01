@@ -306,8 +306,11 @@ web/
   src/lib/preview.ts what link previews say, translated with the rest (the build writes og.json)
   src/lib/relay.ts   this device's own relay: settings, how connections use it, Test, setup links
   src/i18n/          translations, one catalog per language (checked by scripts/i18n.mjs)
-  test/              unit tests of the transfer protocol (scripts/unit.mjs builds and runs them)
+  test/              unit tests of the transfer protocol (scripts/unit.mjs builds and runs them);
+                     vectors.test.ts makes protocol/vectors/ and checks it
   e2e/               end-to-end tests in real browsers
+app/                 the native app: core/ is its Rust core, checked against protocol/vectors/
+protocol/vectors/    worked examples of the protocol (docs/PROTOCOL.md), shared by web/ and app/
 deploy/              coturn config and the nginx site template
 tools/netsim/        a path with delay, loss and a line speed, for web/e2e/relay-bench.mjs and lanes-bench.mjs
 docker-compose.yml   app + coturn, hardened and isolated
@@ -323,5 +326,6 @@ The release workflow checks that the tag matches `VERSION`, builds the web app a
 
 ## Roadmap
 
+- The native app (`app/`): a Rust core and a Flutter interface, speaking `docs/PROTOCOL.md` with browsers, and QUIC between apps
 - QR codes for pairing codes and rooms (share links and Connect offline already have them)
 - Streaming downloads in Firefox and Safari through a service worker

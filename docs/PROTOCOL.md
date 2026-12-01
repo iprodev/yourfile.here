@@ -1,0 +1,133 @@
+# yourfile.here protocol, version 1
+
+What a client needs to speak to the server and to the other device, so that one not written in this repository's TypeScript (the app's Rust core, `app/`) can send to and receive from the web app. It describes what the web app does today; where the two differ, the web app wins and this document is wrong.
+
+`protocol/vectors/` holds worked examples made by the TypeScript code itself (`web/test/vectors.test.ts`): frames, acknowledgements, offers, encryption and the short code. That test fails when the code no longer makes the same bytes, and the app's core checks itself against the same files, so the two can't drift apart unnoticed. To change the protocol on purpose, change this document and the code, then remake the vectors with `UPDATE_VECTORS=1 npm --prefix web run unit`.
+
+Byte order is big-endian throughout. "base64url" is RFC 4648 §5 without padding.
+
+## Two modes
+
+- **Link**: a sender gets a short link, `https://yourfile.here/<code>#<key>`. Whoever opens it receives. `code` is 5 characters from `23456789abcdefghjkmnpqrstuvwxyz` (the server's `CODE_LENGTH`; a client accepts 3 to 12); `key` is 16 random bytes in base64url (22 characters). The key is after the `#`, so it never reaches the server; the file is encrypted with keys made from it (below), on top of the connection's own DTLS.
+- **Nearby**: devices on one network (or paired, or in a room) see each other, and one sends to another. Nothing on top of DTLS; instead both screens show a six-digit code made from both connections' certificates, which people compare (below).
+
+Both end up in the same place: a WebRTC connection between the two devices, one data channel carrying the transfer's frames, and up to 7 more connections ("lanes") on a slow path.
+
+## The server
+
+Everything goes to the site's own address (`https://yourfile.here`, or a copy's). A WebSocket from outside a browser sends no `Origin` header, or the site's own; any other origin is refused. Messages both ways are JSON objects with a `type`, at most 64 KiB. The server charges every message against a per-connection budget and closes the socket (policy violation) when it runs out, so a client sends signals as they come and pings no more than every 20 seconds (`{"type":"ping"}`, answered `{"type":"pong"}`). A socket silent for 45 seconds is dead: make a new one.
+
+### ICE servers
+
+`GET /api/config` returns `{"iceServers": [...], "laneServers": [...]}`, both lists of `RTCIceServer` (`urls`, and `username`/`credential` for TURN). `iceServers` is STUN and the site's TURN relay; `laneServers` (absent when there is none) is the second relay that only lanes use, so lanes never take the places main connections need. TURN credentials expire (they are time-limited, signed by the server): fetch them again for a new connection when the last fetch is over 5 minutes old.
+
+### Link mode: `GET /ws?role=…`
+
+Sender: `/ws?role=sender`. The server answers `{"type":"room","code":"…","token":"…","peers":[]}`. `token` lets the sender take the same link back after its socket drops (`/ws?role=sender&code=<code>&token=<token>`; then `peers` lists the recipients still there). Then, per recipient:
+
+- `{"type":"peer-joined","peer":"<id>"}` / `{"type":"peer-left","peer":"<id>"}`
+- `{"type":"signal","from":"<id>","data":{…}}` from a recipient; the sender sends `{"type":"signal","to":"<id>","data":{…}}`.
+- `{"type":"stop"}` from the sender ends the link at once (Stop sharing). So does `POST /api/link/end` with form fields `code` and `token`, for a page that is closing.
+
+Recipient: `/ws?role=receiver&code=<code>`, or after a drop `&peer=<id>&ptoken=<token>` to keep its place. The server answers `{"type":"joined","peer":"<id>","token":"…"}`, or one of `gone` (no such link, or it ended), `full`, `limited` (too many wrong codes from this network), `wait` (the server has just restarted and the sender may come back; a `joined` follows if it does). Later: `sender-away` (the sender's socket dropped), `sender-back`, `sender-left` (the link ended). A recipient sends `{"type":"signal","data":{…}}` without `to`.
+
+### Nearby mode: `GET /ws/nearby`
+
+On open the client sends `{"type":"hello","name":"…","device":"desktop|mobile|tablet","platform":"…","tag":"…","pairKeys":[…]}`, and after a dropped socket also the `id` and `token` it was given, to keep its id. `platform` is one of `iphone ipad android mac windows linux chromeos`; `tag` is random per start, so the same device seen twice is recognised. The server answers `{"type":"welcome","peer":"<id>","token":"…"}` and keeps sending `{"type":"peers","peers":[{"id","name","device","platform","tag","via":["network"|"paired"|"room"],"room"}]}`.
+
+Other messages: `rename` (`name`), `pair-keys`, `pair-start` / `pair-cancel` / `pair-join` (`code`, six ASCII digits) answered with `pair-code` (`code`, `expiresIn`), `paired` (`key`, `name`) or `pair-error`; `room-create`, `room-join` (`code`), `room-leave`, answered with `room` or `room-error`. A transfer's setup goes as `{"type":"signal","to":"<id>","data":{…}}` and arrives as `{"type":"signal","from":"<id>","data":{…}}`.
+
+A device "near" this one is one listed with `via` containing `network`: on the same network as far as the server can tell.
+
+## The connection
+
+The sending side always makes the WebRTC offer. Signals (`data` above) are:
+
+- `{"sdp":{"type":"offer"|"answer","sdp":"…"}}`, with `"retry":true` on an offer that restarts ICE to try again for a direct path rather than to bring in the relay;
+- `{"candidate":{…RTCIceCandidateInit…}}`, or `{"candidate":null}` at the end of gathering (trickle ICE);
+- in nearby mode every signal also carries `"sid"`, the transfer's id, chosen by the sender; a new `sid` with an offer is a new transfer. Lane signals (below) carry `"lane"`.
+
+Relays come in late. A connection starts with STUN only (and a relay of the person's own, if they set one). If it hasn't connected 4 seconds after the answer, and no address pair is getting answers (between near devices: is still being tried; through a relay of one's own: is still being tried, for up to 20 seconds), the offering side adds the site's TURN servers and restarts ICE; the answering side, given that restart offer, adds them too. 20 seconds after that a connection that hasn't connected has failed. Once connected, a connection that drops is restarted by the offering side every 5 seconds for up to 2 minutes; the data channel and the transfer wait meanwhile.
+
+To a device that isn't near, a client sends no candidate of its own local addresses: host candidates are dropped unless they are `.local` names, and a server-reflexive candidate's `raddr`/`rport` become `0.0.0.0 0` (or `:: 0`).
+
+**One certificate.** All of a device's connections in a transfer use one DTLS certificate (ECDSA P-256): the lanes check that their other end has the same certificate fingerprint as the main connection's, and nearby's short code is made from the fingerprints. A fingerprint is written as in SDP's `a=fingerprint`: the hash name in lower case, a space, the hash in upper-case hex pairs joined by colons (`sha-256 AB:CD:…`).
+
+## Data channels
+
+One reliable, ordered channel per transfer, opened by the sender: label `file` (link mode) or `nearby` (nearby mode). Every message is binary. Its first byte is the frame type:
+
+| Type | Name | Direction | Payload |
+|---|---|---|---|
+| `0x00` | Hello | sender → | 16-byte salt (link mode only, never sealed) |
+| `0x01` | Offer | sender → | UTF-8 JSON (below) |
+| `0x02` | Chunk | sender → | file bytes |
+| `0x03` | End | sender → | none |
+| `0x04` | Part | sender → | u32 chunk number, then file bytes |
+| `0x10` | Accept | ← receiver | one byte of flags: `0x01` = it takes Parts |
+| `0x11` | Ack | ← receiver | below |
+| `0x12` | Done | ← receiver | none |
+| `0x13` | Decline | ← receiver | none |
+| `0x20` | Commit | both | 32 bytes (nearby only, never sealed) |
+| `0x21` | Reveal | both | 32 bytes (nearby only, never sealed) |
+
+Unknown types are ignored.
+
+### Offer
+
+`{"files":[{"name","size","type","lastModified"}],"text":"…"}`. `name` is a file's name, or for a file in a folder its path with `/` (`Photos/2026/a.jpg`). `size` is a whole number of bytes; `lastModified` is milliseconds since 1970; `text` is a message, with or without files. At most 1000 files and 20 000 characters of text, and the whole frame must fit in one message (the peer's SCTP limit less 64 bytes). A receiver cleans every path before using it (`cleanFilePath`: drops empty, `.` and `..` parts, replaces control characters, `/` and `\` in a part with `_`, trims each part to 200 characters, keeps at most 16 parts) and refuses an offer whose sizes aren't safe integers or add up to more than 2^53 − 1. An offer with no files is a message: the receiver answers Done at once.
+
+### The transfer
+
+```
+sender                                   receiver
+  Offer  ───────────────────────────────►
+         ◄─────────────── Accept(0x01)   (or Decline)
+  Part 0, Part 1, … ────────────────────►
+         ◄────────────────────────── Ack  (now and then)
+  End  ─────────────────────────────────►
+         ◄───────────────────────── Done
+```
+
+The files' bytes, in the offer's order, are cut into chunks of at most `min(65536, maxMessage − 64)` bytes (at least 1024), where `maxMessage` is the peer's SCTP limit. A chunk never spans two files; an empty file has none. Chunks are numbered from 0 across the whole transfer.
+
+A receiver that sets flag `0x01` in Accept gets **Part** frames: the chunk number, then its bytes. Parts can arrive out of order (they also come over lanes) and more than once (the sender sends one again that seems stuck). The receiver writes them in order, keeps those that come early, at most 512 chunks ahead of what it has written, ignores ones it already has, and is done when every byte has arrived, even before End. Without the flag the sender sends **Chunk** frames, in order, on this channel only. End means every chunk has been sent at least once.
+
+**Ack**: `[u32 chunks][f64 bytes]`, the chunks written in order and their bytes, then from 0.6.3 a report: `[f64 arrived][u8 n]` and `n` × `[u8 channel][u32 parts]`, the bytes that have arrived (written, or waiting for an earlier chunk) and the Parts that have come on each channel, duplicates included (the main channel is 0, lanes by their number). Since every channel is ordered, that count tells the sender which of the parts it sent on a channel have arrived. A receiver acknowledges every 16 Chunks; with Parts, after every 4 arrivals or 4 chunks written. A sender reads the first 12 bytes and ignores a report it doesn't understand. It keeps at most 256 chunks unacknowledged.
+
+The sender sends each part once, and again only when it seems stuck behind others on a channel that has stalled; how it decides is its own business, but it must not make a receiver hold more than 512 chunks ahead.
+
+### Link mode: encryption
+
+The sender sends **Hello** with a random 16-byte salt as soon as the channel opens. Both sides derive the session key:
+
+```
+session = HKDF-SHA256(ikm = link key, salt = salt, info = "yourfile.here/v1 session") → 16 bytes, AES-128-GCM
+```
+
+Every frame after Hello, both ways, is sealed: AES-128-GCM with that key, no associated data, the 12-byte nonce `[u32 direction][u64 counter]`. Directions: sender → receiver 1, receiver → sender 2; on lane `n`, `0x100 + n` and `0x200 + n`. Each direction's counter starts at 0 and goes up by one per frame, so a frame that is lost, repeated or reordered fails to open, and the connection fails. A wrong key shows as the first sealed frame (the Offer) failing to open. A sealed frame is its plaintext's length plus 16.
+
+### Nearby mode: the short code
+
+Frames go in the clear (DTLS encrypts the channel). Before anything else, each side picks a random 32-byte nonce and commits to it:
+
+1. The sender sends **Commit**: SHA-256 of its nonce.
+2. The receiver, given that, sends its own Commit, then **Reveal**: its nonce.
+3. The sender, given the receiver's Commit, sends Reveal too. Each side checks the other's nonce against its commitment (a mismatch means tampering: stop).
+4. Both compute `SHA-256("yourfile.here/sas/v1|" + offererFingerprint + "|" + answererFingerprint + "|" + offererNonce + answererNonce)` (the text in UTF-8, the nonces as bytes; the offerer is the sender), take its first four bytes as a u32, modulo 1 000 000, as six digits with leading zeros, shown as `123 456`.
+
+The receiver only answers the sender's Commit, never speaks first: a message sent the moment a channel appears can be lost. People compare the two codes; the Offer follows.
+
+## Lanes
+
+On a path that isn't local (through a relay, or over the internet), a sender with at least 4 MiB still to send opens up to 7 more connections, 1.5 seconds after Accept, if the receiver's Accept had flag `0x01`. Each is a new WebRTC connection with one ordered data channel, label `lane`, made by the sender. Its signals go through the same signaling as the main connection's, each with `"lane": n` (1 to 7): `{"lane":n,"sdp":…}`, `{"lane":n,"candidate":…}`, or from the receiver `{"lane":n,"refuse":true}` when it won't take it (not accepting, or the certificate differs). Candidates follow the description they belong to, never before it.
+
+Both sides check that a lane's other end has the main connection's certificate fingerprint; one that doesn't is dropped. A lane uses STUN only, unless the main connection goes through a relay: then the lanes' relay (`laneServers`), or only the person's own relay when the main connection goes through that. A lane that hasn't opened in 15 seconds is dropped. Lanes carry only Part frames, sender to receiver, sealed in link mode with the lane's own directions. Anything a lane carried that wasn't acknowledged goes again on the others when it closes.
+
+## Not covered yet
+
+Offline mode (two devices connected by scanning each other's QR codes, no server), resuming a transfer after a page reloads, and the relay of one's own (`docs/ARCHITECTURE.md`, its setup links included) are the web app's; the app's core doesn't speak them yet, and this document will describe them when it does.
+
+## Versions
+
+This is version 1. A change that an older client can't ignore needs a new version, said in the hello (nearby) and the signals (link) so that each side can tell what the other speaks; nothing says so yet, because everything here is what version 1 clients already do. Additions an older client ignores (a new flag in Accept, a longer Ack) don't.

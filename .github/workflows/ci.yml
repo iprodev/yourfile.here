@@ -115,6 +115,26 @@ jobs:
           done
           docker rm -f turn-test
 
+  # The app's core (app/), against the same protocol vectors the web app's
+  # unit tests make (protocol/vectors/).
+  core:
+    name: App core
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+
+      - name: Format, lint and test
+        working-directory: app
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
   # Real browsers, real transfers. The suites run in parallel jobs, about as
   # long as each other, rather than one after another: the wait is the
   # slowest job's, not the sum.

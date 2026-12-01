@@ -280,15 +280,7 @@ export class NearbySession {
     const sender = this.opts.role === 'sender'
     const [fpOfferer, fpAnswerer] = sender ? [local, remote] : [remote, local]
     const [nOfferer, nAnswerer] = sender ? [this.nonce, theirNonce] : [theirNonce, this.nonce]
-    const label = new TextEncoder().encode(`yourfile.here/sas/v1|${fpOfferer}|${fpAnswerer}|`)
-    const input = new Uint8Array(label.length + 2 * NONCE_BYTES)
-    input.set(label)
-    input.set(nOfferer, label.length)
-    input.set(nAnswerer, label.length + NONCE_BYTES)
-    const digest = await sha256(input)
-    const n = new DataView(digest.buffer).getUint32(0) % 1_000_000
-    const digits = n.toString().padStart(6, '0')
-    return `${digits.slice(0, 3)} ${digits.slice(3)}`
+    return shortCode(fpOfferer, fpAnswerer, nOfferer, nAnswerer)
   }
 
   private async verified(code: string): Promise<void> {
@@ -397,6 +389,22 @@ export class NearbySession {
     this.opts.onError(kind)
     this.close()
   }
+}
+
+/**
+ * The code both screens show (docs/PROTOCOL.md, "the short code"): from both
+ * connections' certificate fingerprints and both nonces, offerer's first.
+ */
+export async function shortCode(fpOfferer: string, fpAnswerer: string, nOfferer: Bytes, nAnswerer: Bytes): Promise<string> {
+  const label = new TextEncoder().encode(`yourfile.here/sas/v1|${fpOfferer}|${fpAnswerer}|`)
+  const input = new Uint8Array(label.length + nOfferer.length + nAnswerer.length)
+  input.set(label)
+  input.set(nOfferer, label.length)
+  input.set(nAnswerer, label.length + nOfferer.length)
+  const digest = await sha256(input)
+  const n = new DataView(digest.buffer).getUint32(0) % 1_000_000
+  const digits = n.toString().padStart(6, '0')
+  return `${digits.slice(0, 3)} ${digits.slice(3)}`
 }
 
 async function sha256(data: Bytes): Promise<Bytes> {

@@ -1,0 +1,124 @@
+{
+  "valid": [
+    {
+      "json": "{\"files\":[{\"name\":\"a.txt\",\"size\":5,\"type\":\"text/plain\",\"lastModified\":1700000000000}]}",
+      "offer": {
+        "files": [
+          {
+            "name": "a.txt",
+            "size": 5,
+            "type": "text/plain",
+            "lastModified": 1700000000000
+          }
+        ]
+      }
+    },
+    {
+      "json": "{\"files\":[{\"name\":\"Photos/2026/b.jpg\",\"size\":0,\"type\":\"image/jpeg\",\"lastModified\":1}],\"text\":\"hej\"}",
+      "offer": {
+        "files": [
+          {
+            "name": "Photos/2026/b.jpg",
+            "size": 0,
+            "type": "image/jpeg",
+            "lastModified": 1
+          }
+        ],
+        "text": "hej"
+      }
+    },
+    {
+      "json": "{\"files\":[],\"text\":\"only a message\"}",
+      "offer": {
+        "files": [],
+        "text": "only a message"
+      }
+    },
+    {
+      "json": "{\"files\":[{\"name\":\"../../etc/./passwd\",\"size\":1,\"type\":\"\",\"lastModified\":2}]}",
+      "offer": {
+        "files": [
+          {
+            "name": "etc/passwd",
+            "size": 1,
+            "type": "",
+            "lastModified": 2
+          }
+        ]
+      }
+    },
+    {
+      "json": "{\"files\":[{\"name\":\"x\",\"size\":9007199254740991,\"type\":\"tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\",\"lastModified\":3}]}",
+      "offer": {
+        "files": [
+          {
+            "name": "x",
+            "size": 9007199254740991,
+            "type": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+            "lastModified": 3
+          }
+        ]
+      }
+    }
+  ],
+  "invalid": [
+    "{\"files\":[]}",
+    "{\"files\":[{\"name\":\"a\",\"size\":-1,\"type\":\"\",\"lastModified\":1}]}",
+    "{\"files\":[{\"name\":\"a\",\"size\":1.5,\"type\":\"\",\"lastModified\":1}]}",
+    "{\"files\":[{\"name\":\"a\",\"size\":1e400,\"type\":\"\",\"lastModified\":1}]}",
+    "{\"files\":[{\"size\":1,\"type\":\"\",\"lastModified\":1}]}",
+    "{\"files\":[{\"name\":\"a\",\"size\":9007199254740991,\"type\":\"\",\"lastModified\":1},{\"name\":\"b\",\"size\":1,\"type\":\"\",\"lastModified\":1}]}",
+    "{\"text\":\"no files list\"}",
+    "not json"
+  ],
+  "paths": [
+    [
+      "a.txt",
+      "a.txt"
+    ],
+    [
+      "Photos/2026/a.jpg",
+      "Photos/2026/a.jpg"
+    ],
+    [
+      "../secret",
+      "secret"
+    ],
+    [
+      "./a/../b/./c",
+      "a/b/c"
+    ],
+    [
+      "/abs/path",
+      "abs/path"
+    ],
+    [
+      "tab\there",
+      "tab_here"
+    ],
+    [
+      "back\\slash",
+      "back_slash"
+    ],
+    [
+      "...",
+      "_"
+    ],
+    [
+      "  spaced  /  name ",
+      "spaced/name"
+    ],
+    [
+      "",
+      "file"
+    ],
+    [
+      "d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/file",
+      "d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/file"
+    ],
+    [
+      "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.bin",
+      "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+    ]
+  ]
+}

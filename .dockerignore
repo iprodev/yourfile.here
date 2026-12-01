@@ -4,3 +4,5 @@ server/public/*
 !server/public/.gitkeep
 .git
 .env
+app
+protocol
