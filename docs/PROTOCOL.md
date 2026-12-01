@@ -11,7 +11,7 @@ Byte order is big-endian throughout. "base64url" is RFC 4648 §5 without padding
 - **Link**: a sender gets a short link, `https://yourfile.here/<code>#<key>`. Whoever opens it receives. `code` is 5 characters from `23456789abcdefghjkmnpqrstuvwxyz` (the server's `CODE_LENGTH`; a client accepts 3 to 12); `key` is 16 random bytes in base64url (22 characters). The key is after the `#`, so it never reaches the server; the file is encrypted with keys made from it (below), on top of the connection's own DTLS.
 - **Nearby**: devices on one network (or paired, or in a room) see each other, and one sends to another. Nothing on top of DTLS; instead both screens show a six-digit code made from both connections' certificates, which people compare (below).
 
-Both end up in the same place: a WebRTC connection between the two devices, one data channel carrying the transfer's frames, and up to 7 more connections ("lanes") on a slow path.
+Both end up in the same place: a WebRTC connection between the two devices, one data channel carrying the transfer's frames, and up to 7 more connections ("lanes") on a slow path. Nearby mode also works with no server at all, between two devices that show each other a code (Offline mode, below).
 
 ## The server
 
@@ -124,11 +124,52 @@ On a path that isn't local (through a relay, or over the internet), a sender wit
 
 Both sides check that a lane's other end has the main connection's certificate fingerprint; one that doesn't is dropped. A lane uses STUN only, unless the main connection goes through a relay: then the lanes' relay (`laneServers`), or only the person's own relay when the main connection goes through that. A lane that hasn't opened in 15 seconds is dropped. Lanes carry only Part frames, sender to receiver, sealed in link mode with the lane's own directions. Anything a lane carried that wasn't acknowledged goes again on the others when it closes.
 
+## Offline mode
+
+Two devices on one Wi-Fi or hotspot connect with no server by showing each other a code, as a QR code or as its text. The inviting device makes a WebRTC offer with one data channel, label `yourfile-offline` (ordered, reliable), waits for its addresses (up to 3 seconds) and shows the **invitation**; the other device sets it as the remote description, answers, waits the same way and shows its **answer**; the inviter sets that. No ICE servers are needed (the web app adds a public STUN server when it thinks it's online).
+
+A code is eight fields joined by `|`:
+
+```
+YF1 | o or a | ICE ufrag | ICE password | fingerprint | role | mid | addresses
+```
+
+`o` is an invitation and `a` an answer. The fingerprint is the certificate's SHA-256, its 32 bytes in base64url. The role is the description's `a=setup`: `p` actpass, `a` active, `s` passive. The addresses are up to 5 `address port` pairs joined by `,`: the description's UDP host and server-reflexive candidates of component 1, local before public, IPv4 before IPv6, a real address before a `.local` name, link-local IPv6 left out. Whoever reads a code checks every field (the ICE strings 4 to 256 characters of `A-Za-z0-9+/`, the mid 1 to 16 of `A-Za-z0-9_-`, each address 2 to 64 of `A-Za-z0-9.:-`, each port 1 to 65535) and rebuilds a session description from it:
+
+```
+v=0
+o=- 4611731400430051336 2 IN IP4 127.0.0.1
+s=-
+t=0 0
+a=group:BUNDLE <mid>
+a=msid-semantic: WMS
+m=application 9 UDP/DTLS/SCTP webrtc-datachannel
+c=IN IP4 0.0.0.0
+a=ice-ufrag:<ufrag>
+a=ice-pwd:<password>
+a=ice-options:trickle
+a=fingerprint:sha-256 <AB:CD:…>
+a=setup:<role>
+a=mid:<mid>
+a=sctp-port:5000
+a=max-message-size:262144
+a=candidate:<n> 1 udp <2122260223 − (n − 1)> <address> <port> typ host generation 0     (one per address, n from 1)
+a=end-of-candidates
+```
+
+The data channel is the pair's control channel, and does the server's job for it. Its messages are JSON text:
+
+- `{"t":"hello","name":"…","device":"…","platform":"…","tag":"…","ask":true|false,"channels":true}`: who this is. Sent with `ask` when the channel opens and every 700 ms after (30 times at most) until the other side's hello has come, since a message sent the moment a channel opens can be lost; a hello with `ask` is answered with one without.
+- `{"t":"signal","data":{…,"sid":"…"}}`: a transfer's signal, as nearby mode's server would carry it.
+- `{"t":"bye"}`: this side is leaving.
+
+A transfer between the two is nearby mode's, short code and all, set up over the control channel. A side whose hello says `"channels":true` takes transfers on channels of this same connection: the sender picks a channel id (even from 64 on the inviting side, odd from 65 on the other), makes a negotiated data channel `nearby` with it and sends `{"sid":"…","open":<id>}`; the receiver makes the same channel and answers `{"sid":"…","ready":true}` once it's open; the sender then begins with its Commit. To a side that doesn't say so, a transfer is a connection of its own, as in nearby mode, its descriptions and candidates going as signals over the control channel.
+
 ## Not covered yet
 
-Offline mode (two devices connected by scanning each other's QR codes, no server), resuming a transfer after a page reloads, and the relay of one's own (`docs/ARCHITECTURE.md`, its setup links included) are the web app's; the app's core doesn't speak them yet, and this document will describe them when it does.
+Resuming a transfer after a page reloads, and the relay of one's own (`docs/ARCHITECTURE.md`, its setup links included) are the web app's; the app's core doesn't speak them yet, and this document will describe them when it does.
 
-The app's core speaks link mode and nearby mode (pairing and rooms included), both ends, without lanes: its Accept doesn't set `0x01`, so a browser sends it Chunk frames on the one connection and opens no lanes, and when it sends, it opens none. A lane offered to it anyway is refused.
+The app's core speaks link mode, nearby mode (pairing and rooms included) and offline mode, both ends, without lanes and without transfers on an offline connection's own channels (its hello doesn't say `channels`): its Accept doesn't set `0x01`, so a browser sends it Chunk frames on the one connection and opens no lanes, and when it sends, it opens none. A lane offered to it anyway is refused.
 
 ## Versions
 

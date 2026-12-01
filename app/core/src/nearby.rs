@@ -538,41 +538,47 @@ impl Lobby {
                 socket.send(&json!({ "type": "signal", "to": to, "data": data }));
             }
         });
-        let (tx, rx) = mpsc::unbounded_channel();
-        self.transfers.insert(sid.clone(), tx.clone());
-        let session = Session {
-            state: Transfer {
+        let events = self.events.clone();
+        let lobby = self.inputs.clone();
+        let tell: Tell = Arc::new(move |event| match event {
+            SessionEvent::Request {
                 sid,
-                peer: with,
-                outgoing: giving.is_some(),
-                phase: Phase::Connecting,
-                code: String::new(),
-                moved: 0,
-                arrived: 0,
-                total: giving.as_ref().map(|(offer, _)| offer.total_size()).unwrap_or(0),
-                reconnecting: false,
-                problem: None,
+                from,
+                name,
+                code,
+                offer,
+            } => {
+                let _ = events.send(NearbyEvent::Request {
+                    sid,
+                    from,
+                    name,
+                    code,
+                    offer,
+                });
+            }
+            SessionEvent::Transfer(transfer) => {
+                let _ = events.send(NearbyEvent::Transfer(transfer));
+            }
+            SessionEvent::Ended(sid) => {
+                let _ = lobby.send(In::Ended(sid));
+            }
+        });
+        let transfer = start(
+            Start {
+                sid: sid.clone(),
+                with,
+                name,
+                near,
+                giving,
+                origin: self.origin.clone(),
+                config: self.config.clone(),
+                fixed: false,
+                signal,
+                tell,
             },
-            giving,
-            name,
-            near,
-            origin: self.origin.clone(),
-            config: self.config.clone(),
-            events: self.events.clone(),
-            lobby: self.inputs.clone(),
-            inputs: tx,
-            signal,
-            peer: None,
-            dc: None,
-            nonce: crate::random::<NONCE_BYTES>(),
-            commit_sent: false,
-            their_commit: None,
-            outgoing: None,
-            incoming: None,
-            told: None,
-            linger: false,
-        };
-        tokio::spawn(session.run(rx, first));
+            first,
+        );
+        self.transfers.insert(sid, transfer);
     }
 
     fn tell(&self, event: NearbyEvent) {
@@ -580,7 +586,82 @@ impl Lobby {
     }
 }
 
-enum SessionIn {
+/// What a transfer tells whoever started it.
+pub(crate) enum SessionEvent {
+    Request {
+        sid: String,
+        from: String,
+        name: String,
+        code: String,
+        offer: Offer,
+    },
+    Transfer(Transfer),
+    /// Its task is over.
+    Ended(String),
+}
+
+pub(crate) type Tell = Arc<dyn Fn(SessionEvent) + Send + Sync>;
+
+/// What a transfer starts with.
+pub(crate) struct Start {
+    pub sid: String,
+    /// The other device's id, and its name for the request.
+    pub with: String,
+    pub name: String,
+    /// On this device's network: a direct path gets the longest wait.
+    pub near: bool,
+    /// What this side sends; `None` on the receiving side.
+    pub giving: Option<(Offer, Arc<dyn Source>)>,
+    pub origin: String,
+    pub config: Arc<tokio::sync::Mutex<IceConfig>>,
+    /// The ICE servers are as given, never asked for (a connection made without the server).
+    pub fixed: bool,
+    /// Sends a signal to the other device, the transfer's id with it.
+    pub signal: peer::Signal,
+    pub tell: Tell,
+}
+
+/// Starts a transfer's task, answering `first` (the other side's offer) if
+/// there is one; what's for it afterwards goes on what this returns.
+pub(crate) fn start(start: Start, first: Option<Value>) -> mpsc::UnboundedSender<SessionIn> {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let session = Session {
+        state: Transfer {
+            sid: start.sid,
+            peer: start.with,
+            outgoing: start.giving.is_some(),
+            phase: Phase::Connecting,
+            code: String::new(),
+            moved: 0,
+            arrived: 0,
+            total: start.giving.as_ref().map(|(offer, _)| offer.total_size()).unwrap_or(0),
+            reconnecting: false,
+            problem: None,
+        },
+        giving: start.giving,
+        name: start.name,
+        near: start.near,
+        origin: start.origin,
+        config: start.config,
+        fixed: start.fixed,
+        out: start.tell,
+        inputs: tx.clone(),
+        signal: start.signal,
+        peer: None,
+        dc: None,
+        nonce: crate::random::<NONCE_BYTES>(),
+        commit_sent: false,
+        their_commit: None,
+        outgoing: None,
+        incoming: None,
+        told: None,
+        linger: false,
+    };
+    tokio::spawn(session.run(rx, first));
+    tx
+}
+
+pub(crate) enum SessionIn {
     Signal(Value),
     Link(LinkEvent),
     Channel(DataChannelEvent),
@@ -600,8 +681,8 @@ struct Session {
     near: bool,
     origin: String,
     config: Arc<tokio::sync::Mutex<IceConfig>>,
-    events: mpsc::UnboundedSender<NearbyEvent>,
-    lobby: mpsc::UnboundedSender<In>,
+    fixed: bool,
+    out: Tell,
     inputs: mpsc::UnboundedSender<SessionIn>,
     signal: peer::Signal,
     peer: Option<PeerLink>,
@@ -663,14 +744,14 @@ impl Session {
         if let Some(peer) = self.peer.take() {
             peer.shutdown().await;
         }
-        let _ = self.lobby.send(In::Ended(self.state.sid.clone()));
+        (self.out)(SessionEvent::Ended(self.state.sid.clone()));
     }
 
     /// The connection; on the sending side its data channel and the offer to make it.
     async fn open(&mut self) -> Result<(), String> {
         let config = {
             let mut config = self.config.lock().await;
-            if !config.fresh() {
+            if !self.fixed && !config.fresh() {
                 *config = ice::fetch(&self.origin).await;
             }
             config.clone()
@@ -855,7 +936,7 @@ impl Session {
                 Output::Offer(offer) => {
                     self.state.total = offer.total_size();
                     self.state.phase = Phase::Asking;
-                    let _ = self.events.send(NearbyEvent::Request {
+                    (self.out)(SessionEvent::Request {
                         sid: self.state.sid.clone(),
                         from: self.state.peer.clone(),
                         name: self.name.clone(),
@@ -968,6 +1049,6 @@ impl Session {
     }
 
     fn tell(&self) {
-        let _ = self.events.send(NearbyEvent::Transfer(self.state.clone()));
+        (self.out)(SessionEvent::Transfer(self.state.clone()));
     }
 }

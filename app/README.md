@@ -11,9 +11,10 @@ The native app: a Rust core that speaks the same protocol as the web app (`docs/
 - the connection (`net/`): the server's signaling, its ICE servers, and WebRTC with [webrtc-rs](https://github.com/webrtc-rs/webrtc), which brings in the site's relay only when a direct path doesn't work, and brings a dropped connection back, as the web app does;
 - link mode, both ends (`share.rs`, `receive.rs`);
 - nearby mode (`nearby.rs`): this device among the others on its network, paired with it or in its room, sending to one and taking what one sends, with the six-digit code both screens show;
+- Connect offline (`offline.rs`): two devices on one Wi-Fi or hotspot, with no server, by the codes they show each other; transfers between them are nearby mode's;
 - what it says it speaks, and reads of the other side (`speaks.rs`): the protocol's version and capabilities.
 
-`cli/` (`yourfile-cli`) is the core from a terminal. It sends to and receives from the web app, and another of itself, with a link or nearby:
+`cli/` (`yourfile-cli`) is the core from a terminal. It sends to and receives from the web app, and another of itself, with a link, nearby, or with no server at all (Connect offline):
 
 ```sh
 cd app
@@ -22,6 +23,8 @@ cargo build --release
 ./target/release/yourfile-cli receive 'https://yourfile.here/abcde#…' --out ~/Downloads
 ./target/release/yourfile-cli nearby --name "Desk" --out ~/Downloads              # seen by devices nearby; saves what they send
 ./target/release/yourfile-cli nearby --to "Quiet Otter" photo.jpg                # sends to the device with that name
+./target/release/yourfile-cli offline --out ~/Downloads                          # no server: prints an invitation, reads the answer
+./target/release/yourfile-cli offline --join 'YF1|o|…' photo.jpg                 # joins one, prints the answer, sends
 ```
 
 `--site` uses another copy of the site, `--once` stops after the first delivery, `nearby --room CODE` (or `--room new`) joins a room, and `--json` prints one JSON object per line (in nearby mode a script then answers each request on stdin: `accept <sid>` or `decline <sid>`), which is how `web/e2e/native.mjs` drives it against real browsers, directly and through a relay of its own when coturn is installed (`make app && make e2e E2E_SUITES=native` from the repository's root).
@@ -40,4 +43,4 @@ make -C .. app-check        # the interface and the bridge; needs Flutter
 
 ## Not yet
 
-Lanes (the extra connections on a slow path), offline mode, a relay of one's own, and the interface for iOS and the desktops. In link mode the core tells the other side this device's own addresses, which a browser keeps behind `.local` names (in nearby mode it tells only devices on its network, as the web app does). See the roadmap whiteboard for the order, and `ui/README.md` for what the Android app doesn't do yet. Between two apps whose only way is through the relay at both ends, webrtc-rs's SCTP gets far less through than a browser's would (try it with `--relay-only` on both); two apps will talk over QUIC instead.
+Lanes (the extra connections on a slow path), a relay of one's own, and the interface for iOS and the desktops. In link mode the core tells the other side this device's own addresses, which a browser keeps behind `.local` names (in nearby mode it tells only devices on its network, as the web app does). See the roadmap whiteboard for the order, and `ui/README.md` for what the Android app doesn't do yet. Between two apps whose only way is through the relay at both ends, webrtc-rs's SCTP gets far less through than a browser's would (try it with `--relay-only` on both); two apps will talk over QUIC instead.

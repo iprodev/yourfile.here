@@ -21,6 +21,7 @@ pub mod link;
 pub mod nearby;
 pub mod net;
 pub mod offer;
+pub mod offline;
 pub mod receive;
 pub mod sas;
 pub mod share;

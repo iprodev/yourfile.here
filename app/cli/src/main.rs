@@ -17,8 +17,9 @@ use tokio::io::AsyncBufReadExt;
 use tokio::sync::mpsc;
 use yourfile_core::files::{DiskFiles, FolderSink};
 use yourfile_core::link::parse_link;
-use yourfile_core::nearby::{Me, NearbyEvent, Peer, Phase, Problem, Status, nearby};
+use yourfile_core::nearby::{Me, NearbyEvent, Peer, Phase, Problem, Status, Transfer, nearby};
 use yourfile_core::offer::{MAX_TEXT_CHARS, Offer};
+use yourfile_core::offline::{CodeProblem, JoinError, OfflineEvent, OfflineLink};
 use yourfile_core::receive::{ReceiveError, ReceiveEvent, WaitingFor, receive};
 use yourfile_core::share::{PeerPhase, ShareError, ShareEvent, share};
 
@@ -95,6 +96,29 @@ enum Command {
         #[arg(long, default_value = "https://yourfile.here")]
         site: String,
     },
+    /// Connect offline: two devices on one Wi-Fi or hotspot, without the
+    /// server. Prints an invitation and reads the other device's answer on
+    /// stdin, or with --join reads its invitation and prints the answer; then
+    /// sends the files given, or receives.
+    Offline {
+        /// Files, and folders with everything in them, to send once connected.
+        paths: Vec<PathBuf>,
+        /// The other device's invitation.
+        #[arg(long)]
+        join: Option<String>,
+        /// A message, with the files or without.
+        #[arg(long)]
+        text: Option<String>,
+        /// This device's name, as the other sees it.
+        #[arg(long, default_value = "Terminal")]
+        name: String,
+        /// The folder to save into.
+        #[arg(long, default_value = ".")]
+        out: PathBuf,
+        /// Accept what's sent without asking.
+        #[arg(long, short)]
+        yes: bool,
+    },
 }
 
 #[tokio::main]
@@ -132,6 +156,24 @@ async fn main() -> ExitCode {
                 None => None,
             };
             be_nearby(&out, &site, name, room, sending, dir, yes, once).await
+        }
+        Command::Offline {
+            paths,
+            join,
+            text,
+            name,
+            out: dir,
+            yes,
+        } => {
+            let sending = if paths.is_empty() && text.is_none() {
+                None
+            } else {
+                match offer_of(&out, paths, text) {
+                    Ok(sending) => Some(sending),
+                    Err(code) => return code,
+                }
+            };
+            be_offline(&out, join, name, sending, dir, yes).await
         }
     }
 }
@@ -178,20 +220,9 @@ async fn be_nearby(
     yes: bool,
     once: bool,
 ) -> ExitCode {
-    let me = Me {
-        name,
-        device: "desktop".into(),
-        platform: match std::env::consts::OS {
-            "macos" => "mac",
-            "windows" => "windows",
-            _ => "linux",
-        }
-        .into(),
-        pair_keys: Vec::new(),
-    };
     let leave_after_sending = sending.is_some();
     let (events, mut rx) = mpsc::unbounded_channel();
-    let near = nearby(site, me, events);
+    let near = nearby(site, me(name), events);
     // Each transfer that arrives, and the folder it's saved through.
     let mut sinks: std::collections::HashMap<String, yourfile_core::files::SharedSink> = Default::default();
     let mut sent: Option<String> = None;
@@ -202,19 +233,11 @@ async fn be_nearby(
     };
     // With --json and without --yes, a script answers each request on stdin:
     // "accept <sid>" or "decline <sid>".
-    let (answers, mut answered) = mpsc::unbounded_channel::<String>();
-    if out.json && !yes {
-        // A thread of its own, which the tool doesn't wait for when it leaves:
-        // a read of stdin can't be stopped.
-        std::thread::spawn(move || {
-            for line in std::io::stdin().lines() {
-                let Ok(line) = line else { return };
-                if answers.send(line).is_err() {
-                    return;
-                }
-            }
-        });
-    }
+    let mut answered = if out.json && !yes {
+        stdin_lines()
+    } else {
+        mpsc::unbounded_channel().1
+    };
     let mut shown = Instant::now() - Duration::from_secs(10);
     loop {
         tokio::select! {
@@ -252,14 +275,7 @@ async fn be_nearby(
                 Some(NearbyEvent::RoomError(reason)) => out.error("room", &format!("Couldn't join the room ({reason}).")),
                 Some(NearbyEvent::PairCode { .. } | NearbyEvent::Paired { .. } | NearbyEvent::PairError(_)) => {}
                 Some(NearbyEvent::Request { sid, from, name, code: sas, offer }) => {
-                    let files: Vec<Value> = offer.files.iter().map(|f| json!({"name": f.name, "size": f.size, "type": f.mime})).collect();
-                    out.event(
-                        json!({"event": "request", "sid": sid, "from": from, "name": name, "code": sas, "files": files, "text": offer.text}),
-                        &format!("{} wants to send this. The code on both screens should be {sas}.", if name.is_empty() { "A nearby device" } else { &name }),
-                    );
-                    if !out.json {
-                        show_offer(out, &offer);
-                    }
+                    show_request(out, &sid, &from, &name, &sas, &offer);
                     if offer.files.is_empty() || (out.json && !yes) {
                         continue;
                     }
@@ -270,50 +286,12 @@ async fn be_nearby(
                     }
                 }
                 Some(NearbyEvent::Transfer(t)) => {
-                    let phase = match t.phase {
-                        Phase::Connecting => "connecting",
-                        Phase::Asking => "asking",
-                        Phase::Waiting => "waiting",
-                        Phase::Moving => "moving",
-                        Phase::Done => "done",
-                        Phase::Declined => "declined",
-                        Phase::Stopped => "stopped",
-                        Phase::Failed => "failed",
-                    };
-                    let problem = t.problem.map(|p| match p {
-                        Problem::Failed => "failed",
-                        Problem::Tampered => "tampered",
-                        Problem::TooLarge => "too-large",
-                    });
-                    let text = match t.phase {
-                        Phase::Waiting => format!("Waiting for them to accept. The code on both screens should be {}.", t.code),
-                        Phase::Moving if shown.elapsed() >= Duration::from_secs(1) => {
-                            shown = Instant::now();
-                            format!("{} of {}", size(t.moved), size(t.total))
-                        }
-                        Phase::Done if t.outgoing => "Delivered.".to_string(),
-                        Phase::Declined if t.outgoing => "They declined.".to_string(),
-                        Phase::Failed => match t.problem {
-                            Some(Problem::Tampered) => "Stopped: something between the two devices changed what was sent.".to_string(),
-                            Some(Problem::TooLarge) => "Too many files to send at once.".to_string(),
-                            _ => "Couldn't connect, or the connection broke.".to_string(),
-                        },
-                        _ => String::new(),
-                    };
-                    out.event(
-                        json!({
-                            "event": "transfer", "sid": t.sid, "peer": t.peer, "outgoing": t.outgoing, "phase": phase,
-                            "code": t.code, "moved": t.moved, "arrived": t.arrived, "total": t.total,
-                            "reconnecting": t.reconnecting, "problem": problem,
-                        }),
-                        &text,
-                    );
+                    show_transfer(out, &t, &mut shown);
                     if !t.phase.finished() {
                         continue;
                     }
                     if t.phase == Phase::Done && let Some(sink) = sinks.remove(&t.sid) {
-                        let saved: Vec<String> = sink.saved().iter().map(|p| p.display().to_string()).collect();
-                        out.event(json!({"event": "done", "sid": t.sid, "saved": saved}), &format!("Saved:\n  {}", saved.join("\n  ")));
+                        show_saved(out, &t.sid, &sink);
                     }
                     if sent.as_deref() == Some(&t.sid) {
                         if t.phase == Phase::Done {
@@ -340,6 +318,246 @@ async fn be_nearby(
     code
 }
 
+fn show_request(out: &Out, sid: &str, from: &str, name: &str, sas: &str, offer: &Offer) {
+    let files: Vec<Value> = offer
+        .files
+        .iter()
+        .map(|f| json!({"name": f.name, "size": f.size, "type": f.mime}))
+        .collect();
+    out.event(
+        json!({"event": "request", "sid": sid, "from": from, "name": name, "code": sas, "files": files, "text": offer.text}),
+        &format!(
+            "{} wants to send this. The code on both screens should be {sas}.",
+            if name.is_empty() { "A nearby device" } else { name }
+        ),
+    );
+    if !out.json {
+        show_offer(out, offer);
+    }
+}
+
+fn show_transfer(out: &Out, t: &Transfer, shown: &mut Instant) {
+    let phase = match t.phase {
+        Phase::Connecting => "connecting",
+        Phase::Asking => "asking",
+        Phase::Waiting => "waiting",
+        Phase::Moving => "moving",
+        Phase::Done => "done",
+        Phase::Declined => "declined",
+        Phase::Stopped => "stopped",
+        Phase::Failed => "failed",
+    };
+    let problem = t.problem.map(|p| match p {
+        Problem::Failed => "failed",
+        Problem::Tampered => "tampered",
+        Problem::TooLarge => "too-large",
+    });
+    let text = match t.phase {
+        Phase::Waiting => format!(
+            "Waiting for them to accept. The code on both screens should be {}.",
+            t.code
+        ),
+        Phase::Moving if shown.elapsed() >= Duration::from_secs(1) => {
+            *shown = Instant::now();
+            format!("{} of {}", size(t.moved), size(t.total))
+        }
+        Phase::Done if t.outgoing => "Delivered.".to_string(),
+        Phase::Declined if t.outgoing => "They declined.".to_string(),
+        Phase::Failed => match t.problem {
+            Some(Problem::Tampered) => "Stopped: something between the two devices changed what was sent.".to_string(),
+            Some(Problem::TooLarge) => "Too many files to send at once.".to_string(),
+            _ => "Couldn't connect, or the connection broke.".to_string(),
+        },
+        _ => String::new(),
+    };
+    out.event(
+        json!({
+            "event": "transfer", "sid": t.sid, "peer": t.peer, "outgoing": t.outgoing, "phase": phase,
+            "code": t.code, "moved": t.moved, "arrived": t.arrived, "total": t.total,
+            "reconnecting": t.reconnecting, "problem": problem,
+        }),
+        &text,
+    );
+}
+
+/// What's saved of a transfer that arrived whole.
+fn show_saved(out: &Out, sid: &str, sink: &yourfile_core::files::SharedSink) {
+    let saved: Vec<String> = sink.saved().iter().map(|p| p.display().to_string()).collect();
+    out.event(
+        json!({"event": "done", "sid": sid, "saved": saved}),
+        &format!("Saved:\n  {}", saved.join("\n  ")),
+    );
+}
+
+/// A folder to save a request's files through, or the reason there's none.
+fn folder(out: &Out, dir: &std::path::Path) -> Option<yourfile_core::files::SharedSink> {
+    match FolderSink::new(dir) {
+        Ok(sink) => Some(sink.shared()),
+        Err(e) => {
+            out.error("folder", &format!("Can't save into {}: {e}", dir.display()));
+            None
+        }
+    }
+}
+
+/// Lines from stdin, on a thread of its own which the tool doesn't wait for
+/// when it leaves: a read of stdin can't be stopped.
+fn stdin_lines() -> mpsc::UnboundedReceiver<String> {
+    let (lines, rx) = mpsc::unbounded_channel::<String>();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines() {
+            let Ok(line) = line else { return };
+            if lines.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    rx
+}
+
+/// Connect offline: with no code, invites (prints an invitation, and reads
+/// the other device's answer on stdin); with one, joins (prints the answer).
+/// Then sends what it was given, or receives.
+async fn be_offline(
+    out: &Out,
+    join: Option<String>,
+    name: String,
+    mut sending: Option<(Offer, Arc<DiskFiles>)>,
+    dir: PathBuf,
+    yes: bool,
+) -> ExitCode {
+    let me = me(name);
+    let leave_after_sending = sending.is_some();
+    let (events, mut rx) = mpsc::unbounded_channel();
+    let made = match &join {
+        Some(invitation) => OfflineLink::join(invitation, me, events).await.map_err(|e| match e {
+            JoinError::Code(CodeProblem::IsAnswer) => {
+                "That's an answer; this needs the other device's invitation.".to_string()
+            }
+            JoinError::Code(_) => "That isn't a Connect offline code.".to_string(),
+            JoinError::Failed(e) => format!("Couldn't start a connection: {e}"),
+        }),
+        None => OfflineLink::invite(me, events)
+            .await
+            .map_err(|e| format!("Couldn't start a connection: {e}")),
+    };
+    let (link, code) = match made {
+        Ok(made) => made,
+        Err(text) => {
+            out.error("offline", &text);
+            return ExitCode::FAILURE;
+        }
+    };
+    let kind = if join.is_some() { "answer" } else { "invite" };
+    out.event(
+        json!({"event": "code", "kind": kind, "code": code}),
+        &if join.is_some() {
+            format!("Show this answer to the other device:\n{code}")
+        } else {
+            format!("Show this invitation to the other device, then paste its answer here:\n{code}")
+        },
+    );
+    let mut lines = stdin_lines();
+    let mut sinks: std::collections::HashMap<String, yourfile_core::files::SharedSink> = Default::default();
+    let mut sent: Option<String> = None;
+    let mut exit = if leave_after_sending {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    };
+    let mut shown = Instant::now() - Duration::from_secs(10);
+    loop {
+        tokio::select! {
+            event = rx.recv() => match event {
+                None | Some(OfflineEvent::Closed) => {
+                    out.event(json!({"event": "closed"}), "The connection is over.");
+                    break;
+                }
+                Some(OfflineEvent::Open) => out.event(json!({"event": "open"}), "Connected."),
+                Some(OfflineEvent::Hello { name, device, platform }) => {
+                    out.event(
+                        json!({"event": "hello", "name": name, "device": device, "platform": platform}),
+                        &format!("The other device is {name}."),
+                    );
+                    if let Some((offer, files)) = sending.take() {
+                        // A moment for the other device to put this one on
+                        // its screen: what comes sooner is from nobody it knows.
+                        tokio::time::sleep(Duration::from_millis(600)).await;
+                        sent = Some(link.send(offer, files));
+                    }
+                }
+                Some(OfflineEvent::Request { sid, name, code: sas, offer }) => {
+                    show_request(out, &sid, "offline", &name, &sas, &offer);
+                    if offer.files.is_empty() || (out.json && !yes) {
+                        continue;
+                    }
+                    match (yes || ask("Save it? [y/N] ").await).then(|| folder(out, &dir)).flatten() {
+                        Some(sink) => {
+                            link.accept(&sid, Box::new(sink.clone()));
+                            sinks.insert(sid, sink);
+                        }
+                        None => link.decline(&sid),
+                    }
+                }
+                Some(OfflineEvent::Transfer(t)) => {
+                    show_transfer(out, &t, &mut shown);
+                    if !t.phase.finished() {
+                        continue;
+                    }
+                    if t.phase == Phase::Done && let Some(sink) = sinks.remove(&t.sid) {
+                        show_saved(out, &t.sid, &sink);
+                    }
+                    if sent.as_deref() == Some(&t.sid) {
+                        if t.phase == Phase::Done {
+                            exit = ExitCode::SUCCESS;
+                        }
+                        break;
+                    }
+                }
+            },
+            Some(line) = lines.recv() => {
+                let line = line.trim();
+                match line.split_once(' ') {
+                    Some(("accept", sid)) => match folder(out, &dir) {
+                        Some(sink) => {
+                            link.accept(sid.trim(), Box::new(sink.clone()));
+                            sinks.insert(sid.trim().to_string(), sink);
+                        }
+                        None => link.decline(sid.trim()),
+                    },
+                    Some(("decline", sid)) => link.decline(sid.trim()),
+                    _ if line.is_empty() => {}
+                    // The other device's answer to this one's invitation.
+                    _ => match link.answer(line) {
+                        Ok(()) => {}
+                        Err(CodeProblem::IsInvite) => out.error("code", "That's an invitation; this needs the other device's answer."),
+                        Err(_) => out.error("code", "That isn't a Connect offline code."),
+                    },
+                }
+            }
+            _ = tokio::signal::ctrl_c() => break,
+        }
+    }
+    drop(link);
+    // A moment for the last frame and the goodbye to leave.
+    tokio::time::sleep(Duration::from_millis(1700)).await;
+    exit
+}
+
+fn me(name: String) -> Me {
+    Me {
+        name,
+        device: "desktop".into(),
+        platform: match std::env::consts::OS {
+            "macos" => "mac",
+            "windows" => "windows",
+            _ => "linux",
+        }
+        .into(),
+        pair_keys: Vec::new(),
+    }
+}
+
 /// Takes a request's files into the folder.
 fn accept(
     out: &Out,
@@ -348,16 +566,12 @@ fn accept(
     dir: &std::path::Path,
     sinks: &mut std::collections::HashMap<String, yourfile_core::files::SharedSink>,
 ) {
-    match FolderSink::new(dir) {
-        Ok(sink) => {
-            let sink = sink.shared();
+    match folder(out, dir) {
+        Some(sink) => {
             near.accept(sid, Box::new(sink.clone()));
             sinks.insert(sid.to_string(), sink);
         }
-        Err(e) => {
-            out.error("folder", &format!("Can't save into {}: {e}", dir.display()));
-            near.decline(sid);
-        }
+        None => near.decline(sid),
     }
 }
 

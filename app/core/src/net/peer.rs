@@ -271,7 +271,10 @@ impl webrtc::runtime::Runtime for Runtime {
 
 /// Builds the connection: every interface's IPv4 and IPv6 addresses, or IPv4
 /// alone where IPv6 can't be had.
-async fn build(servers: &[IceServer], handler: Arc<Handler>) -> Result<Arc<dyn PeerConnection>, String> {
+pub(crate) async fn build<H: PeerConnectionEventHandler + 'static>(
+    servers: &[IceServer],
+    handler: Arc<H>,
+) -> Result<Arc<dyn PeerConnection>, String> {
     let mut last = String::new();
     for addrs in [vec!["0.0.0.0:0", "[::]:0"], vec!["0.0.0.0:0"]] {
         let config = RTCConfigurationBuilder::new()

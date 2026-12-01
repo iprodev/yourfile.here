@@ -28,6 +28,7 @@ import {
   newPage,
   ok,
   plain,
+  qrPhoto,
   scratchDir,
   sha256,
   unzip,
@@ -201,6 +202,84 @@ async function nearbyChecks(browser, dir, big, small, message) {
   listener.kill()
   await listener.exited
   await page.close()
+}
+
+/**
+ * Connect offline: the app and a browser find each other by the codes they
+ * show, with no server between them, whichever of the two invites. The
+ * browser reads the app's code from a photo of it.
+ */
+async function offlineChecks(browser, dir, big, small) {
+  const connected = (page, name) =>
+    // Names sit in Unicode isolates, so a Persian name can't reorder the sentence.
+    page.waitForSelector(`dialog.offline[open] ::-p-text(Connected to \u2068${name}\u2069)`, { timeout: 30_000 })
+
+  // A browser invites; the app joins and answers.
+  const page = await newPage(await browser.createBrowserContext(), { name: 'Delta Wren' })
+  await page.goto(`${BASE}/#nearby`)
+  await page.click('.choice--card')
+  await clickText(page, 'Show my code', 'dialog.offline[open]')
+  await page.waitForSelector('dialog.offline[open] .qr svg', { timeout: 10_000 })
+  const invite = await page.$eval('dialog.offline[open] .qr svg', (el) => el.dataset.code)
+  const into = join(dir, 'offline')
+  const joiner = tool(['offline', '--join', invite, '--name', 'Tin Robot', '--out', into])
+  const answer = (await joiner.next((e) => e.event === 'code')).code
+  assert.match(answer, /^YF1\|a\|/)
+  assert.ok(answer.length < 220, `the answer is ${answer.length} characters`)
+  await clickText(page, 'Scan their code', 'dialog.offline[open]')
+  await (await page.waitForSelector('dialog.offline[open] .offline__photo input')).uploadFile(
+    qrPhoto(join(dir, 'answer.png'), answer),
+  )
+  await connected(page, 'Tin Robot')
+  assert.equal((await joiner.next((e) => e.event === 'hello')).name, 'Delta Wren')
+  await clickText(page, 'Done', 'dialog.offline[open]')
+  const tile = await tileFor(page, 'Tin Robot')
+  assert.equal(await statusOf(tile), 'Connected offline')
+  ok('the app joined a browser’s Connect offline invitation, and each knows the other’s name')
+
+  await (await tile.$('input[type=file]')).uploadFile(big.path, small.path)
+  const request = await joiner.next((e) => e.event === 'request')
+  await waitStatus(page, 'Tin Robot', /code \d{3} \d{3}/)
+  const onPage = (await statusOf(await tileFor(page, 'Tin Robot'))).match(/\d{3} \d{3}/)[0]
+  assert.equal(request.code, onPage)
+  joiner.say(`accept ${request.sid}`)
+  await joiner.next((e) => e.event === 'done' && e.sid === request.sid)
+  assert.deepEqual(tree(into), [[big.name, big.sha], [small.name, small.sha]].sort())
+  await waitStatus(page, 'Tin Robot', /^Sent$/)
+  ok(`and took two files from it, both showing ${onPage}`)
+  joiner.kill()
+  await joiner.exited
+  await page.close()
+
+  // The app invites; a browser reads its code, and the app is given the browser's answer.
+  const inviter = tool(['offline', '--name', 'Copper Robot', big.path, small.path])
+  const invitation = (await inviter.next((e) => e.event === 'code')).code
+  assert.match(invitation, /^YF1\|o\|/)
+  const other = await newPage(await browser.createBrowserContext(), { name: 'Echo Lynx' })
+  await other.goto(`${BASE}/#nearby`)
+  await other.click('.choice--card')
+  await clickText(other, 'Scan a code', 'dialog.offline[open]')
+  await (await other.waitForSelector('dialog.offline[open] .offline__photo input')).uploadFile(
+    qrPhoto(join(dir, 'invitation.png'), invitation),
+  )
+  await other.waitForSelector('dialog.offline[open] .qr svg', { timeout: 20_000 })
+  inviter.say(await other.$eval('dialog.offline[open] .qr svg', (el) => el.dataset.code))
+  await connected(other, 'Copper Robot')
+  await clickText(other, 'Done', 'dialog.offline[open]')
+  // Connected, it sends what it was given.
+  assert.equal(await dialogTitle(other), 'Copper Robot wants to send you 2 files')
+  const shown = await other.$eval('dialog.incoming[open] .code', (el) => el.textContent)
+  assert.equal((await inviter.next((e) => e.event === 'transfer' && e.phase === 'waiting')).code, shown)
+  await clickText(other, 'Accept', 'dialog.incoming[open]')
+  await other.waitForSelector('dialog.received[open] ::-p-text(Your 2 files are here.)', { timeout: 90_000 })
+  const entries = unzip(await downloadReceived(other))
+  assert.deepEqual(
+    entries.map((e) => [e.name, sha256(e.data)]),
+    [big, small].map((f) => [f.name, f.sha]),
+  )
+  assert.equal(await inviter.exited, 0)
+  ok(`a browser joined the app’s invitation and took two files from it, both showing ${shown}`)
+  await other.close()
 }
 
 async function shareLink(sender, paths, input = '.dropzone input[type=file]') {
@@ -462,6 +541,8 @@ try {
   ok('the app sent files, folders and a message to another app')
 
   await nearbyChecks(browser, dir, big, inTrip[0], message)
+  if (process.env.FORCE_RELAY === '1') console.log('  --  Connect offline skipped: it never uses the relay')
+  else await offlineChecks(browser, dir, big, inTrip[0])
 
   await relayChecks(big)
 
