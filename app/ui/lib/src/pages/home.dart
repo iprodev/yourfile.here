@@ -10,7 +10,10 @@ import 'share.dart';
 
 /// Where everything starts: send files or a text with a link, or open a link someone sent.
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, this.bottomBar});
+
+  /// The app's sections.
+  final Widget? bottomBar;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -23,17 +26,41 @@ class _HomePageState extends State<HomePage> {
     if (_picking) return;
     setState(() => _picking = true);
     final services = Services.of(context);
-    List<String> paths = const [];
+    List<SendItem> items = const [];
     try {
-      paths = await services.device.pickFiles();
+      items = await services.device.pickFiles();
     } catch (_) {
       // Nothing picked.
     }
     if (!mounted) return;
     setState(() => _picking = false);
-    if (paths.isEmpty) return;
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SharePage(paths: paths)));
+    if (items.isEmpty) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SharePage(items: items)));
     await services.device.forgetPicked();
+  }
+
+  /// A link's QR code, read with the camera.
+  Future<void> _scan() async {
+    final services = Services.of(context);
+    final text = await services.device.scanCode(
+      context,
+      title: t('Scan a download link'),
+      hint: t('Point the camera at the QR code of a yourfile.here link.'),
+    );
+    if (text == null || !mounted) return;
+    if (services.backend.linkProblem(text) == null) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReceivePage(link: text.trim())));
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          services.backend.offlineCodeKind(text) != null
+              ? t('That’s a Connect offline code. To use it, open Nearby, choose Connect offline, then Scan a code.')
+              : t('That QR code isn’t a yourfile.here download link.'),
+        ),
+      ),
+    );
   }
 
   Future<void> _writeText() async {
@@ -72,7 +99,16 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return Screen(
+      bottomBar: widget.bottomBar,
       actions: [
+        IconButton(
+          onPressed: _scan,
+          icon: const Icon(Icons.qr_code_scanner),
+          tooltip: t('Scan QR'),
+          color: p.ink,
+          style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(40, 40)),
+        ),
+        const SizedBox(width: 8),
         IconButton(
           onPressed: _chooseLanguage,
           icon: const Icon(Icons.language),
@@ -168,49 +204,7 @@ class _HomePageState extends State<HomePage> {
 }
 
 /// A sheet's inside: a title, then what it's for, clear of the keyboard.
-class _Sheet extends StatelessWidget {
-  const _Sheet({required this.title, required this.children});
 
-  final String title;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
-    child: SafeArea(
-      top: false,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(title, style: type(22, 750, color: Palette.of(context).ink, spacing: -0.3)),
-          const SizedBox(height: 14),
-          ...children,
-        ],
-      ),
-    ),
-  );
-}
-
-InputDecoration _field(BuildContext context, {required String hint, String? error}) {
-  final p = Palette.of(context);
-  OutlineInputBorder border(Color color) =>
-      OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide(color: color));
-  return InputDecoration(
-    hintText: hint,
-    hintStyle: type(16, 450, color: p.inkFaint),
-    errorText: error,
-    errorStyle: type(14, 550, color: p.alert),
-    errorMaxLines: 3,
-    filled: true,
-    fillColor: p.field,
-    contentPadding: const EdgeInsets.all(16),
-    enabledBorder: border(p.fieldBorder),
-    focusedBorder: border(p.ink),
-    errorBorder: border(p.alert),
-    focusedErrorBorder: border(p.alert),
-  );
-}
 
 /// A message to send with a link instead of files.
 class _TextSheet extends StatefulWidget {
@@ -232,7 +226,7 @@ class _TextSheetState extends State<_TextSheet> {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return _Sheet(
+    return Sheet(
       title: t('Send text by link'),
       children: [
         TextField(
@@ -243,7 +237,7 @@ class _TextSheetState extends State<_TextSheet> {
           maxLength: 20000,
           buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
           style: type(16, 450, color: p.ink, height: 1.4),
-          decoration: _field(context, hint: t('Type or paste text, a link, a code…')),
+          decoration: fieldDecoration(context, hint: t('Type or paste text, a link, a code…')),
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 10),
@@ -307,7 +301,7 @@ class _LinkSheetState extends State<_LinkSheet> {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return _Sheet(
+    return Sheet(
       title: t('Open a link'),
       children: [
         TextField(
@@ -320,7 +314,7 @@ class _LinkSheetState extends State<_LinkSheet> {
           // A link reads left to right in every language.
           textDirection: TextDirection.ltr,
           style: type(16, 500, color: p.ink),
-          decoration: _field(context, hint: 'https://yourfile.here/…', error: _error),
+          decoration: fieldDecoration(context, hint: 'https://yourfile.here/…', error: _error),
           onChanged: (_) => setState(() => _error = null),
           onSubmitted: (_) => _open(),
         ),
@@ -389,7 +383,7 @@ class _LanguageSheetState extends State<_LanguageSheet> {
       );
     }
 
-    return _Sheet(
+    return Sheet(
       title: t('Language'),
       children: [
         ConstrainedBox(

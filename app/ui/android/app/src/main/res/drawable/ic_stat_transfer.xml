@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notification's small icon while a transfer runs: a page with its
+     corner folded, in one colour (Android tints it). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7,2.5h7l5,5V19a2.5,2.5 0,0 1,-2.5 2.5h-9.500A2.5,2.5 0,0 1,4.5 19V5A2.5,2.5 0,0 1,7 2.500zM13.250,4v4.250h4.250zM9,13.250h6v1.500H9zM9,16.250h4v1.500H9z" />
+</vector>

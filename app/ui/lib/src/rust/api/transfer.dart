@@ -7,8 +7,8 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `of`, `of`, `read_link`, `runtime`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `of`, `of`, `pick_of`, `read_items`, `read_link`, `runtime`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
 
 /// Whether a text (pasted, or on the clipboard) is a link to receive with; None if it is.
 LinkProblem? linkProblem({required String text}) =>
@@ -37,15 +37,14 @@ abstract class Share implements RustOpaqueInterface {
   /// What's offered, as whoever opens the link will see it.
   List<OfferedFile> files();
 
-  /// Reads what's to be sent: files, and folders with everything in them, by
-  /// their paths on this device. Nothing goes anywhere until `run`.
+  /// Reads what's to be sent. Nothing goes anywhere until `run`.
   static Future<Share> open({
     required String site,
-    required List<String> paths,
+    required List<SendItem> items,
     String? text,
   }) => RustLib.instance.api.crateApiTransferShareOpen(
     site: site,
-    paths: paths,
+    items: items,
     text: text,
   );
 
@@ -254,6 +253,31 @@ enum RecipientPhase {
 
   /// They went away, or declined.
   left,
+}
+
+/// Something picked to send. Either a path on this device (a file, or a
+/// folder with everything in it), or, where what's picked has no path (a
+/// phone's file picker, or another app sharing to this one), a file
+/// descriptor already open on it (`fd` 0 or more) and the name it goes by.
+/// The descriptor is the core's from here on: it closes it.
+class SendItem {
+  final String path;
+  final int fd;
+  final String name;
+
+  const SendItem({required this.path, required this.fd, required this.name});
+
+  @override
+  int get hashCode => path.hashCode ^ fd.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SendItem &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          fd == other.fd &&
+          name == other.name;
 }
 
 enum ShareEvent {

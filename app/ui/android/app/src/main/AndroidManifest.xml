@@ -1,6 +1,19 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- The site's signaling, and the connections to other devices. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Devices on the same network answer by name (mDNS). -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- A transfer goes on while the app is in the background (TransferService),
+         with a notification that says so. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Scanning a link's QR code, or another device's Connect offline code. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Asking about Wi-Fi mustn't keep the app from a device that has none. -->
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
     <application
         android:label="yourfile.here"
@@ -9,7 +22,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:taskAffinity=""
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
@@ -27,7 +40,35 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- A yourfile.here link opens here: https://yourfile.here/<code>#<key>.
+                 Android opens it without asking once the site vouches for the app
+                 (/.well-known/assetlinks.json, which the server writes from
+                 ANDROID_APP_FINGERPRINTS). A code is one part of five characters;
+                 from Android 12 on, the exact rule (3 to 12 of its alphabet) too. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="yourfile.here"/>
+                <data android:pathPattern="/....."/>
+                <data android:pathAdvancedPattern="/[2-9a-z]{3,12}"/>
+            </intent-filter>
+            <!-- What other apps share: files to send, or a text. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
         </activity>
+        <service
+            android:name=".TransferService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

@@ -3,6 +3,7 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'api/nearby.dart';
 import 'api/transfer.dart';
 
 import 'dart:async';
@@ -22,6 +23,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   });
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_NearbyPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearbyPtr;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_OfflinePtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOfflinePtr;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_ReceivePtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReceivePtr;
 
@@ -32,6 +41,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
   @protected
+  Nearby
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    dynamic raw,
+  );
+
+  @protected
+  Offline
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    dynamic raw,
+  );
+
+  @protected
   Receive
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReceive(
     dynamic raw,
@@ -40,6 +61,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   Share
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShare(
+    dynamic raw,
+  );
+
+  @protected
+  Nearby
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    dynamic raw,
+  );
+
+  @protected
+  Offline
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
     dynamic raw,
   );
 
@@ -59,6 +92,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_CastedPrimitive_i_64(dynamic raw);
 
   @protected
+  Nearby
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    dynamic raw,
+  );
+
+  @protected
+  Offline
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    dynamic raw,
+  );
+
+  @protected
   Receive
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReceive(
     dynamic raw,
@@ -67,6 +112,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   Share
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShare(
+    dynamic raw,
+  );
+
+  @protected
+  RustStreamSink<NearbyUpdate> dco_decode_StreamSink_nearby_update_Sse(
+    dynamic raw,
+  );
+
+  @protected
+  RustStreamSink<OfflineUpdate> dco_decode_StreamSink_offline_update_Sse(
     dynamic raw,
   );
 
@@ -90,6 +145,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LinkProblem dco_decode_box_autoadd_link_problem(dynamic raw);
 
   @protected
+  NearbyStatus dco_decode_box_autoadd_nearby_status(dynamic raw);
+
+  @protected
+  OfflineCodeKind dco_decode_box_autoadd_offline_code_kind(dynamic raw);
+
+  @protected
+  OfflineProblem dco_decode_box_autoadd_offline_problem(dynamic raw);
+
+  @protected
   ReceiveFailure dco_decode_box_autoadd_receive_failure(dynamic raw);
 
   @protected
@@ -97,6 +161,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ShareFailure dco_decode_box_autoadd_share_failure(dynamic raw);
+
+  @protected
+  TransferProblem dco_decode_box_autoadd_transfer_problem(dynamic raw);
+
+  @protected
+  TransferRequest dco_decode_box_autoadd_transfer_request(dynamic raw);
+
+  @protected
+  TransferState dco_decode_box_autoadd_transfer_state(dynamic raw);
 
   @protected
   WaitingOn dco_decode_box_autoadd_waiting_on(dynamic raw);
@@ -114,19 +187,58 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<NearbyDevice> dco_decode_list_nearby_device(dynamic raw);
+
+  @protected
   List<OfferedFile> dco_decode_list_offered_file(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<SendItem> dco_decode_list_send_item(dynamic raw);
+
+  @protected
+  NearbyDevice dco_decode_nearby_device(dynamic raw);
+
+  @protected
+  NearbyEvent dco_decode_nearby_event(dynamic raw);
+
+  @protected
+  NearbyStatus dco_decode_nearby_status(dynamic raw);
+
+  @protected
+  NearbyUpdate dco_decode_nearby_update(dynamic raw);
+
+  @protected
   OfferedFile dco_decode_offered_file(dynamic raw);
+
+  @protected
+  OfflineCodeKind dco_decode_offline_code_kind(dynamic raw);
+
+  @protected
+  OfflineEvent dco_decode_offline_event(dynamic raw);
+
+  @protected
+  OfflineProblem dco_decode_offline_problem(dynamic raw);
+
+  @protected
+  OfflineUpdate dco_decode_offline_update(dynamic raw);
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
   LinkProblem? dco_decode_opt_box_autoadd_link_problem(dynamic raw);
+
+  @protected
+  NearbyStatus? dco_decode_opt_box_autoadd_nearby_status(dynamic raw);
+
+  @protected
+  OfflineCodeKind? dco_decode_opt_box_autoadd_offline_code_kind(dynamic raw);
+
+  @protected
+  OfflineProblem? dco_decode_opt_box_autoadd_offline_problem(dynamic raw);
 
   @protected
   ReceiveFailure? dco_decode_opt_box_autoadd_receive_failure(dynamic raw);
@@ -136,6 +248,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ShareFailure? dco_decode_opt_box_autoadd_share_failure(dynamic raw);
+
+  @protected
+  TransferProblem? dco_decode_opt_box_autoadd_transfer_problem(dynamic raw);
+
+  @protected
+  TransferRequest? dco_decode_opt_box_autoadd_transfer_request(dynamic raw);
+
+  @protected
+  TransferState? dco_decode_opt_box_autoadd_transfer_state(dynamic raw);
 
   @protected
   WaitingOn? dco_decode_opt_box_autoadd_waiting_on(dynamic raw);
@@ -156,6 +277,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecipientPhase dco_decode_recipient_phase(dynamic raw);
 
   @protected
+  SendItem dco_decode_send_item(dynamic raw);
+
+  @protected
   ShareEvent dco_decode_share_event(dynamic raw);
 
   @protected
@@ -166,6 +290,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ShareUpdate dco_decode_share_update(dynamic raw);
+
+  @protected
+  TransferPhase dco_decode_transfer_phase(dynamic raw);
+
+  @protected
+  TransferProblem dco_decode_transfer_problem(dynamic raw);
+
+  @protected
+  TransferRequest dco_decode_transfer_request(dynamic raw);
+
+  @protected
+  TransferState dco_decode_transfer_state(dynamic raw);
 
   @protected
   int dco_decode_u_8(dynamic raw);
@@ -183,6 +319,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
+  Nearby
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Offline
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Receive
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReceive(
     SseDeserializer deserializer,
@@ -191,6 +339,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   Share
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShare(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Nearby
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Offline
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
     SseDeserializer deserializer,
   );
 
@@ -210,6 +370,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_CastedPrimitive_i_64(SseDeserializer deserializer);
 
   @protected
+  Nearby
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Offline
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Receive
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReceive(
     SseDeserializer deserializer,
@@ -218,6 +390,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   Share
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShare(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RustStreamSink<NearbyUpdate> sse_decode_StreamSink_nearby_update_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RustStreamSink<OfflineUpdate> sse_decode_StreamSink_offline_update_Sse(
     SseDeserializer deserializer,
   );
 
@@ -241,6 +423,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LinkProblem sse_decode_box_autoadd_link_problem(SseDeserializer deserializer);
 
   @protected
+  NearbyStatus sse_decode_box_autoadd_nearby_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OfflineCodeKind sse_decode_box_autoadd_offline_code_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OfflineProblem sse_decode_box_autoadd_offline_problem(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ReceiveFailure sse_decode_box_autoadd_receive_failure(
     SseDeserializer deserializer,
   );
@@ -250,6 +447,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ShareFailure sse_decode_box_autoadd_share_failure(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TransferProblem sse_decode_box_autoadd_transfer_problem(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TransferRequest sse_decode_box_autoadd_transfer_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TransferState sse_decode_box_autoadd_transfer_state(
     SseDeserializer deserializer,
   );
 
@@ -269,19 +481,66 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
+  List<NearbyDevice> sse_decode_list_nearby_device(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<OfferedFile> sse_decode_list_offered_file(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<SendItem> sse_decode_list_send_item(SseDeserializer deserializer);
+
+  @protected
+  NearbyDevice sse_decode_nearby_device(SseDeserializer deserializer);
+
+  @protected
+  NearbyEvent sse_decode_nearby_event(SseDeserializer deserializer);
+
+  @protected
+  NearbyStatus sse_decode_nearby_status(SseDeserializer deserializer);
+
+  @protected
+  NearbyUpdate sse_decode_nearby_update(SseDeserializer deserializer);
+
+  @protected
   OfferedFile sse_decode_offered_file(SseDeserializer deserializer);
+
+  @protected
+  OfflineCodeKind sse_decode_offline_code_kind(SseDeserializer deserializer);
+
+  @protected
+  OfflineEvent sse_decode_offline_event(SseDeserializer deserializer);
+
+  @protected
+  OfflineProblem sse_decode_offline_problem(SseDeserializer deserializer);
+
+  @protected
+  OfflineUpdate sse_decode_offline_update(SseDeserializer deserializer);
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
   LinkProblem? sse_decode_opt_box_autoadd_link_problem(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  NearbyStatus? sse_decode_opt_box_autoadd_nearby_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OfflineCodeKind? sse_decode_opt_box_autoadd_offline_code_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OfflineProblem? sse_decode_opt_box_autoadd_offline_problem(
     SseDeserializer deserializer,
   );
 
@@ -295,6 +554,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ShareFailure? sse_decode_opt_box_autoadd_share_failure(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TransferProblem? sse_decode_opt_box_autoadd_transfer_problem(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TransferRequest? sse_decode_opt_box_autoadd_transfer_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TransferState? sse_decode_opt_box_autoadd_transfer_state(
     SseDeserializer deserializer,
   );
 
@@ -319,6 +593,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RecipientPhase sse_decode_recipient_phase(SseDeserializer deserializer);
 
   @protected
+  SendItem sse_decode_send_item(SseDeserializer deserializer);
+
+  @protected
   ShareEvent sse_decode_share_event(SseDeserializer deserializer);
 
   @protected
@@ -329,6 +606,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ShareUpdate sse_decode_share_update(SseDeserializer deserializer);
+
+  @protected
+  TransferPhase sse_decode_transfer_phase(SseDeserializer deserializer);
+
+  @protected
+  TransferProblem sse_decode_transfer_problem(SseDeserializer deserializer);
+
+  @protected
+  TransferRequest sse_decode_transfer_request(SseDeserializer deserializer);
+
+  @protected
+  TransferState sse_decode_transfer_state(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_8(SseDeserializer deserializer);
@@ -350,6 +639,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    Nearby self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    Offline self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReceive(
     Receive self,
     SseSerializer serializer,
@@ -359,6 +662,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShare(
     Share self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    Nearby self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    Offline self,
     SseSerializer serializer,
   );
 
@@ -381,6 +698,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    Nearby self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    Offline self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReceive(
     Receive self,
     SseSerializer serializer,
@@ -390,6 +721,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShare(
     Share self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_nearby_update_Sse(
+    RustStreamSink<NearbyUpdate> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_offline_update_Sse(
+    RustStreamSink<OfflineUpdate> self,
     SseSerializer serializer,
   );
 
@@ -418,6 +761,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_nearby_status(
+    NearbyStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_offline_code_kind(
+    OfflineCodeKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_offline_problem(
+    OfflineProblem self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_receive_failure(
     ReceiveFailure self,
     SseSerializer serializer,
@@ -432,6 +793,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_share_failure(
     ShareFailure self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_transfer_problem(
+    TransferProblem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_transfer_request(
+    TransferRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_transfer_state(
+    TransferState self,
     SseSerializer serializer,
   );
 
@@ -454,6 +833,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_nearby_device(
+    List<NearbyDevice> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_offered_file(
     List<OfferedFile> self,
     SseSerializer serializer,
@@ -466,7 +851,40 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_send_item(List<SendItem> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_nearby_device(NearbyDevice self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_nearby_event(NearbyEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_nearby_status(NearbyStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_nearby_update(NearbyUpdate self, SseSerializer serializer);
+
+  @protected
   void sse_encode_offered_file(OfferedFile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_offline_code_kind(
+    OfflineCodeKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_offline_event(OfflineEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_offline_problem(
+    OfflineProblem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_offline_update(OfflineUpdate self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
@@ -474,6 +892,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_link_problem(
     LinkProblem? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_nearby_status(
+    NearbyStatus? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_offline_code_kind(
+    OfflineCodeKind? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_offline_problem(
+    OfflineProblem? self,
     SseSerializer serializer,
   );
 
@@ -492,6 +928,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_share_failure(
     ShareFailure? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_transfer_problem(
+    TransferProblem? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_transfer_request(
+    TransferRequest? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_transfer_state(
+    TransferState? self,
     SseSerializer serializer,
   );
 
@@ -523,6 +977,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_send_item(SendItem self, SseSerializer serializer);
+
+  @protected
   void sse_encode_share_event(ShareEvent self, SseSerializer serializer);
 
   @protected
@@ -533,6 +990,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_share_update(ShareUpdate self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_transfer_phase(TransferPhase self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_transfer_problem(
+    TransferProblem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_transfer_request(
+    TransferRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_transfer_state(TransferState self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_8(int self, SseSerializer serializer);
@@ -560,6 +1035,74 @@ class RustLibWire implements BaseWire {
   /// The symbols are looked up in [dynamicLibrary].
   RustLibWire(ffi.DynamicLibrary dynamicLibrary)
     : _lookup = dynamicLibrary.lookup;
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearbyPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_yourfile_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearbyPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearbyPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_yourfile_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearbyPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOfflinePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_yourfile_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOfflinePtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOfflinePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_yourfile_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOfflinePtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReceive(

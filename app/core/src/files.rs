@@ -19,25 +19,61 @@ const OPEN_FILES: usize = 8;
 /// on its own is its name, a file in a picked folder is its path from the
 /// folder up ("Trip/Day 1/beach.raw"), as the web app's folder picker does.
 pub struct DiskFiles {
-    paths: Vec<PathBuf>,
+    places: Vec<Place>,
     entries: Vec<FileEntry>,
     open: Mutex<VecDeque<(usize, Arc<File>)>>,
 }
 
+/// Something picked to send.
+pub enum Pick {
+    /// A file, or a folder with everything in it, by its path.
+    Path(PathBuf),
+    /// A file that's already open, with the name it goes by: how a phone
+    /// hands over what was picked from another app, which has no path.
+    Open { file: File, name: String },
+}
+
+/// Where a file's bytes are read from.
+enum Place {
+    Path(PathBuf),
+    /// Open for as long as it's being sent.
+    Open(Arc<File>),
+}
+
 impl DiskFiles {
     pub fn open(paths: &[PathBuf]) -> io::Result<DiskFiles> {
+        DiskFiles::pick(paths.iter().cloned().map(Pick::Path).collect())
+    }
+
+    /// What was picked, in that order. A folder is walked; an open file has
+    /// to be one that can be read from anywhere in it (not a pipe).
+    pub fn pick(picks: Vec<Pick>) -> io::Result<DiskFiles> {
         let mut files = DiskFiles {
-            paths: Vec::new(),
+            places: Vec::new(),
             entries: Vec::new(),
             open: Mutex::new(VecDeque::new()),
         };
-        for path in paths {
-            let meta = fs::metadata(path)?;
-            let name = file_name(path)?;
-            if meta.is_dir() {
-                files.walk(path, &name)?;
-            } else {
-                files.add(path.clone(), name, &meta)?;
+        for pick in picks {
+            match pick {
+                Pick::Path(path) => {
+                    let meta = fs::metadata(&path)?;
+                    let name = file_name(&path)?;
+                    if meta.is_dir() {
+                        files.walk(&path, &name)?;
+                    } else {
+                        files.add(Place::Path(path), name, &meta)?;
+                    }
+                }
+                Pick::Open { file, name } => {
+                    let meta = file.metadata()?;
+                    if !meta.is_file() {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            "not a file that can be read in parts",
+                        ));
+                    }
+                    files.add(Place::Open(Arc::new(file)), name, &meta)?;
+                }
             }
         }
         Ok(files)
@@ -65,13 +101,13 @@ impl DiskFiles {
                 continue;
             };
             if meta.is_file() {
-                self.add(path, format!("{prefix}/{name}"), &meta)?;
+                self.add(Place::Path(path), format!("{prefix}/{name}"), &meta)?;
             }
         }
         Ok(())
     }
 
-    fn add(&mut self, path: PathBuf, name: String, meta: &fs::Metadata) -> io::Result<()> {
+    fn add(&mut self, place: Place, name: String, meta: &fs::Metadata) -> io::Result<()> {
         if self.entries.len() >= MAX_FILES {
             return Err(io::Error::other(format!("more than {MAX_FILES} files")));
         }
@@ -86,16 +122,20 @@ impl DiskFiles {
             size: meta.len(),
             last_modified,
         });
-        self.paths.push(path);
+        self.places.push(place);
         Ok(())
     }
 
     fn handle(&self, index: usize) -> io::Result<Arc<File>> {
+        let path = match &self.places[index] {
+            Place::Open(file) => return Ok(file.clone()),
+            Place::Path(path) => path,
+        };
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((_, file)) = open.iter().find(|(i, _)| *i == index) {
             return Ok(file.clone());
         }
-        let file = Arc::new(File::open(&self.paths[index])?);
+        let file = Arc::new(File::open(path)?);
         if open.len() >= OPEN_FILES {
             open.pop_front();
         }
@@ -371,6 +411,43 @@ fn is_format(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_already_open() {
+        let root = std::env::temp_dir().join(format!("yourfile-open-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.txt"), b"0123456789").unwrap();
+        fs::write(root.join("b.bin"), b"abcdef").unwrap();
+        let open = File::open(root.join("a.txt")).unwrap();
+        // The path can go: the file is read through what's open.
+        fs::remove_file(root.join("a.txt")).unwrap();
+        let files = DiskFiles::pick(vec![
+            Pick::Open {
+                file: open,
+                name: "Holiday.txt".into(),
+            },
+            Pick::Path(root.join("b.bin")),
+        ])
+        .unwrap();
+        let names: Vec<_> = files.entries().iter().map(|e| (e.name.as_str(), e.size)).collect();
+        assert_eq!(names, [("Holiday.txt", 10), ("b.bin", 6)]);
+        assert_eq!(files.entries()[0].mime, "text/plain");
+        let mut buf = [0u8; 4];
+        files.read_at(0, 3, &mut buf).unwrap();
+        assert_eq!(&buf, b"3456");
+        files.read_at(1, 2, &mut buf).unwrap();
+        assert_eq!(&buf, b"cdef");
+        // A folder isn't a file that's open.
+        let dir = File::open(&root).unwrap();
+        assert!(
+            DiskFiles::pick(vec![Pick::Open {
+                file: dir,
+                name: "x".into()
+            }])
+            .is_err()
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn portable_names() {

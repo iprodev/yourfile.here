@@ -93,8 +93,10 @@ class _ReceivePageState extends State<ReceivePage> {
           _saved = update.saved;
           _written = _total;
           _phase = _Phase.done;
+          _device?.busy(false);
         case ReceiveEvent.failed:
           _phase = _Phase.failed;
+          _device?.busy(false);
           _problem = switch (update.failure) {
             ReceiveFailure.gone => (
               t('This link is gone.'),
@@ -126,8 +128,12 @@ class _ReceivePageState extends State<ReceivePage> {
   void dispose() {
     _updates?.cancel();
     if (_phase != _Phase.done) _session?.cancel();
+    _device?.busy(false);
     super.dispose();
   }
+
+  /// The device, while it's keeping the app running for this transfer.
+  Device? _device;
 
   Future<void> _save() async {
     final device = Services.of(context).device;
@@ -137,6 +143,8 @@ class _ReceivePageState extends State<ReceivePage> {
       _folder = folder;
       _phase = _Phase.saving;
     });
+    _device = device;
+    device.busy(true, title: 'yourfile.here', text: t('A transfer is under way.'));
     _session?.accept(folder.path);
   }
 

@@ -1,15 +1,22 @@
 /// What the app asks of the device it runs on: choosing files, a folder to
-/// save into, the share sheet, the clipboard, and remembering a setting.
-/// Behind one class, so tests can stand in for a phone.
+/// save into, what other apps hand it, staying alive while a transfer runs,
+/// the share sheet, the clipboard, and remembering a few settings. Behind one
+/// class, so tests can stand in for a phone.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+
+import 'package:flutter/widgets.dart' show BuildContext, Navigator;
+import 'package:material_ui/material_ui.dart' show MaterialPageRoute;
+
+import 'backend.dart' show SendItem;
+import 'pages/scan.dart';
 
 /// A folder received files are saved into.
 class SaveFolder {
@@ -22,21 +29,100 @@ class SaveFolder {
   final String shown;
 }
 
+/// What the app was opened with, or handed while open: a link to receive
+/// from, or files or a text another app shared to send.
+class Incoming {
+  const Incoming({this.link, this.items = const [], this.text});
+
+  final String? link;
+  final List<SendItem> items;
+  final String? text;
+
+  bool get isEmpty => link == null && items.isEmpty && (text == null || text!.isEmpty);
+}
+
+/// A device this one is paired with.
+class Pairing {
+  const Pairing(this.key, this.name);
+
+  final String key;
+  final String name;
+}
+
 class Device {
-  /// The files the person picks to send, as paths the core can read; empty if they pick none.
-  Future<List<String>> pickFiles() async {
-    // Copies of what was picked, in the app's cache: paths the core can read.
-    final picked = await FilePicker.pickFiles();
-    return [for (final file in picked) ?file.path];
+  // The Android side: android/app/src/main/kotlin/…/MainActivity.kt.
+  static const _channel = MethodChannel('here.yourfile.app/device');
+  final _incoming = StreamController<Incoming>.broadcast();
+  bool _listening = false;
+
+  /// The files the person picks to send; empty if they pick none. On Android
+  /// each is a file descriptor open on what was picked, read where it is; one
+  /// that can't be read that way comes as a copy in the app's cache.
+  Future<List<SendItem>> pickFiles() async {
+    if (!Platform.isAndroid) return const [];
+    return _items(await _channel.invokeMethod<Object?>('pick'));
   }
 
-  /// Lets go of the copies the picker made of what was sent.
-  Future<void> forgetPicked() async {
+  /// What the app was opened with: a link that was tapped, or what another app shared to it.
+  Future<Incoming?> opening() async {
+    if (!Platform.isAndroid) return null;
+    final incoming = _incomingOf(await _channel.invokeMethod<Object?>('opening'));
+    return incoming.isEmpty ? null : incoming;
+  }
+
+  /// The same, for what comes while the app is open.
+  Stream<Incoming> get incoming {
+    if (!_listening && Platform.isAndroid) {
+      _listening = true;
+      _channel.setMethodCallHandler((call) async {
+        if (call.method == 'incoming') {
+          final incoming = _incomingOf(call.arguments);
+          if (!incoming.isEmpty) _incoming.add(incoming);
+        }
+      });
+    }
+    return _incoming.stream;
+  }
+
+  /// What a QR code says, read with the camera (or pasted instead); null if the person gives up.
+  Future<String?> scanCode(BuildContext context, {required String title, required String hint}) => Navigator.of(
+    context,
+  ).push<String>(MaterialPageRoute<String>(builder: (_) => ScanPage(title: title, hint: hint)));
+
+  /// A transfer is under way (or none is any more): while one is, Android
+  /// keeps the app running in the background, with a notification that says so.
+  Future<void> busy(bool on, {String title = '', String text = ''}) async {
+    if (!Platform.isAndroid) return;
     try {
-      await FilePicker.clearTemporaryFiles();
+      await _channel.invokeMethod<void>('busy', {'on': on, 'title': title, 'text': text});
+    } catch (_) {
+      // Without it the transfer still runs while the app is in front.
+    }
+  }
+
+  /// Lets go of the copies made of what was sent.
+  Future<void> forgetPicked() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('forget');
     } catch (_) {
       // Nothing to clear, or nowhere to: the system empties the cache itself.
     }
+  }
+
+  static List<SendItem> _items(Object? list) => [
+    for (final item in (list as List?) ?? const [])
+      if (item is Map)
+        SendItem(
+          path: (item['path'] as String?) ?? '',
+          fd: (item['fd'] as int?) ?? -1,
+          name: (item['name'] as String?) ?? '',
+        ),
+  ];
+
+  static Incoming _incomingOf(Object? value) {
+    if (value is! Map) return const Incoming();
+    return Incoming(link: value['link'] as String?, items: _items(value['items']), text: value['text'] as String?);
   }
 
   /// Where received files go: the device's Downloads when the app may write
@@ -87,6 +173,31 @@ class Device {
   Future<void> copy(String text) => Clipboard.setData(ClipboardData(text: text));
 
   Future<String?> clipboardText() async => (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+
+  /// This device's name among the others, once it has one.
+  Future<String?> name() async => (await _settings())['name'] as String?;
+
+  Future<void> setName(String name) => _set('name', name);
+
+  /// The devices this one is paired with.
+  Future<List<Pairing>> pairings() async => [
+    for (final p in ((await _settings())['pairings'] as List?) ?? const [])
+      if (p is Map && p['key'] is String) Pairing(p['key'] as String, (p['name'] as String?) ?? ''),
+  ];
+
+  Future<void> setPairings(List<Pairing> pairings) => _set('pairings', [
+    for (final p in pairings) {'key': p.key, 'name': p.name},
+  ]);
+
+  Future<void> _set(String key, Object value) async {
+    final settings = await _settings();
+    settings[key] = value;
+    try {
+      await (await _settingsFile()).writeAsString(json.encode(settings), flush: true);
+    } catch (_) {
+      // It lasts until the app closes.
+    }
+  }
 
   /// The language the person chose, or null to follow the device's.
   Future<String?> chosenLanguage() async => (await _settings())['language'] as String?;

@@ -1,10 +1,26 @@
-/// What the interface asks of the core: sharing with a link, and receiving
-/// one. The real one is the Rust core through the bridge (lib/src/rust,
-/// generated); tests have their own.
+/// What the interface asks of the core: sharing with a link and receiving
+/// one, the devices nearby, and a connection made offline. The real one is the
+/// Rust core through the bridge (lib/src/rust, generated); tests have their
+/// own.
 library;
 
+import 'rust/api/nearby.dart' as near;
 import 'rust/api/transfer.dart' as core;
 
+export 'rust/api/nearby.dart'
+    show
+        NearbyDevice,
+        NearbyEvent,
+        NearbyStatus,
+        NearbyUpdate,
+        OfflineCodeKind,
+        OfflineEvent,
+        OfflineProblem,
+        OfflineUpdate,
+        TransferPhase,
+        TransferProblem,
+        TransferRequest,
+        TransferState;
 export 'rust/api/transfer.dart'
     show
         LinkProblem,
@@ -14,11 +30,15 @@ export 'rust/api/transfer.dart'
         ReceiveUpdate,
         Recipient,
         RecipientPhase,
+        SendItem,
         ShareEvent,
         ShareFailure,
         ShareProblem,
         ShareUpdate,
         WaitingOn;
+
+/// Something picked to send that has a path on this device.
+core.SendItem itemAt(String path) => core.SendItem(path: path, fd: -1, name: '');
 
 /// A link being served.
 abstract class ShareSession {
@@ -38,9 +58,59 @@ abstract class ReceiveSession {
   void cancel();
 }
 
+/// Nearby mode: this device among the others the site lists.
+abstract class NearbySession {
+  /// Joins; what happens until [close].
+  Stream<near.NearbyUpdate> run();
+
+  /// Offers files (and a message) to a device; the transfer's id. Throws a [core.ShareProblem].
+  Future<String> send(String to, {required List<core.SendItem> items, String? text});
+
+  /// Takes what a request offers into a folder; false if nothing can be saved there.
+  bool accept(String sid, String folder);
+  void decline(String sid);
+  void cancel(String sid);
+  void rename(String name);
+  void pairStart();
+  void pairCancel();
+  void pairJoin(String code);
+  void setPairKeys(List<String> keys);
+  void roomCreate();
+  void roomJoin(String code);
+  void roomLeave();
+  void close();
+}
+
+/// A connection to one other device, made with no server.
+abstract class OfflineSession {
+  /// The code to show the other device: the invitation, or the answer to theirs.
+  String get code;
+
+  /// The inviting side reads the other device's answer; what's wrong with it, if anything.
+  near.OfflineProblem? answer(String code);
+  Stream<near.OfflineUpdate> run();
+  Future<String> send({required List<core.SendItem> items, String? text});
+  bool accept(String sid, String folder);
+  void decline(String sid);
+  void cancel(String sid);
+  void close();
+}
+
 abstract class Backend {
   /// Reads what's to be sent. Throws a [core.ShareProblem].
-  Future<ShareSession> share({required List<String> paths, String? text});
+  Future<ShareSession> share({required List<core.SendItem> items, String? text});
+
+  /// `device` is `mobile` or `tablet`; `pairKeys` the keys of the devices this one is paired with.
+  NearbySession nearby({required String name, required String device, required List<String> pairKeys});
+
+  /// Starts a connection with no server. Throws an [near.OfflineProblem].
+  Future<OfflineSession> offlineInvite({required String name, required String device});
+
+  /// Joins the device that showed `invitation`. Throws an [near.OfflineProblem].
+  Future<OfflineSession> offlineJoin(String invitation, {required String name, required String device});
+
+  /// Which of Connect offline's codes a text is, if it's one.
+  near.OfflineCodeKind? offlineCodeKind(String text);
 
   /// Throws a [core.LinkProblem] for a text that isn't a link.
   ReceiveSession receive(String link);
@@ -55,9 +125,27 @@ class CoreBackend implements Backend {
 
   final String site;
 
+  /// What this is to other devices: the protocol's name for what it runs on.
+  static const platform = 'android';
+
   @override
-  Future<ShareSession> share({required List<String> paths, String? text}) async =>
-      _CoreShare(await core.Share.open(site: site, paths: paths, text: text));
+  Future<ShareSession> share({required List<core.SendItem> items, String? text}) async =>
+      _CoreShare(await core.Share.open(site: site, items: items, text: text));
+
+  @override
+  NearbySession nearby({required String name, required String device, required List<String> pairKeys}) =>
+      _CoreNearby(near.Nearby.open(site: site, name: name, device: device, platform: platform, pairKeys: pairKeys));
+
+  @override
+  Future<OfflineSession> offlineInvite({required String name, required String device}) async =>
+      _CoreOffline(await near.Offline.invite(name: name, device: device, platform: platform));
+
+  @override
+  Future<OfflineSession> offlineJoin(String invitation, {required String name, required String device}) async =>
+      _CoreOffline(await near.Offline.join(invitation: invitation, name: name, device: device, platform: platform));
+
+  @override
+  near.OfflineCodeKind? offlineCodeKind(String text) => near.offlineCodeKind(text: text);
 
   @override
   ReceiveSession receive(String link) => _CoreReceive(core.Receive.open(link: link));
@@ -94,4 +182,63 @@ class _CoreReceive implements ReceiveSession {
   void decline() => _receive.decline();
   @override
   void cancel() => _receive.cancel();
+}
+
+class _CoreNearby implements NearbySession {
+  _CoreNearby(this._nearby);
+
+  final near.Nearby _nearby;
+
+  @override
+  Stream<near.NearbyUpdate> run() => _nearby.run();
+  @override
+  Future<String> send(String to, {required List<core.SendItem> items, String? text}) =>
+      _nearby.send(to: to, items: items, text: text);
+  @override
+  bool accept(String sid, String folder) => _nearby.accept(sid: sid, folder: folder);
+  @override
+  void decline(String sid) => _nearby.decline(sid: sid);
+  @override
+  void cancel(String sid) => _nearby.cancel(sid: sid);
+  @override
+  void rename(String name) => _nearby.rename(name: name);
+  @override
+  void pairStart() => _nearby.pairStart();
+  @override
+  void pairCancel() => _nearby.pairCancel();
+  @override
+  void pairJoin(String code) => _nearby.pairJoin(code: code);
+  @override
+  void setPairKeys(List<String> keys) => _nearby.setPairKeys(keys: keys);
+  @override
+  void roomCreate() => _nearby.roomCreate();
+  @override
+  void roomJoin(String code) => _nearby.roomJoin(code: code);
+  @override
+  void roomLeave() => _nearby.roomLeave();
+  @override
+  void close() => _nearby.close();
+}
+
+class _CoreOffline implements OfflineSession {
+  _CoreOffline(this._offline);
+
+  final near.Offline _offline;
+
+  @override
+  late final String code = _offline.code();
+  @override
+  near.OfflineProblem? answer(String code) => _offline.answer(code: code);
+  @override
+  Stream<near.OfflineUpdate> run() => _offline.run();
+  @override
+  Future<String> send({required List<core.SendItem> items, String? text}) => _offline.send(items: items, text: text);
+  @override
+  bool accept(String sid, String folder) => _offline.accept(sid: sid, folder: folder);
+  @override
+  void decline(String sid) => _offline.decline(sid: sid);
+  @override
+  void cancel(String sid) => _offline.cancel(sid: sid);
+  @override
+  void close() => _offline.close();
 }

@@ -15,10 +15,10 @@ dependencies:
   rust_lib_yourfile:
     path: rust_builder
   flutter_rust_bridge: 2.13.0
-  file_picker: ^13.4.1
   share_plus: ^13.3.1
   path_provider: ^2.1.6
   qr: ^4.0.1
+  mobile_scanner: ^7.5.0
 
 dev_dependencies:
   flutter_test:

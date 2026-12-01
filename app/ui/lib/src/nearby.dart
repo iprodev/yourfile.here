@@ -1,0 +1,468 @@
+/// Nearby mode as the interface sees it: who's in sight (on this network,
+/// paired, in a room, or connected with no server), what's being sent to
+/// each, and what's been offered to this device. One of these lives as long
+/// as the app is open; the pages show it and call it.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'backend.dart';
+import 'device.dart';
+import 'format.dart';
+import 'i18n.dart';
+import 'names.dart';
+
+/// Another device this one can send to.
+class DeviceEntry {
+  DeviceEntry({
+    required this.id,
+    required this.name,
+    required this.kind,
+    required this.platform,
+    this.via = const [],
+    this.room = '',
+    this.offline,
+  });
+
+  final String id;
+  final String name;
+
+  /// `desktop`, `mobile` or `tablet`.
+  final String kind;
+  final String platform;
+
+  /// How the server sees it: `network`, `paired`, `room`.
+  final List<String> via;
+  final String room;
+
+  /// The connection to it, when it was made with no server.
+  final OfflineSession? offline;
+
+  /// What it is, as the web app says it.
+  String get type => switch (platform) {
+    'iphone' => 'iPhone',
+    'ipad' => 'iPad',
+    'android' => kind == 'tablet' ? t('Android tablet') : (kind == 'mobile' ? t('Android phone') : 'Android'),
+    'mac' => 'Mac',
+    'windows' => t('Windows PC'),
+    'linux' => t('Linux computer'),
+    'chromeos' => 'Chromebook',
+    _ => kind == 'mobile' ? t('Phone') : (kind == 'tablet' ? t('Tablet') : t('Computer')),
+  };
+
+  /// How it's in sight.
+  String get how {
+    if (offline != null) return t('Connected offline');
+    if (via.contains('network')) return t('On this network');
+    if (via.contains('paired')) return t('Paired');
+    if (via.contains('room')) return t('Room {room}', {'room': room});
+    return '';
+  }
+}
+
+/// What's being sent to a device, as it stands.
+class Outgoing {
+  Outgoing(this.sid, {required this.isText});
+
+  /// The transfer's id; empty when it never started.
+  final String sid;
+  final bool isText;
+  TransferState? state;
+
+  /// Why it never started.
+  ShareProblem? unsent;
+  double? rate;
+
+  bool get active => unsent == null && !(state?.phase.finished ?? false);
+}
+
+enum RequestPhase { asking, saving, done, failed }
+
+/// What a device offered this one.
+class Request {
+  Request(this.request, {this.offline});
+
+  final TransferRequest request;
+  final OfflineSession? offline;
+  RequestPhase phase = RequestPhase.asking;
+  int written = 0;
+  int arrived = 0;
+  double? rate;
+  bool reconnecting = false;
+  TransferProblem? problem;
+
+  /// Where it's being saved, as it's said ("Download/yourfile.here"), and what was.
+  String folder = '';
+  List<String> saved = const [];
+
+  String get sid => request.sid;
+  bool get isMessage => request.files.isEmpty;
+}
+
+/// A connection made (or being made) with no server.
+class OfflineLink extends ChangeNotifier {
+  OfflineLink(this.session);
+
+  final OfflineSession session;
+  bool open = false;
+
+  /// The other device's name, once it has said.
+  String? peer;
+  bool closed = false;
+}
+
+extension Finished on TransferPhase {
+  bool get finished =>
+      this == TransferPhase.done ||
+      this == TransferPhase.declined ||
+      this == TransferPhase.stopped ||
+      this == TransferPhase.failed;
+}
+
+class NearbyController extends ChangeNotifier {
+  NearbyController({required this.backend, required this.device, required this.kind});
+
+  final Backend backend;
+  final Device device;
+
+  /// `mobile` or `tablet`.
+  final String kind;
+
+  NearbyStatus status = NearbyStatus.connecting;
+  String name = '';
+  String room = '';
+  String? roomError;
+  String? pairCode;
+  DateTime? pairExpires;
+  String? pairError;
+
+  /// The name of the device just paired with.
+  String? pairedWith;
+  List<Pairing> pairings = const [];
+
+  /// By device id.
+  final Map<String, Outgoing> outgoing = {};
+  final List<Request> requests = [];
+
+  NearbySession? _session;
+  StreamSubscription<NearbyUpdate>? _updates;
+  List<DeviceEntry> _listed = const [];
+  final List<DeviceEntry> _offline = [];
+  final Map<String, String> _deviceOf = {};
+  final Map<String, Speedometer> _speeds = {};
+  int _links = 0;
+  bool _busy = false;
+  bool _started = false;
+
+  List<DeviceEntry> get devices => [..._offline, ..._listed];
+
+  /// Requests that wait for an answer or are being saved: what a badge counts.
+  int get waiting => requests.where((r) => r.phase == RequestPhase.asking || r.phase == RequestPhase.saving).length;
+
+  /// Joins nearby mode as this device: under the name it has, or a new one.
+  Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    var saved = cleanName(await device.name() ?? '');
+    if (saved.isEmpty) {
+      saved = randomName();
+      await device.setName(saved);
+    }
+    name = saved;
+    pairings = await device.pairings();
+    final session = backend.nearby(name: name, device: kind, pairKeys: [for (final p in pairings) p.key]);
+    _session = session;
+    _updates = session.run().listen(_on);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _updates?.cancel();
+    _session?.close();
+    for (final entry in _offline) {
+      entry.offline?.close();
+    }
+    if (_busy) device.busy(false);
+    super.dispose();
+  }
+
+  void _on(NearbyUpdate update) {
+    switch (update.event) {
+      case NearbyEvent.status:
+        status = update.status ?? status;
+        if (status != NearbyStatus.online) room = '';
+      case NearbyEvent.me:
+        break;
+      case NearbyEvent.devices:
+        _listed = [
+          for (final d in update.devices)
+            DeviceEntry(id: d.id, name: d.name, kind: d.device, platform: d.platform, via: d.via, room: d.room),
+        ];
+      case NearbyEvent.pairCode:
+        pairCode = update.text;
+        pairExpires = DateTime.now().add(Duration(seconds: update.seconds));
+        pairError = null;
+        pairedWith = null;
+      case NearbyEvent.paired:
+        final key = update.text ?? '';
+        pairings = [...pairings.where((p) => p.key != key), Pairing(key, update.name ?? '')];
+        device.setPairings(pairings);
+        pairCode = null;
+        pairError = null;
+        pairedWith = update.name ?? '';
+      case NearbyEvent.pairError:
+        pairError = update.text ?? '';
+      case NearbyEvent.room:
+        room = update.text ?? '';
+        roomError = null;
+      case NearbyEvent.roomError:
+        roomError = update.text ?? '';
+      case NearbyEvent.request:
+        if (update.request != null) requests.add(Request(update.request!));
+      case NearbyEvent.transfer:
+        if (update.transfer != null) _onTransfer(update.transfer!);
+      case NearbyEvent.saved:
+        _onSaved(update.text ?? '', update.saved);
+      case NearbyEvent.ended:
+        status = NearbyStatus.offline;
+    }
+    _changed();
+  }
+
+  void _onTransfer(TransferState state) {
+    if (state.outgoing) {
+      final sent = outgoing[_deviceOf[state.sid]];
+      if (sent == null || sent.sid != state.sid) return;
+      sent.state = state;
+      if (state.phase == TransferPhase.moving) {
+        sent.rate = (_speeds[state.sid] ??= Speedometer()).add(state.arrived);
+      } else if (state.phase.finished) {
+        _speeds.remove(state.sid);
+        if (!_sending) device.forgetPicked();
+      }
+      return;
+    }
+    final request = requests.where((r) => r.sid == state.sid).firstOrNull;
+    if (request == null) return;
+    request.reconnecting = state.reconnecting;
+    switch (state.phase) {
+      case TransferPhase.moving:
+        request.written = state.moved;
+        request.arrived = state.arrived;
+        request.rate = (_speeds[state.sid] ??= Speedometer()).add(state.arrived);
+      case TransferPhase.done:
+        request.written = state.total;
+        // A message has nothing to save: it stays as it is, to be read.
+        if (!request.isMessage) request.phase = RequestPhase.done;
+      case TransferPhase.failed:
+        request.problem = state.problem ?? TransferProblem.failed;
+        request.phase = RequestPhase.failed;
+      case TransferPhase.declined || TransferPhase.stopped:
+        requests.remove(request);
+      default:
+        break;
+    }
+    if (state.phase.finished) _speeds.remove(state.sid);
+  }
+
+  void _onSaved(String sid, List<String> saved) {
+    for (final request in requests) {
+      if (request.sid == sid) request.saved = saved;
+    }
+  }
+
+  bool get _sending => outgoing.values.any((o) => o.active);
+
+  /// Tells the pages, and the device whether anything is under way.
+  void _changed() {
+    final busy = _sending || requests.any((r) => r.phase == RequestPhase.saving);
+    if (busy != _busy) {
+      _busy = busy;
+      device.busy(busy, title: 'yourfile.here', text: t('A transfer is under way.'));
+    }
+    notifyListeners();
+  }
+
+  // ---- Sending
+
+  /// Offers files, or a message, to a device.
+  Future<void> sendTo(DeviceEntry to, {List<SendItem> items = const [], String? text}) async {
+    if (items.isEmpty && (text == null || text.isEmpty)) return;
+    final before = outgoing[to.id];
+    if (before != null && before.active) return;
+    try {
+      final sid = to.offline != null
+          ? await to.offline!.send(items: items, text: text)
+          : await _session!.send(to.id, items: items, text: text);
+      outgoing[to.id] = Outgoing(sid, isText: items.isEmpty);
+      _deviceOf[sid] = to.id;
+    } on ShareProblem catch (problem) {
+      outgoing[to.id] = Outgoing('', isText: items.isEmpty)..unsent = problem;
+    }
+    _changed();
+  }
+
+  /// Stops what's being sent to a device.
+  void stop(DeviceEntry to) {
+    final sent = outgoing[to.id];
+    if (sent == null || !sent.active) return;
+    (to.offline != null) ? to.offline!.cancel(sent.sid) : _session?.cancel(sent.sid);
+  }
+
+  /// Forgets how the last transfer to a device went.
+  void clear(DeviceEntry to) {
+    if (outgoing[to.id]?.active == false) {
+      outgoing.remove(to.id);
+      notifyListeners();
+    }
+  }
+
+  // ---- Receiving
+
+  /// Takes what a request offers into this device's folder.
+  Future<void> accept(Request request) async {
+    if (request.phase != RequestPhase.asking) return;
+    final folder = await device.saveFolder();
+    final ok = request.offline != null
+        ? request.offline!.accept(request.sid, folder.path)
+        : (_session?.accept(request.sid, folder.path) ?? false);
+    request.folder = folder.shown;
+    if (ok) {
+      request.phase = RequestPhase.saving;
+    } else {
+      request.phase = RequestPhase.failed;
+    }
+    _changed();
+  }
+
+  void decline(Request request) {
+    if (request.phase == RequestPhase.asking && !request.isMessage) {
+      (request.offline != null) ? request.offline!.decline(request.sid) : _session?.decline(request.sid);
+    } else if (request.phase == RequestPhase.saving) {
+      (request.offline != null) ? request.offline!.cancel(request.sid) : _session?.cancel(request.sid);
+    }
+    requests.remove(request);
+    _changed();
+  }
+
+  /// Puts away a request that's over (or a message that's been read).
+  void dismiss(Request request) {
+    requests.remove(request);
+    notifyListeners();
+  }
+
+  // ---- This device's name, pairing and rooms
+
+  Future<void> rename(String to) async {
+    final next = cleanName(to);
+    if (next.isEmpty || next == name) return;
+    name = next;
+    await device.setName(next);
+    _session?.rename(next);
+    notifyListeners();
+  }
+
+  void pairStart() {
+    pairError = null;
+    pairedWith = null;
+    _session?.pairStart();
+  }
+
+  void pairCancel() {
+    pairCode = null;
+    _session?.pairCancel();
+    notifyListeners();
+  }
+
+  void pairJoin(String code) {
+    pairError = null;
+    pairedWith = null;
+    _session?.pairJoin(asciiDigits(code));
+  }
+
+  Future<void> unpair(Pairing pairing) async {
+    pairings = [...pairings.where((p) => p.key != pairing.key)];
+    await device.setPairings(pairings);
+    _session?.setPairKeys([for (final p in pairings) p.key]);
+    notifyListeners();
+  }
+
+  void roomCreate() {
+    roomError = null;
+    _session?.roomCreate();
+  }
+
+  void roomJoin(String code) {
+    roomError = null;
+    _session?.roomJoin(code.trim());
+  }
+
+  void roomLeave() => _session?.roomLeave();
+
+  // ---- Connect offline
+
+  /// Starts a connection with no server: its code is the invitation to show.
+  Future<OfflineLink> offlineInvite() async => _adopt(await backend.offlineInvite(name: name, device: kind));
+
+  /// Joins the device that showed `invitation`: its code is the answer to show.
+  Future<OfflineLink> offlineJoin(String invitation) async =>
+      _adopt(await backend.offlineJoin(invitation, name: name, device: kind));
+
+  OfflineLink _adopt(OfflineSession session) {
+    final link = OfflineLink(session);
+    DeviceEntry? entry;
+    session.run().listen((update) {
+      switch (update.event) {
+        case OfflineEvent.open:
+          link.open = true;
+        case OfflineEvent.hello:
+          link.peer = update.name ?? '';
+          if (entry != null) _offline.remove(entry);
+          entry = DeviceEntry(
+            id: entry?.id ?? 'offline-${++_links}',
+            name: link.peer!.isEmpty ? t('A nearby device') : link.peer!,
+            kind: update.device ?? 'desktop',
+            platform: update.platform ?? '',
+            offline: session,
+          );
+          _offline.add(entry!);
+        case OfflineEvent.request:
+          if (update.request != null) requests.add(Request(update.request!, offline: session));
+        case OfflineEvent.transfer:
+          if (update.transfer != null) _onTransfer(update.transfer!);
+        case OfflineEvent.saved:
+          _onSaved(update.text ?? '', update.saved);
+        case OfflineEvent.closed:
+          link.closed = true;
+          if (entry != null) {
+            _offline.remove(entry);
+            outgoing.remove(entry!.id);
+          }
+      }
+      link.notifyListeners();
+      _changed();
+    });
+    return link;
+  }
+
+  /// Gives up a connection that wasn't finished, or leaves one that was.
+  void offlineClose(OfflineLink link) => link.session.close();
+}
+
+/// Digits as ASCII, whichever digits they were typed in (Persian, Arabic), and nothing else.
+String asciiDigits(String text) {
+  final out = StringBuffer();
+  for (final rune in text.runes) {
+    if (rune >= 0x30 && rune <= 0x39) {
+      out.writeCharCode(rune);
+    } else if (rune >= 0x06F0 && rune <= 0x06F9) {
+      out.writeCharCode(rune - 0x06F0 + 0x30);
+    } else if (rune >= 0x0660 && rune <= 0x0669) {
+      out.writeCharCode(rune - 0x0660 + 0x30);
+    }
+  }
+  return out.toString();
+}

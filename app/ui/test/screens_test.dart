@@ -223,12 +223,12 @@ void main() {
 
   testWidgets('share: what can go wrong', (tester) async {
     final unreadable = FakeBackend()..shareProblem = ShareProblem.unreadable;
-    await pumpApp(tester, backend: unreadable, device: FakeDevice(), home: const SharePage(paths: ['/gone']));
+    await pumpApp(tester, backend: unreadable, device: FakeDevice(), home: SharePage(items: [itemAt('/gone')]));
     await tester.pump();
     expect(find.text('Couldn’t read those files.'), findsOneWidget);
 
     final refused = FakeBackend();
-    await pumpApp(tester, backend: refused, device: FakeDevice(), home: SharePage(key: UniqueKey(), paths: const ['/a']));
+    await pumpApp(tester, backend: refused, device: FakeDevice(), home: SharePage(key: UniqueKey(), items: [itemAt('/a')]));
     await tester.pump();
     refused.sharing!.fail(ShareFailure.refused, 'too many open links from this network');
     await tester.pump();

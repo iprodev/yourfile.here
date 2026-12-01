@@ -1,0 +1,427 @@
+// Around you, with a fake core behind it: the devices in sight, sending to
+// one and taking what one sends (the code on both screens), pairing, rooms,
+// a connection made with no server, and what other apps hand this one.
+//
+//   YOURFILE_SHOTS=/tmp/shots flutter test test/nearby_test.dart   also saves each as a PNG
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:yourfile/src/backend.dart';
+import 'package:yourfile/src/device.dart';
+import 'package:yourfile/src/format.dart';
+import 'package:yourfile/src/i18n.dart';
+
+import 'fakes.dart';
+
+const link = 'https://yourfile.here/a8d6w#EBESExQVFhcYGRobHB0eHw';
+
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+const desk = NearbyDevice(id: 'd1', name: 'Desk', device: 'desktop', platform: 'linux', via: ['network'], room: '');
+const phone = NearbyDevice(id: 'd2', name: 'Red Owl', device: 'mobile', platform: 'iphone', via: ['paired'], room: '');
+
+TransferRequest request(String sid, {List<OfferedFile> files = const [], String? text, String code = '482 913'}) =>
+    TransferRequest(
+      sid: sid,
+      from: 'd1',
+      name: 'Desk',
+      code: code,
+      files: files,
+      text: text,
+      total: files.fold(0, (sum, f) => sum + f.size),
+    );
+
+/// The app on its Around you section, online, with two devices in sight.
+Future<void> around(WidgetTester tester, FakeBackend backend, FakeDevice device) async {
+  await pumpApp(tester, backend: backend, device: device);
+  await tester.tap(find.text('Around you'));
+  await settle(tester);
+  backend.near.add(NearbyEvent.status, status: NearbyStatus.online);
+  backend.near.add(NearbyEvent.devices, devices: [desk, phone]);
+  await settle(tester);
+}
+
+void main() {
+  setUpAll(loadFonts);
+  setUp(() => useLanguage('en'));
+
+  testWidgets('nobody in sight yet, and this device’s own name', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice();
+    await pumpApp(tester, backend: backend, device: device);
+    await tester.tap(find.text('Around you'));
+    await settle(tester);
+    // It joined under the name it had, as a phone.
+    expect(backend.near.name, 'Quiet Otter');
+    expect(backend.near.kind, 'mobile');
+    expect(find.text('Connecting…'), findsOneWidget);
+    expect(find.text('Nobody here yet'), findsOneWidget);
+    expect(find.textContaining('This one appears as'), findsOneWidget);
+    await shot(tester, 'nearby-empty');
+
+    backend.near.add(NearbyEvent.status, status: NearbyStatus.offline);
+    await settle(tester);
+    expect(find.text('You’re offline'), findsOneWidget);
+    expect(find.text('No internet? Connect offline'), findsOneWidget);
+
+    // A new name is kept, and the others are told.
+    await tester.tap(find.textContaining('This device:'));
+    await settle(tester);
+    await tester.enterText(find.byType(EditableText), '  Kitchen   tablet ');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(device.savedName, 'Kitchen tablet');
+    expect(backend.near.said, contains('rename Kitchen tablet'));
+    expect(find.textContaining('Kitchen tablet'), findsWidgets);
+  });
+
+  testWidgets('sending files to a device: the code, the progress, and how it ended', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice()..picks = ['/photos/a.jpg', '/photos/b.jpg'];
+    await around(tester, backend, device);
+    expect(find.text('Linux computer · On this network'), findsOneWidget);
+    expect(find.text('iPhone · Paired'), findsOneWidget);
+
+    await tester.tap(find.text('Desk'));
+    await settle(tester);
+    final (to, items, text) = backend.near.sent['sid1']!;
+    expect(to, 'd1');
+    expect([for (final item in items) item.path], ['/photos/a.jpg', '/photos/b.jpg']);
+    expect(text, isNull);
+    expect(find.text('Connecting…'), findsOneWidget);
+    // The app stays alive for it.
+    expect(device.busyCalls, [true]);
+
+    backend.near.add(NearbyEvent.transfer, transfer: transferState('sid1', phase: TransferPhase.waiting, code: '482 913'));
+    await settle(tester);
+    expect(find.text('Waiting for them to accept, code ${ltr('482 913')}'), findsOneWidget);
+    await shot(tester, 'nearby-waiting');
+
+    backend.near.add(
+      NearbyEvent.transfer,
+      transfer: transferState('sid1', phase: TransferPhase.moving, code: '482 913', moved: 1048576, total: 4194304),
+    );
+    await settle(tester);
+    expect(find.text('Sending 25%, ${formatBytes(1048576)} of ${formatBytes(4194304)}'), findsOneWidget);
+    await shot(tester, 'nearby-sending');
+
+    backend.near.add(
+      NearbyEvent.transfer,
+      transfer: transferState('sid1', phase: TransferPhase.done, moved: 4194304, total: 4194304),
+    );
+    await settle(tester);
+    expect(find.text('Sent'), findsOneWidget);
+    expect(device.busyCalls, [true, false]);
+
+    // A message to the other one; they decline it... no: a message is read, not declined; a file is.
+    await tester.tap(find.byTooltip('Send a message to Red Owl'));
+    await settle(tester);
+    expect(find.textContaining('Message to'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), 'the code is 7f3a');
+    await tester.pump();
+    await tester.tap(find.text('Send'));
+    await settle(tester);
+    expect(backend.near.sent['sid2']!.$1, 'd2');
+    expect(backend.near.sent['sid2']!.$3, 'the code is 7f3a');
+    backend.near.add(NearbyEvent.transfer, transfer: transferState('sid2', phase: TransferPhase.done));
+    await settle(tester);
+    expect(find.text('Message delivered'), findsOneWidget);
+
+    // Files they say no to, and files that were too many.
+    await tester.tap(find.text('Red Owl'));
+    await settle(tester);
+    backend.near.add(NearbyEvent.transfer, transfer: transferState('sid3', phase: TransferPhase.declined));
+    await settle(tester);
+    expect(find.text('They declined'), findsOneWidget);
+    backend.near.sendProblem = ShareProblem.tooManyFiles;
+    await tester.tap(find.text('Red Owl'));
+    await settle(tester);
+    expect(find.text('Too many files at once. Zip them first.'), findsOneWidget);
+  });
+
+  testWidgets('a device offers files: the code to compare, saving them, and where they went', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice();
+    await pumpApp(tester, backend: backend, device: device);
+    backend.near.add(NearbyEvent.status, status: NearbyStatus.online);
+    backend.near.add(NearbyEvent.devices, devices: [desk]);
+    await settle(tester);
+    // On the other section when it comes: the app brings it to the front.
+    expect(find.text('Your file.'), findsOneWidget);
+    backend.near.add(
+      NearbyEvent.request,
+      request: request(
+        'r1',
+        files: const [
+          OfferedFile(name: 'Trip/beach.raw', size: 3145728, mime: ''),
+          OfferedFile(name: 'plan.txt', size: 1048576, mime: 'text/plain'),
+        ],
+      ),
+    );
+    await settle(tester);
+    expect(find.textContaining('wants to send you 2 files'), findsOneWidget);
+    expect(find.text('482 913'), findsOneWidget);
+    expect(find.textContaining('show the same code?'), findsOneWidget);
+    expect(find.text('${formatBytes(4194304)} in total'), findsOneWidget);
+    await shot(tester, 'nearby-request');
+
+    await tester.tap(find.text('Accept'));
+    await settle(tester);
+    expect(backend.near.accepted, {'r1': '/storage/Download/yourfile.here'});
+    expect(device.busyCalls, [true]);
+    backend.near.add(
+      NearbyEvent.transfer,
+      transfer: transferState('r1', phase: TransferPhase.moving, outgoing: false, moved: 2097152, total: 4194304),
+    );
+    await settle(tester);
+    expect(find.textContaining('50%, ${formatBytes(2097152)} of ${formatBytes(4194304)}'), findsOneWidget);
+    await shot(tester, 'nearby-saving');
+
+    backend.near.add(
+      NearbyEvent.transfer,
+      transfer: transferState('r1', phase: TransferPhase.done, outgoing: false, moved: 4194304, total: 4194304),
+    );
+    backend.near.add(NearbyEvent.saved, text: 'r1', saved: ['/storage/Download/yourfile.here/plan.txt']);
+    await settle(tester);
+    expect(find.text('Your 2 files are here.'), findsOneWidget);
+    expect(find.textContaining('Saved in'), findsOneWidget);
+    expect(device.busyCalls, [true, false]);
+    await shot(tester, 'nearby-saved');
+    await tester.tap(find.text('Share'));
+    expect(device.sharedFiles, ['/storage/Download/yourfile.here/plan.txt']);
+    await tester.tap(find.text('Close'));
+    await settle(tester);
+    expect(find.text('Your 2 files are here.'), findsNothing);
+
+    // One that's declined, a message, and one that broke.
+    backend.near.add(NearbyEvent.request, request: request('r2', files: const [OfferedFile(name: 'a.zip', size: 9, mime: '')]));
+    await settle(tester);
+    expect(find.textContaining('wants to send you a file'), findsOneWidget);
+    await tester.tap(find.text('Decline'));
+    await settle(tester);
+    expect(backend.near.declined, ['r2']);
+    expect(find.textContaining('wants to send you'), findsNothing);
+
+    backend.near.add(NearbyEvent.request, request: request('r3', text: 'Wi-Fi: correct horse'));
+    backend.near.add(NearbyEvent.transfer, transfer: transferState('r3', phase: TransferPhase.done, outgoing: false));
+    await settle(tester);
+    expect(find.textContaining('Message from'), findsOneWidget);
+    expect(find.text('Wi-Fi: correct horse'), findsOneWidget);
+    await tester.tap(find.text('Copy text'));
+    expect(device.copied, 'Wi-Fi: correct horse');
+    await tester.tap(find.text('Close'));
+    await settle(tester);
+
+    backend.near.add(NearbyEvent.request, request: request('r4', files: const [OfferedFile(name: 'a.zip', size: 9, mime: '')]));
+    await settle(tester);
+    await tester.tap(find.text('Accept'));
+    await settle(tester);
+    backend.near.add(
+      NearbyEvent.transfer,
+      transfer: transferState('r4', phase: TransferPhase.failed, outgoing: false, problem: TransferProblem.tampered),
+    );
+    await settle(tester);
+    expect(find.text('The connection didn’t verify, so nothing was saved.'), findsOneWidget);
+  });
+
+  testWidgets('pairing with a code, and a room', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice();
+    await around(tester, backend, device);
+    await tester.scrollUntilVisible(find.text('Pair a device'), 200);
+    await tester.tap(find.text('Pair a device'));
+    await settle(tester);
+    await tester.tap(find.text('Show a pairing code'));
+    expect(backend.near.said, contains('pair-start'));
+    backend.near.add(NearbyEvent.pairCode, text: '604218', seconds: 300);
+    await settle(tester);
+    expect(find.text('Pairing code ${ltr('604218')}'), findsOneWidget);
+    expect(find.textContaining('It expires in'), findsOneWidget);
+    await shot(tester, 'nearby-pair');
+
+    // The other device's code, typed in this one's own digits.
+    await tester.enterText(find.byType(EditableText), '۱۲۳۴۵۶');
+    await tester.pump();
+    await tester.tap(find.text('Pair'));
+    expect(backend.near.said, contains('pair-join 123456'));
+    backend.near.add(NearbyEvent.paired, text: 'key-1', name: 'Red Owl');
+    await settle(tester);
+    expect(find.textContaining('Paired with'), findsOneWidget);
+    expect([for (final p in device.paired) (p.key, p.name)], [('key-1', 'Red Owl')]);
+    await tester.tap(find.text('Unpair'));
+    await settle(tester);
+    expect(device.paired, isEmpty);
+    expect(backend.near.said, contains('pair-keys '));
+    await tester.tapAt(const Offset(10, 10));
+    await settle(tester);
+
+    await tester.tap(find.text('Temporary room'));
+    await settle(tester);
+    await tester.tap(find.text('Create a room'));
+    expect(backend.near.said, contains('room-create'));
+    backend.near.add(NearbyEvent.room, text: '4821');
+    await settle(tester);
+    expect(find.text('Room 4821'), findsWidgets);
+    expect(find.textContaining('Anyone who enters this code'), findsOneWidget);
+    await tester.tap(find.text('Leave room'));
+    expect(backend.near.said, contains('room-leave'));
+  });
+
+  testWidgets('connect offline: this device shows its code and scans the reply', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice();
+    await around(tester, backend, device);
+    await tester.scrollUntilVisible(find.text('Connect offline'), 200);
+    await tester.tap(find.text('Connect offline'));
+    await settle(tester);
+    expect(find.text('Start here on one device'), findsOneWidget);
+    await shot(tester, 'offline-start');
+
+    await tester.tap(find.text('Show my code'));
+    await settle(tester);
+    expect(find.text('Your code'), findsOneWidget);
+    expect(find.textContaining('then Scan a code'), findsOneWidget);
+    await shot(tester, 'offline-code');
+
+    // A code that isn't the other device's reply, then the reply.
+    backend.offline!.answerProblem = OfflineProblem.isInvite;
+    device.scans = 'YF1|o|theirs';
+    await tester.tap(find.text('Scan their code'));
+    await settle(tester);
+    expect(find.textContaining('Both devices are showing their own code'), findsOneWidget);
+    backend.offline!.answerProblem = null;
+    device.scans = 'YF1|a|their-reply';
+    await tester.tap(find.text('Scan their code'));
+    await settle(tester);
+    expect(backend.offline!.answered, 'YF1|a|their-reply');
+    expect(find.text('Linking the two devices over your network…'), findsOneWidget);
+
+    backend.offline!.add(OfflineEvent.open);
+    backend.offline!.add(OfflineEvent.hello, name: 'Laptop', device: 'desktop');
+    await settle(tester);
+    expect(find.textContaining('Connected to'), findsOneWidget);
+    await shot(tester, 'offline-connected');
+    await tester.tap(find.text('Done'));
+    await settle(tester);
+
+    // It's a device to send to now, like the others.
+    expect(find.text('Laptop'), findsOneWidget);
+    expect(find.text('Computer · Connected offline'), findsOneWidget);
+    device.picks = ['/photos/a.jpg'];
+    await tester.tap(find.text('Laptop'));
+    await settle(tester);
+    expect(backend.offline!.sent.single.$1.single.path, '/photos/a.jpg');
+    backend.offline!.add(OfflineEvent.transfer, transfer: transferState('off1', phase: TransferPhase.waiting, code: '111 222'));
+    await settle(tester);
+    expect(find.text('Waiting for them to accept, code ${ltr('111 222')}'), findsOneWidget);
+
+    // And when it goes, it's gone from the list.
+    backend.offline!.add(OfflineEvent.closed);
+    await settle(tester);
+    expect(find.text('Laptop'), findsNothing);
+  });
+
+  testWidgets('connect offline: this device scans first and shows its reply', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice();
+    await around(tester, backend, device);
+    await tester.scrollUntilVisible(find.text('Connect offline'), 200);
+    await tester.tap(find.text('Connect offline'));
+    await settle(tester);
+
+    backend.offlineProblem = OfflineProblem.isAnswer;
+    device.scans = 'YF1|a|a-reply';
+    await tester.tap(find.text('Scan a code'));
+    await settle(tester);
+    expect(find.textContaining('That code is a reply meant for another device'), findsOneWidget);
+
+    backend.offlineProblem = null;
+    device.scans = 'YF1|o|their-invitation';
+    await tester.tap(find.text('Scan a code'));
+    await settle(tester);
+    expect(backend.joined, 'YF1|o|their-invitation');
+    expect(find.text('Your reply code'), findsOneWidget);
+    expect(find.text('Waiting for the other device to scan this…'), findsOneWidget);
+    await shot(tester, 'offline-reply');
+
+    // Left before it connected: the connection is let go.
+    await tester.pageBack();
+    await settle(tester);
+    expect(backend.offline!.closed, isTrue);
+  });
+
+  testWidgets('what the app is handed: a link opens, a shared text goes to a device nearby', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice()..openedWith = const Incoming(link: link);
+    await pumpApp(tester, backend: backend, device: device);
+    await settle(tester);
+    // Opened with a link that was tapped: it's being received.
+    expect(backend.opened, link);
+    expect(find.text('Looking for your file…'), findsOneWidget);
+    await tester.pageBack();
+    await settle(tester);
+
+    backend.near.add(NearbyEvent.status, status: NearbyStatus.online);
+    backend.near.add(NearbyEvent.devices, devices: [desk]);
+    device.handed.add(const Incoming(text: 'see you at 8'));
+    await settle(tester);
+    expect(find.text('Make a link'), findsOneWidget);
+    await shot(tester, 'shared-to');
+    await tester.tap(find.text('Send to devices nearby'));
+    await settle(tester);
+    expect(find.text('Your shared text is ready. Choose a device and tap Message.'), findsOneWidget);
+    await tester.tap(find.byTooltip('Send a message to Desk'));
+    await settle(tester);
+    // The text is in the sheet, ready to go.
+    expect(find.text('see you at 8'), findsOneWidget);
+    await tester.tap(find.text('Send'));
+    await settle(tester);
+    expect(backend.near.sent['sid1']!.$3, 'see you at 8');
+    expect(find.text('Your shared text is ready. Choose a device and tap Message.'), findsNothing);
+
+    // Files another app shared, as a link.
+    device.handed.add(Incoming(items: [itemAt('/cache/report.pdf')]));
+    await settle(tester);
+    expect(find.text('1 file'), findsOneWidget);
+    await tester.tap(find.text('Make a link'));
+    await settle(tester);
+    expect(backend.sharedPaths, ['/cache/report.pdf']);
+  });
+
+  testWidgets('scanning a link’s QR code from the first screen', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice()..scans = 'YF1|o|not-a-link';
+    await pumpApp(tester, backend: backend, device: device);
+    await tester.tap(find.byTooltip('Scan QR'));
+    await settle(tester);
+    expect(find.textContaining('That’s a Connect offline code'), findsOneWidget);
+    device.scans = link;
+    await tester.tap(find.byTooltip('Scan QR'));
+    await settle(tester);
+    expect(backend.opened, link);
+  });
+
+  testWidgets('around you in Persian, right to left, in the dark', (tester) async {
+    useLanguage('fa');
+    final backend = FakeBackend();
+    final device = FakeDevice()..savedName = 'سمور آرام';
+    await pumpApp(tester, backend: backend, device: device, brightness: Brightness.dark);
+    await tester.tap(find.text(t('Around you')));
+    await settle(tester);
+    backend.near.add(NearbyEvent.status, status: NearbyStatus.online);
+    backend.near.add(NearbyEvent.devices, devices: [desk, phone]);
+    backend.near.add(
+      NearbyEvent.request,
+      request: request('r1', files: const [OfferedFile(name: 'گزارش.pdf', size: 2097152, mime: '')]),
+    );
+    await settle(tester);
+    expect(find.text(t('Accept')), findsOneWidget);
+    // The code stays in digits both people can read aloud.
+    expect(find.textContaining('482 913'), findsOneWidget);
+    await shot(tester, 'nearby-fa-dark');
+  });
+}

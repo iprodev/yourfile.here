@@ -3,16 +3,24 @@ import 'package:material_ui/material_ui.dart';
 import 'backend.dart';
 import 'device.dart';
 import 'i18n.dart';
-import 'pages/home.dart';
+import 'nearby.dart';
+import 'pages/shell.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
+/// What outlives the screens, which are all built again when the language
+/// changes: nearby mode, with whatever it's in the middle of.
+class Kept {
+  NearbyController? nearby;
+}
+
 /// The core and the device, for every screen under it.
 class Services extends InheritedWidget {
-  const Services({super.key, required this.backend, required this.device, required super.child});
+  const Services({super.key, required this.backend, required this.device, required this.kept, required super.child});
 
   final Backend backend;
   final Device device;
+  final Kept kept;
 
   static Services of(BuildContext context) => context.getInheritedWidgetOfExactType<Services>()!;
 
@@ -20,7 +28,7 @@ class Services extends InheritedWidget {
   bool updateShouldNotify(Services old) => old.backend != backend || old.device != device;
 }
 
-class YourfileApp extends StatelessWidget {
+class YourfileApp extends StatefulWidget {
   const YourfileApp({super.key, required this.backend, required this.device, this.home});
 
   final Backend backend;
@@ -30,9 +38,23 @@ class YourfileApp extends StatelessWidget {
   final Widget? home;
 
   @override
+  State<YourfileApp> createState() => _YourfileAppState();
+}
+
+class _YourfileAppState extends State<YourfileApp> {
+  final _kept = Kept();
+
+  @override
+  void dispose() {
+    _kept.nearby?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => Services(
-    backend: backend,
-    device: device,
+    backend: widget.backend,
+    device: widget.device,
+    kept: _kept,
     // Everything is built again when the language changes.
     child: ListenableBuilder(
       listenable: i18n,
@@ -52,7 +74,7 @@ class YourfileApp extends StatelessWidget {
             textDirection: language.rtl ? TextDirection.rtl : TextDirection.ltr,
             child: child!,
           ),
-          home: KeyedSubtree(key: ValueKey(language.code), child: home ?? const HomePage()),
+          home: KeyedSubtree(key: ValueKey(language.code), child: widget.home ?? const Shell()),
         );
       },
     ),
@@ -61,9 +83,12 @@ class YourfileApp extends StatelessWidget {
 
 /// A screen: the app's mark and name (or a way back) on top, its content under it.
 class Screen extends StatelessWidget {
-  const Screen({super.key, required this.children, this.back = false, this.actions = const []});
+  const Screen({super.key, required this.children, this.back = false, this.actions = const [], this.bottomBar});
 
   final List<Widget> children;
+
+  /// The app's sections, under the first screens.
+  final Widget? bottomBar;
 
   /// A way back instead of the mark alone.
   final bool back;
@@ -73,6 +98,7 @@ class Screen extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return Scaffold(
+      bottomNavigationBar: bottomBar,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../backend.dart';
+import '../device.dart';
 import '../format.dart';
 import '../i18n.dart';
 import '../theme.dart';
@@ -11,9 +12,10 @@ import '../widgets.dart';
 
 /// A link being served: the link and ways to hand it over, and everyone who opened it.
 class SharePage extends StatefulWidget {
-  const SharePage({super.key, this.paths = const [], this.text});
+  const SharePage({super.key, this.items = const [], this.text});
 
-  final List<String> paths;
+  /// What was picked to send.
+  final List<SendItem> items;
 
   /// A message instead of files.
   final String? text;
@@ -40,12 +42,17 @@ class _SharePageState extends State<SharePage> {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
+    // A link is served for as long as this page is open, in the background too.
+    _device = Services.of(context).device;
+    _device!.busy(true, title: 'yourfile.here', text: t('A transfer is under way.'));
     _start(Services.of(context).backend);
   }
 
+  Device? _device;
+
   Future<void> _start(Backend backend) async {
     try {
-      final session = await backend.share(paths: widget.paths, text: widget.text);
+      final session = await backend.share(items: widget.items, text: widget.text);
       if (!mounted) return session.stop();
       setState(() => _session = session);
       _updates = session.run().listen(_on);
@@ -114,10 +121,11 @@ class _SharePageState extends State<SharePage> {
   void dispose() {
     _updates?.cancel();
     _session?.stop();
+    _device?.busy(false);
     super.dispose();
   }
 
-  bool get _isText => widget.paths.isEmpty && widget.text != null;
+  bool get _isText => widget.items.isEmpty && widget.text != null;
 
   Future<void> _copy() async {
     final link = _link;

@@ -310,7 +310,7 @@ web/
                      vectors.test.ts makes protocol/vectors/ and checks it
   e2e/               end-to-end tests in real browsers
 app/core/            the native app's Rust core: the protocol (checked against protocol/vectors/),
-                     the transfer, the connection (webrtc-rs), link mode both ends
+                     the transfer, the connection (webrtc-rs), link mode, nearby mode and Connect offline
 app/cli/             yourfile-cli: the core from a terminal, which e2e/native.mjs runs against browsers
 app/ui/              the app's interface (Flutter, Android first), and app/ui/rust, its bridge to the core
 protocol/vectors/    worked examples of the protocol (docs/PROTOCOL.md), shared by web/ and app/
@@ -328,10 +328,10 @@ docker-compose.yml   app + coturn, hardened and isolated
 
 The release workflow checks that the tag matches `VERSION`, builds the web app and Linux binaries (amd64 and arm64), bundles the source with the installer, and publishes a GitHub Release with checksums. Servers pick it up with `sudo ./yourfile update`.
 
-It then builds the app for Android and adds four APKs to the same release: `arm64-v8a` (today's phones), `armeabi-v7a` (old ones), `x86_64` (emulators, a few tablets) and `universal` (all three in one). The app's version is `VERSION` too. They're signed with the key in the repository's secrets: `ANDROID_KEYSTORE` (the keystore file in base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Android installs an update only over an app signed with the same key, so that key is made once and kept; without the secrets the APKs are signed with a key that lasts one build, and their names say so (`…-debug-key.apk`).
+It then builds the app for Android and adds to the same release four APKs, `arm64-v8a` (today's phones), `armeabi-v7a` (old ones), `x86_64` (emulators, a few tablets) and `universal` (all three in one), and the bundle Google Play takes (`.aab`; see `app/ui/README.md`). The app's version is `VERSION` too. They're signed with the key in the repository's secrets: `ANDROID_KEYSTORE` (the keystore file in base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Android installs an update only over an app signed with the same key, so that key is made once and kept; without the secrets the APKs are signed with a key that lasts one build, their names say so (`…-debug-key.apk`), and there is no bundle. For links to open in the app, the server is told the same certificate's fingerprint (`ANDROID_APP_FINGERPRINTS` in `.env`).
 
 ## Roadmap
 
-- The native app (`app/`): a Rust core and a Flutter interface, speaking `docs/PROTOCOL.md` with browsers, and QUIC between apps. The core sends and receives with links (to and from browsers, and between apps) and has a command-line tool, and the Android app does the same on it; next are the parts of a phone the app doesn't use yet (reading files in place, the background, the camera for QR codes, links that open in the app), then lanes and nearby mode in the core
+- The native app (`app/`): a Rust core and a Flutter interface, speaking `docs/PROTOCOL.md` with browsers, and QUIC between apps. The core does links, nearby mode and Connect offline with browsers and between apps, and the Android app has all three, with what a phone adds (shared content, links that open in it, transfers in the background, files read in place); next are a direct path between two apps on one network (QUIC, found by mDNS), lanes in the core, then iOS
 - QR codes for pairing codes and rooms (share links and Connect offline already have them)
 - Streaming downloads in Firefox and Safari through a service worker

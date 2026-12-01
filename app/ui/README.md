@@ -2,24 +2,34 @@
 
 The yourfile.here app for Android (iOS and the desktops later), in Flutter. It looks and reads like the web app, and everything it does with a file goes through the Rust core (`../core`), which it reaches through [flutter_rust_bridge](https://github.com/fzyzcjy/flutter_rust_bridge).
 
-So far it sends by link and opens a link it was given, with a browser or another app on the other end: choose files or write a text, get the link (copy, QR code, share), watch who's receiving; paste a link, see what's offered, save it.
+What it does, with a browser or another app on the other end:
+
+- **Send by link**: choose files or write a text, get the link (copy, QR code, share), watch who's receiving; open a link that was pasted, scanned from its QR code or tapped in another app, see what's offered, save it.
+- **Around you**: the devices on this network, paired with this one or in its room; tap one to send it files or a message; what one sends shows the code to compare before it's accepted. Pairing and rooms are there too.
+- **Connect offline**: two devices on one Wi-Fi or hotspot with no internet find each other by scanning each other's code once, and then send as above.
+- Files are read where they are (nothing is copied before it's sent), other apps can share to it, and a transfer goes on while the app is in the background.
 
 ```
 lib/main.dart            starts the core and the interface
 lib/src/app.dart         the app's frame: theme, language, direction, what the pages reach (Services)
-lib/src/pages/           home, share (sending by link), receive (opening a link)
-lib/src/widgets.dart     Pip, the cards, pills, tiles and the QR code
+lib/src/pages/           shell (the two sections, and what the app is handed from outside), home, share,
+                         receive, nearby (Around you), offline (Connect offline), scan (the camera)
+lib/src/nearby.dart      nearby mode as the pages see it: devices, what's being sent, what's been offered
+lib/src/names.dart       a name for this device, as the web app makes one
+lib/src/widgets.dart     Pip, the cards, pills, tiles, sheets and the QR code
 lib/src/theme.dart       the web app's colours and type
 lib/src/i18n.dart        t() and the language, as the web app does them
 lib/src/format.dart      sizes, speeds and times
-lib/src/device.dart      what the device does: picking files, the folder to save into, sharing, the clipboard
+lib/src/device.dart      what the device does: picking files, what other apps hand over, the folder to save
+                         into, staying alive during a transfer, sharing, the clipboard, a few settings
 lib/src/backend.dart     the core, as the pages see it (and as the tests fake it)
 lib/src/rust/            the bridge's Dart side, generated
 rust/                    the bridge's Rust side: src/api/ is written by hand, frb_generated.rs is generated
 rust_builder/            builds rust/ for each platform when Flutter builds the app (cargokit)
 assets/i18n/             this app's texts in every language, made from the web app's catalogs
-android/                 the Android project
-tool/build-apks.sh       a release's APKs
+android/                 the Android project; its Kotlin (android/app/src/main/kotlin) is the other end of
+                         device.dart: the file picker, shared content and links, and TransferService
+tool/build-apks.sh       a release's APKs and its bundle for Google Play
 test/                    the screens with a fake core behind them, the languages, and the bridge with the real core
 ```
 
@@ -31,7 +41,7 @@ Flutter (the version `.github/workflows/app.yml` names), Rust with the Android t
 flutter run                                   # on a phone or an emulator
 flutter analyze && flutter test               # the interface, with a fake core
 make app-check                                # from the repository's root: those, and the bridge with the real core
-tool/build-apks.sh                            # the four release APKs, into build/apks
+tool/build-apks.sh                            # the four release APKs and the Play bundle, into build/apks
 ```
 
 - After changing `rust/src/api/`, make the bridge again: `flutter_rust_bridge_codegen generate` here (`cargo install flutter_rust_bridge_codegen --version 2.13.0 --locked`). Both generated sides are committed.
@@ -39,6 +49,18 @@ tool/build-apks.sh                            # the four release APKs, into buil
 - `YOURFILE_SHOTS=/some/folder flutter test test/screens_test.dart` saves a picture of every screen there, which is how a change to a screen is looked at without a phone.
 - The APKs are signed with the key `android/key.properties` names (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`), which is never committed, and with the debug key without it. Releases get theirs from the repository's secrets (`.github/workflows/release.yml`).
 
+## On a phone
+
+- **Files to send** come from Android's picker (or from another app's share) as content addresses, not paths. `MainActivity` opens each and hands the core the open file descriptor, which it reads in place; a source that isn't a plain file (some apps only give a stream) is copied into the cache first.
+- **A transfer in the background**: while one is under way (or a link is being shared), `TransferService` runs in the foreground with a notification, a wake lock and a Wi-Fi lock, so Android doesn't stop the app. Android 15 limits such a service to a few hours a day.
+- **Links**: `https://yourfile.here/<code>#<key>` opens in the app. Android does that without asking only when the site vouches for the app: set `ANDROID_APP_FINGERPRINTS` in the server's `.env` to the signing certificate's SHA-256 fingerprint (`keytool -list -v -keystore … | grep SHA256`; with Play App Signing, Google's fingerprint for the app as well, from the Play Console), and the server answers `/.well-known/assetlinks.json` with it.
+- **Received files** go to `Download/yourfile.here` (Android 11 and later); on Android 10 and older, to the app's own folder, from where Share hands them on.
+- **Permissions**: the camera (scanning a code), notifications (the one that says a transfer is running), and nothing for files: the picker and Downloads need none.
+
+## Google Play
+
+A release has `yourfile.here-<version>-android.aab` beside the APKs: the bundle Play takes, signed with the same key (which Play then treats as the upload key). In the Play Console: create the app with the package name `here.yourfile.app`, upload the bundle to a track, and fill in the listing. What the forms ask: the app collects no data and has no accounts; files go from one device to the other and aren't kept by the site; its privacy text is the site's (About → Privacy). The foreground service is of the "data sync" kind, for transfers the person started.
+
 ## Not yet
 
-Reading a picked file where it is (Android hands the app a copy for now, so sending something big needs that much free space), going on while the app is in the background, scanning a QR code, opening `https://yourfile.here/…` links straight in the app, receiving what another app shares, and nearby mode. On Android 10 and older, what's received is saved in the app's own folder rather than in Downloads.
+Making a hotspot or a Wi-Fi Direct group from inside the app (Connect offline works on a hotspot turned on in the phone's settings), lanes, a notification when something is offered while the app is in the background, and iOS and the desktops.

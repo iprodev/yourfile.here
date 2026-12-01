@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use flutter_rust_bridge::frb;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
-use yourfile_core::files::{DiskFiles, FolderSink, SharedSink};
+use yourfile_core::files::{DiskFiles, FolderSink, Pick, SharedSink};
 use yourfile_core::link::{parse_link, Link};
 use yourfile_core::offer::{FileEntry, Offer, MAX_TEXT_CHARS};
 use yourfile_core::receive::{self, ReceiveError, Receiving, WaitingFor};
@@ -20,7 +20,7 @@ use yourfile_core::share::{self, PeerPhase, PeerState, ShareError, Sharing};
 use crate::frb_generated::StreamSink;
 
 /// The core's tasks run here, whatever thread the interface calls from.
-fn runtime() -> &'static Runtime {
+pub(crate) fn runtime() -> &'static Runtime {
     static RUNTIME: OnceLock<Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
@@ -47,6 +47,66 @@ impl From<&FileEntry> for OfferedFile {
             mime: entry.mime.clone(),
         }
     }
+}
+
+/// Something picked to send. Either a path on this device (a file, or a
+/// folder with everything in it), or, where what's picked has no path (a
+/// phone's file picker, or another app sharing to this one), a file
+/// descriptor already open on it (`fd` 0 or more) and the name it goes by.
+/// The descriptor is the core's from here on: it closes it.
+#[derive(Debug, Clone)]
+pub struct SendItem {
+    pub path: String,
+    pub fd: i32,
+    pub name: String,
+}
+
+/// Reads what's to be sent, checked: the offer, and the files it's read from.
+pub(crate) fn read_items(items: Vec<SendItem>, text: Option<String>) -> Result<(Offer, DiskFiles), ShareProblem> {
+    // Every descriptor is taken first, so that none is left open when
+    // something else about the request is wrong.
+    let picks: Vec<Option<Pick>> = items.into_iter().map(pick_of).collect();
+    if picks.is_empty() && text.is_none() {
+        return Err(ShareProblem::Empty);
+    }
+    if text.as_ref().is_some_and(|t| t.encode_utf16().count() > MAX_TEXT_CHARS) {
+        return Err(ShareProblem::TextTooLong);
+    }
+    let picks: Vec<Pick> = picks
+        .into_iter()
+        .collect::<Option<_>>()
+        .ok_or(ShareProblem::Unreadable)?;
+    let files = DiskFiles::pick(picks).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::Other {
+            ShareProblem::TooManyFiles
+        } else {
+            ShareProblem::Unreadable
+        }
+    })?;
+    if files.entries().is_empty() && text.is_none() {
+        return Err(ShareProblem::Empty);
+    }
+    let offer = Offer {
+        files: files.entries().to_vec(),
+        text,
+    };
+    Ok((offer, files))
+}
+
+#[cfg(unix)]
+fn pick_of(item: SendItem) -> Option<Pick> {
+    use std::os::fd::FromRawFd;
+    if item.fd < 0 {
+        return Some(Pick::Path(PathBuf::from(item.path)));
+    }
+    // Safe: the interface gives a descriptor it opened for this and lets go of.
+    let file = unsafe { std::fs::File::from_raw_fd(item.fd) };
+    Some(Pick::Open { file, name: item.name })
+}
+
+#[cfg(not(unix))]
+fn pick_of(item: SendItem) -> Option<Pick> {
+    (item.fd < 0).then(|| Pick::Path(PathBuf::from(item.path)))
 }
 
 // ---- Sharing
@@ -166,30 +226,9 @@ pub struct Share {
 }
 
 impl Share {
-    /// Reads what's to be sent: files, and folders with everything in them, by
-    /// their paths on this device. Nothing goes anywhere until `run`.
-    pub fn open(site: String, paths: Vec<String>, text: Option<String>) -> Result<Share, ShareProblem> {
-        if paths.is_empty() && text.is_none() {
-            return Err(ShareProblem::Empty);
-        }
-        if text.as_ref().is_some_and(|t| t.encode_utf16().count() > MAX_TEXT_CHARS) {
-            return Err(ShareProblem::TextTooLong);
-        }
-        let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-        let files = DiskFiles::open(&paths).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::Other {
-                ShareProblem::TooManyFiles
-            } else {
-                ShareProblem::Unreadable
-            }
-        })?;
-        if files.entries().is_empty() && text.is_none() {
-            return Err(ShareProblem::Empty);
-        }
-        let offer = Offer {
-            files: files.entries().to_vec(),
-            text,
-        };
+    /// Reads what's to be sent. Nothing goes anywhere until `run`.
+    pub fn open(site: String, items: Vec<SendItem>, text: Option<String>) -> Result<Share, ShareProblem> {
+        let (offer, files) = read_items(items, text)?;
         Ok(Share {
             site,
             offer,

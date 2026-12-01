@@ -97,14 +97,42 @@ class FakeBackend implements Backend {
   ShareProblem? shareProblem;
 
   @override
-  Future<ShareSession> share({required List<String> paths, String? text}) async {
+  Future<ShareSession> share({required List<SendItem> items, String? text}) async {
     if (shareProblem != null) throw shareProblem!;
+    final paths = [for (final item in items) item.path];
     sharedPaths = paths;
     sharedText = text;
     return sharing = FakeShare([
       for (final path in paths) OfferedFile(name: path.split('/').last, size: sizeOfEach, mime: ''),
     ]);
   }
+
+  /// Nearby mode, as the last page that joined it sees it.
+  final FakeNearby near = FakeNearby();
+  FakeOffline? offline;
+  String? joined;
+  OfflineProblem? offlineProblem;
+
+  @override
+  NearbySession nearby({required String name, required String device, required List<String> pairKeys}) => near
+    ..name = name
+    ..kind = device
+    ..keys = pairKeys;
+
+  @override
+  Future<OfflineSession> offlineInvite({required String name, required String device}) async =>
+      offline = FakeOffline('YF1|o|invitation');
+
+  @override
+  Future<OfflineSession> offlineJoin(String invitation, {required String name, required String device}) async {
+    if (offlineProblem != null) throw offlineProblem!;
+    joined = invitation;
+    return offline = FakeOffline('YF1|a|answer');
+  }
+
+  @override
+  OfflineCodeKind? offlineCodeKind(String text) =>
+      text.startsWith('YF1|o|') ? OfflineCodeKind.invite : (text.startsWith('YF1|a|') ? OfflineCodeKind.answer : null);
 
   @override
   ReceiveSession receive(String link) {
@@ -122,8 +150,185 @@ class FakeBackend implements Backend {
   }
 }
 
+/// Nearby mode with a test in place of the server and the other devices.
+class FakeNearby implements NearbySession {
+  final updates = StreamController<NearbyUpdate>(sync: true);
+  String name = '';
+  String kind = '';
+  List<String> keys = const [];
+  int _sids = 0;
+
+  /// What was sent: (device id, items, text) by transfer id.
+  final sent = <String, (String, List<SendItem>, String?)>{};
+  final accepted = <String, String>{};
+  final declined = <String>[];
+  final cancelled = <String>[];
+  final said = <String>[];
+  ShareProblem? sendProblem;
+
+  void add(NearbyEvent event, {
+    NearbyStatus? status,
+    List<NearbyDevice> devices = const [],
+    String? text,
+    String? name,
+    int seconds = 0,
+    TransferRequest? request,
+    TransferState? transfer,
+    List<String> saved = const [],
+  }) => updates.add(
+    NearbyUpdate(
+      event: event,
+      status: status,
+      devices: devices,
+      text: text,
+      name: name,
+      seconds: seconds,
+      request: request,
+      transfer: transfer,
+      saved: saved,
+    ),
+  );
+
+  @override
+  Stream<NearbyUpdate> run() => updates.stream;
+  @override
+  Future<String> send(String to, {required List<SendItem> items, String? text}) async {
+    if (sendProblem != null) throw sendProblem!;
+    final sid = 'sid${++_sids}';
+    sent[sid] = (to, items, text);
+    return sid;
+  }
+
+  @override
+  bool accept(String sid, String folder) {
+    accepted[sid] = folder;
+    return true;
+  }
+
+  @override
+  void decline(String sid) => declined.add(sid);
+  @override
+  void cancel(String sid) => cancelled.add(sid);
+  @override
+  void rename(String name) => said.add('rename $name');
+  @override
+  void pairStart() => said.add('pair-start');
+  @override
+  void pairCancel() => said.add('pair-cancel');
+  @override
+  void pairJoin(String code) => said.add('pair-join $code');
+  @override
+  void setPairKeys(List<String> keys) => said.add('pair-keys ${keys.join(',')}');
+  @override
+  void roomCreate() => said.add('room-create');
+  @override
+  void roomJoin(String code) => said.add('room-join $code');
+  @override
+  void roomLeave() => said.add('room-leave');
+  @override
+  void close() => said.add('close');
+}
+
+/// A connection made offline, with a test on the other side.
+class FakeOffline implements OfflineSession {
+  FakeOffline(this.code);
+
+  @override
+  final String code;
+  final updates = StreamController<OfflineUpdate>(sync: true);
+  String? answered;
+  OfflineProblem? answerProblem;
+  final sent = <(List<SendItem>, String?)>[];
+  bool closed = false;
+
+  void add(OfflineEvent event, {String? name, String? device, TransferRequest? request, TransferState? transfer}) =>
+      updates.add(
+        OfflineUpdate(
+          event: event,
+          name: name,
+          device: device,
+          platform: null,
+          request: request,
+          transfer: transfer,
+          text: null,
+          saved: const [],
+        ),
+      );
+
+  @override
+  OfflineProblem? answer(String code) {
+    if (answerProblem != null) return answerProblem;
+    answered = code;
+    return null;
+  }
+
+  @override
+  Stream<OfflineUpdate> run() => updates.stream;
+  @override
+  Future<String> send({required List<SendItem> items, String? text}) async {
+    sent.add((items, text));
+    return 'off${sent.length}';
+  }
+
+  @override
+  bool accept(String sid, String folder) => true;
+  @override
+  void decline(String sid) {}
+  @override
+  void cancel(String sid) {}
+  @override
+  void close() => closed = true;
+}
+
+/// A transfer as the core would report it.
+TransferState transferState(
+  String sid, {
+  required TransferPhase phase,
+  bool outgoing = true,
+  String code = '',
+  int moved = 0,
+  int total = 0,
+  TransferProblem? problem,
+}) => TransferState(
+  sid: sid,
+  peer: '',
+  outgoing: outgoing,
+  phase: phase,
+  code: code,
+  moved: moved,
+  arrived: moved,
+  total: total,
+  reconnecting: false,
+  problem: problem,
+);
+
 class FakeDevice extends Device {
   List<String> picks = const [];
+  String? savedName = 'Quiet Otter';
+  List<Pairing> paired = const [];
+
+  /// What the camera "sees" the next time a page scans.
+  String? scans;
+  Incoming? openedWith;
+  final handed = StreamController<Incoming>.broadcast(sync: true);
+  final busyCalls = <bool>[];
+
+  @override
+  Future<String?> scanCode(BuildContext context, {required String title, required String hint}) async => scans;
+  @override
+  Future<Incoming?> opening() async => openedWith;
+  @override
+  Stream<Incoming> get incoming => handed.stream;
+  @override
+  Future<void> busy(bool on, {String title = '', String text = ''}) async => busyCalls.add(on);
+  @override
+  Future<String?> name() async => savedName;
+  @override
+  Future<void> setName(String name) async => savedName = name;
+  @override
+  Future<List<Pairing>> pairings() async => paired;
+  @override
+  Future<void> setPairings(List<Pairing> pairings) async => paired = pairings;
   String? clipboard;
   String? copied;
   String? sharedText;
@@ -131,7 +336,7 @@ class FakeDevice extends Device {
   String? language;
 
   @override
-  Future<List<String>> pickFiles() async => picks;
+  Future<List<SendItem>> pickFiles() async => [for (final path in picks) itemAt(path)];
   @override
   Future<void> forgetPicked() async {}
   @override

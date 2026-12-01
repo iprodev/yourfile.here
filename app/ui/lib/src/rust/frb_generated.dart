@@ -3,6 +3,7 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'api/nearby.dart';
 import 'api/transfer.dart';
 
 import 'dart:async';
@@ -69,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 2005825208;
+  int get rustContentHash => -2800081;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -81,6 +82,106 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
+  bool crateApiNearbyNearbyAccept({
+    required Nearby that,
+    required String sid,
+    required String folder,
+  });
+
+  void crateApiNearbyNearbyCancel({required Nearby that, required String sid});
+
+  void crateApiNearbyNearbyClose({required Nearby that});
+
+  void crateApiNearbyNearbyDecline({required Nearby that, required String sid});
+
+  Nearby crateApiNearbyNearbyOpen({
+    required String site,
+    required String name,
+    required String device,
+    required String platform,
+    required List<String> pairKeys,
+  });
+
+  void crateApiNearbyNearbyPairCancel({required Nearby that});
+
+  void crateApiNearbyNearbyPairJoin({
+    required Nearby that,
+    required String code,
+  });
+
+  void crateApiNearbyNearbyPairStart({required Nearby that});
+
+  void crateApiNearbyNearbyRename({required Nearby that, required String name});
+
+  void crateApiNearbyNearbyRoomCreate({required Nearby that});
+
+  void crateApiNearbyNearbyRoomJoin({
+    required Nearby that,
+    required String code,
+  });
+
+  void crateApiNearbyNearbyRoomLeave({required Nearby that});
+
+  Stream<NearbyUpdate> crateApiNearbyNearbyRun({required Nearby that});
+
+  Future<String> crateApiNearbyNearbySend({
+    required Nearby that,
+    required String to,
+    required List<SendItem> items,
+    String? text,
+  });
+
+  void crateApiNearbyNearbySetPairKeys({
+    required Nearby that,
+    required List<String> keys,
+  });
+
+  bool crateApiNearbyOfflineAccept({
+    required Offline that,
+    required String sid,
+    required String folder,
+  });
+
+  OfflineProblem? crateApiNearbyOfflineAnswer({
+    required Offline that,
+    required String code,
+  });
+
+  void crateApiNearbyOfflineCancel({
+    required Offline that,
+    required String sid,
+  });
+
+  void crateApiNearbyOfflineClose({required Offline that});
+
+  String crateApiNearbyOfflineCode({required Offline that});
+
+  void crateApiNearbyOfflineDecline({
+    required Offline that,
+    required String sid,
+  });
+
+  Future<Offline> crateApiNearbyOfflineInvite({
+    required String name,
+    required String device,
+    required String platform,
+  });
+
+  Future<Offline> crateApiNearbyOfflineJoin({
+    required String invitation,
+    required String name,
+    required String device,
+    required String platform,
+  });
+
+  Stream<OfflineUpdate> crateApiNearbyOfflineRun({required Offline that});
+
+  Future<String> crateApiNearbyOfflineSend({
+    required Offline that,
+    required List<SendItem> items,
+    String? text,
+  });
+
   void crateApiTransferReceiveAccept({
     required Receive that,
     required String folder,
@@ -98,7 +199,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<Share> crateApiTransferShareOpen({
     required String site,
-    required List<String> paths,
+    required List<SendItem> items,
     String? text,
   });
 
@@ -111,6 +212,20 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiInitApp();
 
   LinkProblem? crateApiTransferLinkProblem({required String text});
+
+  OfflineCodeKind? crateApiNearbyOfflineCodeKind({required String text});
+
+  RustArcIncrementStrongCountFnType get rust_arc_increment_strong_count_Nearby;
+
+  RustArcDecrementStrongCountFnType get rust_arc_decrement_strong_count_Nearby;
+
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_NearbyPtr;
+
+  RustArcIncrementStrongCountFnType get rust_arc_increment_strong_count_Offline;
+
+  RustArcDecrementStrongCountFnType get rust_arc_decrement_strong_count_Offline;
+
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_OfflinePtr;
 
   RustArcIncrementStrongCountFnType get rust_arc_increment_strong_count_Receive;
 
@@ -134,6 +249,818 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
+  bool crateApiNearbyNearbyAccept({
+    required Nearby that,
+    required String sid,
+    required String folder,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+            that,
+            serializer,
+          );
+          sse_encode_String(sid, serializer);
+          sse_encode_String(folder, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyNearbyAcceptConstMeta,
+        argValues: [that, sid, folder],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyNearbyAcceptConstMeta => const TaskConstMeta(
+    debugName: "Nearby_accept",
+    argNames: ["that", "sid", "folder"],
+  );
+
+  @override
+  void crateApiNearbyNearbyCancel({required Nearby that, required String sid}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+            that,
+            serializer,
+          );
+          sse_encode_String(sid, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 2)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyNearbyCancelConstMeta,
+        argValues: [that, sid],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyNearbyCancelConstMeta => const TaskConstMeta(
+    debugName: "Nearby_cancel",
+    argNames: ["that", "sid"],
+  );
+
+  @override
+  void crateApiNearbyNearbyClose({required Nearby that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyNearbyCloseConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyNearbyCloseConstMeta =>
+      const TaskConstMeta(debugName: "Nearby_close", argNames: ["that"]);
+
+  @override
+  void crateApiNearbyNearbyDecline({
+    required Nearby that,
+    required String sid,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+            that,
+            serializer,
+          );
+          sse_encode_String(sid, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 4)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyNearbyDeclineConstMeta,
+        argValues: [that, sid],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyNearbyDeclineConstMeta =>
+      const TaskConstMeta(
+        debugName: "Nearby_decline",
+        argNames: ["that", "sid"],
+      );
+
+  @override
+  Nearby crateApiNearbyNearbyOpen({
+    required String site,
+    required String name,
+    required String device,
+    required String platform,
+    required List<String> pairKeys,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(site, serializer);
+          sse_encode_String(name, serializer);
+          sse_encode_String(device, serializer);
+          sse_encode_String(platform, serializer);
+          sse_encode_list_String(pairKeys, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 5)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyNearbyOpenConstMeta,
+        argValues: [site, name, device, platform, pairKeys],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyNearbyOpenConstMeta => const TaskConstMeta(
+    debugName: "Nearby_open",
+    argNames: ["site", "name", "device", "platform", "pairKeys"],
+  );
+
+  @override
+  void crateApiNearbyNearbyPairCancel({required Nearby that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 6)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyNearbyPairCancelConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyNearbyPairCancelConstMeta =>
+      const TaskConstMeta(debugName: "Nearby_pair_cancel", argNames: ["that"]);
+
+  @override
+  void crateApiNearbyNearbyPairJoin({
+    required Nearby that,
+    required String code,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+            that,
+            serializer,
+          );
+          sse_encode_String(code, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyNearbyPairJoinConstMeta,
+        argValues: [that, code],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyNearbyPairJoinConstMeta =>
+      const TaskConstMeta(
+        debugName: "Nearby_pair_join",
+        argNames: ["that", "code"],
+      );
+
+  @override
+  void crateApiNearbyNearbyPairStart({required Nearby that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyNearbyPairStartConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyNearbyPairStartConstMeta =>
+      const TaskConstMeta(debugName: "Nearby_pair_start", argNames: ["that"]);
+
+  @override
+  void crateApiNearbyNearbyRename({
+    required Nearby that,
+    required String name,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+            that,
+            serializer,
+          );
+          sse_encode_String(name, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyNearbyRenameConstMeta,
+        argValues: [that, name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyNearbyRenameConstMeta => const TaskConstMeta(
+    debugName: "Nearby_rename",
+    argNames: ["that", "name"],
+  );
+
+  @override
+  void crateApiNearbyNearbyRoomCreate({required Nearby that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyNearbyRoomCreateConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyNearbyRoomCreateConstMeta =>
+      const TaskConstMeta(debugName: "Nearby_room_create", argNames: ["that"]);
+
+  @override
+  void crateApiNearbyNearbyRoomJoin({
+    required Nearby that,
+    required String code,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+            that,
+            serializer,
+          );
+          sse_encode_String(code, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyNearbyRoomJoinConstMeta,
+        argValues: [that, code],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyNearbyRoomJoinConstMeta =>
+      const TaskConstMeta(
+        debugName: "Nearby_room_join",
+        argNames: ["that", "code"],
+      );
+
+  @override
+  void crateApiNearbyNearbyRoomLeave({required Nearby that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyNearbyRoomLeaveConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyNearbyRoomLeaveConstMeta =>
+      const TaskConstMeta(debugName: "Nearby_room_leave", argNames: ["that"]);
+
+  @override
+  Stream<NearbyUpdate> crateApiNearbyNearbyRun({required Nearby that}) {
+    final updates = RustStreamSink<NearbyUpdate>();
+    unawaited(
+      handler.executeNormal(
+        NormalTask(
+          callFfi: (port_) {
+            final serializer = SseSerializer(generalizedFrbRustBinding);
+            sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+              that,
+              serializer,
+            );
+            sse_encode_StreamSink_nearby_update_Sse(updates, serializer);
+            pdeCallFfi(
+              generalizedFrbRustBinding,
+              serializer,
+              funcId: 13,
+              port: port_,
+            );
+          },
+          codec: SseCodec(
+            decodeSuccessData: sse_decode_unit,
+            decodeErrorData: null,
+          ),
+          constMeta: kCrateApiNearbyNearbyRunConstMeta,
+          argValues: [that, updates],
+          apiImpl: this,
+        ),
+      ),
+    );
+    return updates.stream;
+  }
+
+  TaskConstMeta get kCrateApiNearbyNearbyRunConstMeta => const TaskConstMeta(
+    debugName: "Nearby_run",
+    argNames: ["that", "updates"],
+  );
+
+  @override
+  Future<String> crateApiNearbyNearbySend({
+    required Nearby that,
+    required String to,
+    required List<SendItem> items,
+    String? text,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+            that,
+            serializer,
+          );
+          sse_encode_String(to, serializer);
+          sse_encode_list_send_item(items, serializer);
+          sse_encode_opt_String(text, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 14,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_share_problem,
+        ),
+        constMeta: kCrateApiNearbyNearbySendConstMeta,
+        argValues: [that, to, items, text],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyNearbySendConstMeta => const TaskConstMeta(
+    debugName: "Nearby_send",
+    argNames: ["that", "to", "items", "text"],
+  );
+
+  @override
+  void crateApiNearbyNearbySetPairKeys({
+    required Nearby that,
+    required List<String> keys,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+            that,
+            serializer,
+          );
+          sse_encode_list_String(keys, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyNearbySetPairKeysConstMeta,
+        argValues: [that, keys],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyNearbySetPairKeysConstMeta =>
+      const TaskConstMeta(
+        debugName: "Nearby_set_pair_keys",
+        argNames: ["that", "keys"],
+      );
+
+  @override
+  bool crateApiNearbyOfflineAccept({
+    required Offline that,
+    required String sid,
+    required String folder,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+            that,
+            serializer,
+          );
+          sse_encode_String(sid, serializer);
+          sse_encode_String(folder, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyOfflineAcceptConstMeta,
+        argValues: [that, sid, folder],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyOfflineAcceptConstMeta =>
+      const TaskConstMeta(
+        debugName: "Offline_accept",
+        argNames: ["that", "sid", "folder"],
+      );
+
+  @override
+  OfflineProblem? crateApiNearbyOfflineAnswer({
+    required Offline that,
+    required String code,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+            that,
+            serializer,
+          );
+          sse_encode_String(code, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_offline_problem,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyOfflineAnswerConstMeta,
+        argValues: [that, code],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyOfflineAnswerConstMeta =>
+      const TaskConstMeta(
+        debugName: "Offline_answer",
+        argNames: ["that", "code"],
+      );
+
+  @override
+  void crateApiNearbyOfflineCancel({
+    required Offline that,
+    required String sid,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+            that,
+            serializer,
+          );
+          sse_encode_String(sid, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyOfflineCancelConstMeta,
+        argValues: [that, sid],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyOfflineCancelConstMeta =>
+      const TaskConstMeta(
+        debugName: "Offline_cancel",
+        argNames: ["that", "sid"],
+      );
+
+  @override
+  void crateApiNearbyOfflineClose({required Offline that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyOfflineCloseConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyOfflineCloseConstMeta =>
+      const TaskConstMeta(debugName: "Offline_close", argNames: ["that"]);
+
+  @override
+  String crateApiNearbyOfflineCode({required Offline that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyOfflineCodeConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyOfflineCodeConstMeta =>
+      const TaskConstMeta(debugName: "Offline_code", argNames: ["that"]);
+
+  @override
+  void crateApiNearbyOfflineDecline({
+    required Offline that,
+    required String sid,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+            that,
+            serializer,
+          );
+          sse_encode_String(sid, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyOfflineDeclineConstMeta,
+        argValues: [that, sid],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyOfflineDeclineConstMeta =>
+      const TaskConstMeta(
+        debugName: "Offline_decline",
+        argNames: ["that", "sid"],
+      );
+
+  @override
+  Future<Offline> crateApiNearbyOfflineInvite({
+    required String name,
+    required String device,
+    required String platform,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          sse_encode_String(device, serializer);
+          sse_encode_String(platform, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 22,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline,
+          decodeErrorData: sse_decode_offline_problem,
+        ),
+        constMeta: kCrateApiNearbyOfflineInviteConstMeta,
+        argValues: [name, device, platform],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyOfflineInviteConstMeta =>
+      const TaskConstMeta(
+        debugName: "Offline_invite",
+        argNames: ["name", "device", "platform"],
+      );
+
+  @override
+  Future<Offline> crateApiNearbyOfflineJoin({
+    required String invitation,
+    required String name,
+    required String device,
+    required String platform,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(invitation, serializer);
+          sse_encode_String(name, serializer);
+          sse_encode_String(device, serializer);
+          sse_encode_String(platform, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 23,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline,
+          decodeErrorData: sse_decode_offline_problem,
+        ),
+        constMeta: kCrateApiNearbyOfflineJoinConstMeta,
+        argValues: [invitation, name, device, platform],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyOfflineJoinConstMeta => const TaskConstMeta(
+    debugName: "Offline_join",
+    argNames: ["invitation", "name", "device", "platform"],
+  );
+
+  @override
+  Stream<OfflineUpdate> crateApiNearbyOfflineRun({required Offline that}) {
+    final updates = RustStreamSink<OfflineUpdate>();
+    unawaited(
+      handler.executeNormal(
+        NormalTask(
+          callFfi: (port_) {
+            final serializer = SseSerializer(generalizedFrbRustBinding);
+            sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+              that,
+              serializer,
+            );
+            sse_encode_StreamSink_offline_update_Sse(updates, serializer);
+            pdeCallFfi(
+              generalizedFrbRustBinding,
+              serializer,
+              funcId: 24,
+              port: port_,
+            );
+          },
+          codec: SseCodec(
+            decodeSuccessData: sse_decode_unit,
+            decodeErrorData: null,
+          ),
+          constMeta: kCrateApiNearbyOfflineRunConstMeta,
+          argValues: [that, updates],
+          apiImpl: this,
+        ),
+      ),
+    );
+    return updates.stream;
+  }
+
+  TaskConstMeta get kCrateApiNearbyOfflineRunConstMeta => const TaskConstMeta(
+    debugName: "Offline_run",
+    argNames: ["that", "updates"],
+  );
+
+  @override
+  Future<String> crateApiNearbyOfflineSend({
+    required Offline that,
+    required List<SendItem> items,
+    String? text,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+            that,
+            serializer,
+          );
+          sse_encode_list_send_item(items, serializer);
+          sse_encode_opt_String(text, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 25,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_share_problem,
+        ),
+        constMeta: kCrateApiNearbyOfflineSendConstMeta,
+        argValues: [that, items, text],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyOfflineSendConstMeta => const TaskConstMeta(
+    debugName: "Offline_send",
+    argNames: ["that", "items", "text"],
+  );
+
+  @override
   void crateApiTransferReceiveAccept({
     required Receive that,
     required String folder,
@@ -147,7 +1074,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_String(folder, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 26)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -176,7 +1103,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 2)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -202,7 +1129,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -225,7 +1152,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(link, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 4)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -258,7 +1185,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 5,
+              funcId: 30,
               port: port_,
             );
           },
@@ -290,7 +1217,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 6)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_offered_file,
@@ -309,7 +1236,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<Share> crateApiTransferShareOpen({
     required String site,
-    required List<String> paths,
+    required List<SendItem> items,
     String? text,
   }) {
     return handler.executeNormal(
@@ -317,12 +1244,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(site, serializer);
-          sse_encode_list_String(paths, serializer);
+          sse_encode_list_send_item(items, serializer);
           sse_encode_opt_String(text, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 32,
             port: port_,
           );
         },
@@ -332,7 +1259,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_share_problem,
         ),
         constMeta: kCrateApiTransferShareOpenConstMeta,
-        argValues: [site, paths, text],
+        argValues: [site, items, text],
         apiImpl: this,
       ),
     );
@@ -340,7 +1267,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiTransferShareOpenConstMeta => const TaskConstMeta(
     debugName: "Share_open",
-    argNames: ["site", "paths", "text"],
+    argNames: ["site", "items", "text"],
   );
 
   @override
@@ -359,7 +1286,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 8,
+              funcId: 33,
               port: port_,
             );
           },
@@ -391,7 +1318,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 34)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -417,7 +1344,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 35)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_CastedPrimitive_i_64,
@@ -442,7 +1369,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 36,
             port: port_,
           );
         },
@@ -467,7 +1394,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(text, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 37)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_box_autoadd_link_problem,
@@ -482,6 +1409,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiTransferLinkProblemConstMeta =>
       const TaskConstMeta(debugName: "link_problem", argNames: ["text"]);
+
+  @override
+  OfflineCodeKind? crateApiNearbyOfflineCodeKind({required String text}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(text, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 38)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_offline_code_kind,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNearbyOfflineCodeKindConstMeta,
+        argValues: [text],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNearbyOfflineCodeKindConstMeta =>
+      const TaskConstMeta(debugName: "offline_code_kind", argNames: ["text"]);
+
+  RustArcIncrementStrongCountFnType
+  get rust_arc_increment_strong_count_Nearby => wire
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby;
+
+  RustArcDecrementStrongCountFnType
+  get rust_arc_decrement_strong_count_Nearby => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby;
+
+  RustArcIncrementStrongCountFnType
+  get rust_arc_increment_strong_count_Offline => wire
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline;
+
+  RustArcDecrementStrongCountFnType
+  get rust_arc_decrement_strong_count_Offline => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline;
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_Receive => wire
@@ -506,6 +1472,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Nearby
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return NearbyImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  Offline
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return OfflineImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
   Receive
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReceive(
     dynamic raw,
@@ -521,6 +1505,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return ShareImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  Nearby
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return NearbyImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  Offline
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return OfflineImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
@@ -550,6 +1552,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Nearby
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return NearbyImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  Offline
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return OfflineImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
   Receive
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReceive(
     dynamic raw,
@@ -565,6 +1585,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return ShareImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  RustStreamSink<NearbyUpdate> dco_decode_StreamSink_nearby_update_Sse(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
+  }
+
+  @protected
+  RustStreamSink<OfflineUpdate> dco_decode_StreamSink_offline_update_Sse(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
   }
 
   @protected
@@ -602,6 +1638,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  NearbyStatus dco_decode_box_autoadd_nearby_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_nearby_status(raw);
+  }
+
+  @protected
+  OfflineCodeKind dco_decode_box_autoadd_offline_code_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_offline_code_kind(raw);
+  }
+
+  @protected
+  OfflineProblem dco_decode_box_autoadd_offline_problem(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_offline_problem(raw);
+  }
+
+  @protected
   ReceiveFailure dco_decode_box_autoadd_receive_failure(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_receive_failure(raw);
@@ -617,6 +1671,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ShareFailure dco_decode_box_autoadd_share_failure(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_share_failure(raw);
+  }
+
+  @protected
+  TransferProblem dco_decode_box_autoadd_transfer_problem(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_transfer_problem(raw);
+  }
+
+  @protected
+  TransferRequest dco_decode_box_autoadd_transfer_request(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_transfer_request(raw);
+  }
+
+  @protected
+  TransferState dco_decode_box_autoadd_transfer_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_transfer_state(raw);
   }
 
   @protected
@@ -650,6 +1722,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<NearbyDevice> dco_decode_list_nearby_device(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_nearby_device).toList();
+  }
+
+  @protected
   List<OfferedFile> dco_decode_list_offered_file(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_offered_file).toList();
@@ -659,6 +1737,59 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
+  }
+
+  @protected
+  List<SendItem> dco_decode_list_send_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_send_item).toList();
+  }
+
+  @protected
+  NearbyDevice dco_decode_nearby_device(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return NearbyDevice(
+      id: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      device: dco_decode_String(arr[2]),
+      platform: dco_decode_String(arr[3]),
+      via: dco_decode_list_String(arr[4]),
+      room: dco_decode_String(arr[5]),
+    );
+  }
+
+  @protected
+  NearbyEvent dco_decode_nearby_event(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return NearbyEvent.values[raw as int];
+  }
+
+  @protected
+  NearbyStatus dco_decode_nearby_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return NearbyStatus.values[raw as int];
+  }
+
+  @protected
+  NearbyUpdate dco_decode_nearby_update(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return NearbyUpdate(
+      event: dco_decode_nearby_event(arr[0]),
+      status: dco_decode_opt_box_autoadd_nearby_status(arr[1]),
+      devices: dco_decode_list_nearby_device(arr[2]),
+      text: dco_decode_opt_String(arr[3]),
+      name: dco_decode_opt_String(arr[4]),
+      seconds: dco_decode_CastedPrimitive_i_64(arr[5]),
+      request: dco_decode_opt_box_autoadd_transfer_request(arr[6]),
+      transfer: dco_decode_opt_box_autoadd_transfer_state(arr[7]),
+      saved: dco_decode_list_String(arr[8]),
+    );
   }
 
   @protected
@@ -675,6 +1806,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  OfflineCodeKind dco_decode_offline_code_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return OfflineCodeKind.values[raw as int];
+  }
+
+  @protected
+  OfflineEvent dco_decode_offline_event(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return OfflineEvent.values[raw as int];
+  }
+
+  @protected
+  OfflineProblem dco_decode_offline_problem(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return OfflineProblem.values[raw as int];
+  }
+
+  @protected
+  OfflineUpdate dco_decode_offline_update(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return OfflineUpdate(
+      event: dco_decode_offline_event(arr[0]),
+      name: dco_decode_opt_String(arr[1]),
+      device: dco_decode_opt_String(arr[2]),
+      platform: dco_decode_opt_String(arr[3]),
+      request: dco_decode_opt_box_autoadd_transfer_request(arr[4]),
+      transfer: dco_decode_opt_box_autoadd_transfer_state(arr[5]),
+      text: dco_decode_opt_String(arr[6]),
+      saved: dco_decode_list_String(arr[7]),
+    );
+  }
+
+  @protected
   String? dco_decode_opt_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_String(raw);
@@ -684,6 +1851,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LinkProblem? dco_decode_opt_box_autoadd_link_problem(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_link_problem(raw);
+  }
+
+  @protected
+  NearbyStatus? dco_decode_opt_box_autoadd_nearby_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_nearby_status(raw);
+  }
+
+  @protected
+  OfflineCodeKind? dco_decode_opt_box_autoadd_offline_code_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_offline_code_kind(raw);
+  }
+
+  @protected
+  OfflineProblem? dco_decode_opt_box_autoadd_offline_problem(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_offline_problem(raw);
   }
 
   @protected
@@ -702,6 +1887,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ShareFailure? dco_decode_opt_box_autoadd_share_failure(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_share_failure(raw);
+  }
+
+  @protected
+  TransferProblem? dco_decode_opt_box_autoadd_transfer_problem(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_transfer_problem(raw);
+  }
+
+  @protected
+  TransferRequest? dco_decode_opt_box_autoadd_transfer_request(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_transfer_request(raw);
+  }
+
+  @protected
+  TransferState? dco_decode_opt_box_autoadd_transfer_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_transfer_state(raw);
   }
 
   @protected
@@ -764,6 +1967,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SendItem dco_decode_send_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return SendItem(
+      path: dco_decode_String(arr[0]),
+      fd: dco_decode_i_32(arr[1]),
+      name: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
   ShareEvent dco_decode_share_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return ShareEvent.values[raw as int];
@@ -793,6 +2009,55 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       recipient: dco_decode_opt_box_autoadd_recipient(arr[2]),
       failure: dco_decode_opt_box_autoadd_share_failure(arr[3]),
       reason: dco_decode_opt_String(arr[4]),
+    );
+  }
+
+  @protected
+  TransferPhase dco_decode_transfer_phase(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return TransferPhase.values[raw as int];
+  }
+
+  @protected
+  TransferProblem dco_decode_transfer_problem(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return TransferProblem.values[raw as int];
+  }
+
+  @protected
+  TransferRequest dco_decode_transfer_request(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return TransferRequest(
+      sid: dco_decode_String(arr[0]),
+      from: dco_decode_String(arr[1]),
+      name: dco_decode_String(arr[2]),
+      code: dco_decode_String(arr[3]),
+      files: dco_decode_list_offered_file(arr[4]),
+      text: dco_decode_opt_String(arr[5]),
+      total: dco_decode_CastedPrimitive_i_64(arr[6]),
+    );
+  }
+
+  @protected
+  TransferState dco_decode_transfer_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    return TransferState(
+      sid: dco_decode_String(arr[0]),
+      peer: dco_decode_String(arr[1]),
+      outgoing: dco_decode_bool(arr[2]),
+      phase: dco_decode_transfer_phase(arr[3]),
+      code: dco_decode_String(arr[4]),
+      moved: dco_decode_CastedPrimitive_i_64(arr[5]),
+      arrived: dco_decode_CastedPrimitive_i_64(arr[6]),
+      total: dco_decode_CastedPrimitive_i_64(arr[7]),
+      reconnecting: dco_decode_bool(arr[8]),
+      problem: dco_decode_opt_box_autoadd_transfer_problem(arr[9]),
     );
   }
 
@@ -828,6 +2093,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Nearby
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return NearbyImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  Offline
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return OfflineImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
   Receive
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReceive(
     SseDeserializer deserializer,
@@ -846,6 +2135,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return ShareImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  Nearby
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return NearbyImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  Offline
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return OfflineImpl.frbInternalSseDecode(
       sse_decode_usize(deserializer),
       sse_decode_i_32(deserializer),
     );
@@ -883,6 +2196,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Nearby
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return NearbyImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  Offline
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return OfflineImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
   Receive
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReceive(
     SseDeserializer deserializer,
@@ -904,6 +2241,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       sse_decode_usize(deserializer),
       sse_decode_i_32(deserializer),
     );
+  }
+
+  @protected
+  RustStreamSink<NearbyUpdate> sse_decode_StreamSink_nearby_update_Sse(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
+  }
+
+  @protected
+  RustStreamSink<OfflineUpdate> sse_decode_StreamSink_offline_update_Sse(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
   }
 
   @protected
@@ -944,6 +2297,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  NearbyStatus sse_decode_box_autoadd_nearby_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_nearby_status(deserializer));
+  }
+
+  @protected
+  OfflineCodeKind sse_decode_box_autoadd_offline_code_kind(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_offline_code_kind(deserializer));
+  }
+
+  @protected
+  OfflineProblem sse_decode_box_autoadd_offline_problem(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_offline_problem(deserializer));
+  }
+
+  @protected
   ReceiveFailure sse_decode_box_autoadd_receive_failure(
     SseDeserializer deserializer,
   ) {
@@ -963,6 +2340,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_share_failure(deserializer));
+  }
+
+  @protected
+  TransferProblem sse_decode_box_autoadd_transfer_problem(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_transfer_problem(deserializer));
+  }
+
+  @protected
+  TransferRequest sse_decode_box_autoadd_transfer_request(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_transfer_request(deserializer));
+  }
+
+  @protected
+  TransferState sse_decode_box_autoadd_transfer_state(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_transfer_state(deserializer));
   }
 
   @protected
@@ -1003,6 +2404,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<NearbyDevice> sse_decode_list_nearby_device(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <NearbyDevice>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_nearby_device(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<OfferedFile> sse_decode_list_offered_file(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -1022,12 +2437,126 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<SendItem> sse_decode_list_send_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <SendItem>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_send_item(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  NearbyDevice sse_decode_nearby_device(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_device = sse_decode_String(deserializer);
+    var var_platform = sse_decode_String(deserializer);
+    var var_via = sse_decode_list_String(deserializer);
+    var var_room = sse_decode_String(deserializer);
+    return NearbyDevice(
+      id: var_id,
+      name: var_name,
+      device: var_device,
+      platform: var_platform,
+      via: var_via,
+      room: var_room,
+    );
+  }
+
+  @protected
+  NearbyEvent sse_decode_nearby_event(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return NearbyEvent.values[inner];
+  }
+
+  @protected
+  NearbyStatus sse_decode_nearby_status(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return NearbyStatus.values[inner];
+  }
+
+  @protected
+  NearbyUpdate sse_decode_nearby_update(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_event = sse_decode_nearby_event(deserializer);
+    var var_status = sse_decode_opt_box_autoadd_nearby_status(deserializer);
+    var var_devices = sse_decode_list_nearby_device(deserializer);
+    var var_text = sse_decode_opt_String(deserializer);
+    var var_name = sse_decode_opt_String(deserializer);
+    var var_seconds = sse_decode_CastedPrimitive_i_64(deserializer);
+    var var_request = sse_decode_opt_box_autoadd_transfer_request(deserializer);
+    var var_transfer = sse_decode_opt_box_autoadd_transfer_state(deserializer);
+    var var_saved = sse_decode_list_String(deserializer);
+    return NearbyUpdate(
+      event: var_event,
+      status: var_status,
+      devices: var_devices,
+      text: var_text,
+      name: var_name,
+      seconds: var_seconds,
+      request: var_request,
+      transfer: var_transfer,
+      saved: var_saved,
+    );
+  }
+
+  @protected
   OfferedFile sse_decode_offered_file(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_name = sse_decode_String(deserializer);
     var var_size = sse_decode_CastedPrimitive_i_64(deserializer);
     var var_mime = sse_decode_String(deserializer);
     return OfferedFile(name: var_name, size: var_size, mime: var_mime);
+  }
+
+  @protected
+  OfflineCodeKind sse_decode_offline_code_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return OfflineCodeKind.values[inner];
+  }
+
+  @protected
+  OfflineEvent sse_decode_offline_event(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return OfflineEvent.values[inner];
+  }
+
+  @protected
+  OfflineProblem sse_decode_offline_problem(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return OfflineProblem.values[inner];
+  }
+
+  @protected
+  OfflineUpdate sse_decode_offline_update(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_event = sse_decode_offline_event(deserializer);
+    var var_name = sse_decode_opt_String(deserializer);
+    var var_device = sse_decode_opt_String(deserializer);
+    var var_platform = sse_decode_opt_String(deserializer);
+    var var_request = sse_decode_opt_box_autoadd_transfer_request(deserializer);
+    var var_transfer = sse_decode_opt_box_autoadd_transfer_state(deserializer);
+    var var_text = sse_decode_opt_String(deserializer);
+    var var_saved = sse_decode_list_String(deserializer);
+    return OfflineUpdate(
+      event: var_event,
+      name: var_name,
+      device: var_device,
+      platform: var_platform,
+      request: var_request,
+      transfer: var_transfer,
+      text: var_text,
+      saved: var_saved,
+    );
   }
 
   @protected
@@ -1049,6 +2578,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_link_problem(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  NearbyStatus? sse_decode_opt_box_autoadd_nearby_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_nearby_status(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  OfflineCodeKind? sse_decode_opt_box_autoadd_offline_code_kind(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_offline_code_kind(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  OfflineProblem? sse_decode_opt_box_autoadd_offline_problem(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_offline_problem(deserializer));
     } else {
       return null;
     }
@@ -1088,6 +2656,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_share_failure(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  TransferProblem? sse_decode_opt_box_autoadd_transfer_problem(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_transfer_problem(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  TransferRequest? sse_decode_opt_box_autoadd_transfer_request(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_transfer_request(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  TransferState? sse_decode_opt_box_autoadd_transfer_state(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_transfer_state(deserializer));
     } else {
       return null;
     }
@@ -1172,6 +2779,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SendItem sse_decode_send_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_path = sse_decode_String(deserializer);
+    var var_fd = sse_decode_i_32(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    return SendItem(path: var_path, fd: var_fd, name: var_name);
+  }
+
+  @protected
   ShareEvent sse_decode_share_event(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
@@ -1210,6 +2826,68 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TransferPhase sse_decode_transfer_phase(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return TransferPhase.values[inner];
+  }
+
+  @protected
+  TransferProblem sse_decode_transfer_problem(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return TransferProblem.values[inner];
+  }
+
+  @protected
+  TransferRequest sse_decode_transfer_request(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_sid = sse_decode_String(deserializer);
+    var var_from = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_code = sse_decode_String(deserializer);
+    var var_files = sse_decode_list_offered_file(deserializer);
+    var var_text = sse_decode_opt_String(deserializer);
+    var var_total = sse_decode_CastedPrimitive_i_64(deserializer);
+    return TransferRequest(
+      sid: var_sid,
+      from: var_from,
+      name: var_name,
+      code: var_code,
+      files: var_files,
+      text: var_text,
+      total: var_total,
+    );
+  }
+
+  @protected
+  TransferState sse_decode_transfer_state(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_sid = sse_decode_String(deserializer);
+    var var_peer = sse_decode_String(deserializer);
+    var var_outgoing = sse_decode_bool(deserializer);
+    var var_phase = sse_decode_transfer_phase(deserializer);
+    var var_code = sse_decode_String(deserializer);
+    var var_moved = sse_decode_CastedPrimitive_i_64(deserializer);
+    var var_arrived = sse_decode_CastedPrimitive_i_64(deserializer);
+    var var_total = sse_decode_CastedPrimitive_i_64(deserializer);
+    var var_reconnecting = sse_decode_bool(deserializer);
+    var var_problem = sse_decode_opt_box_autoadd_transfer_problem(deserializer);
+    return TransferState(
+      sid: var_sid,
+      peer: var_peer,
+      outgoing: var_outgoing,
+      phase: var_phase,
+      code: var_code,
+      moved: var_moved,
+      arrived: var_arrived,
+      total: var_total,
+      reconnecting: var_reconnecting,
+      problem: var_problem,
+    );
+  }
+
+  @protected
   int sse_decode_u_8(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint8();
@@ -1244,6 +2922,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    Nearby self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as NearbyImpl).frbInternalSseEncode(move: true),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    Offline self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as OfflineImpl).frbInternalSseEncode(move: true),
+      serializer,
+    );
+  }
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReceive(
     Receive self,
     SseSerializer serializer,
@@ -1264,6 +2968,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
       (self as ShareImpl).frbInternalSseEncode(move: true),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    Nearby self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as NearbyImpl).frbInternalSseEncode(move: false),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    Offline self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as OfflineImpl).frbInternalSseEncode(move: false),
       serializer,
     );
   }
@@ -1302,6 +3032,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerNearby(
+    Nearby self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as NearbyImpl).frbInternalSseEncode(move: null),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOffline(
+    Offline self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as OfflineImpl).frbInternalSseEncode(move: null),
+      serializer,
+    );
+  }
+
+  @protected
+  void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerReceive(
     Receive self,
     SseSerializer serializer,
@@ -1322,6 +3078,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
       (self as ShareImpl).frbInternalSseEncode(move: null),
+      serializer,
+    );
+  }
+
+  @protected
+  void sse_encode_StreamSink_nearby_update_Sse(
+    RustStreamSink<NearbyUpdate> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+      self.setupAndSerialize(
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_nearby_update,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+      ),
+      serializer,
+    );
+  }
+
+  @protected
+  void sse_encode_StreamSink_offline_update_Sse(
+    RustStreamSink<OfflineUpdate> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+      self.setupAndSerialize(
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_offline_update,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+      ),
       serializer,
     );
   }
@@ -1382,6 +3172,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_nearby_status(
+    NearbyStatus self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_nearby_status(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_offline_code_kind(
+    OfflineCodeKind self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_offline_code_kind(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_offline_problem(
+    OfflineProblem self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_offline_problem(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_receive_failure(
     ReceiveFailure self,
     SseSerializer serializer,
@@ -1406,6 +3223,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_share_failure(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_transfer_problem(
+    TransferProblem self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_transfer_problem(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_transfer_request(
+    TransferRequest self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_transfer_request(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_transfer_state(
+    TransferState self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_transfer_state(self, serializer);
   }
 
   @protected
@@ -1445,6 +3289,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_nearby_device(
+    List<NearbyDevice> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_nearby_device(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_offered_file(
     List<OfferedFile> self,
     SseSerializer serializer,
@@ -1467,11 +3323,97 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_send_item(
+    List<SendItem> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_send_item(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_nearby_device(NearbyDevice self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.device, serializer);
+    sse_encode_String(self.platform, serializer);
+    sse_encode_list_String(self.via, serializer);
+    sse_encode_String(self.room, serializer);
+  }
+
+  @protected
+  void sse_encode_nearby_event(NearbyEvent self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_nearby_status(NearbyStatus self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_nearby_update(NearbyUpdate self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_nearby_event(self.event, serializer);
+    sse_encode_opt_box_autoadd_nearby_status(self.status, serializer);
+    sse_encode_list_nearby_device(self.devices, serializer);
+    sse_encode_opt_String(self.text, serializer);
+    sse_encode_opt_String(self.name, serializer);
+    sse_encode_CastedPrimitive_i_64(self.seconds, serializer);
+    sse_encode_opt_box_autoadd_transfer_request(self.request, serializer);
+    sse_encode_opt_box_autoadd_transfer_state(self.transfer, serializer);
+    sse_encode_list_String(self.saved, serializer);
+  }
+
+  @protected
   void sse_encode_offered_file(OfferedFile self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.name, serializer);
     sse_encode_CastedPrimitive_i_64(self.size, serializer);
     sse_encode_String(self.mime, serializer);
+  }
+
+  @protected
+  void sse_encode_offline_code_kind(
+    OfflineCodeKind self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_offline_event(OfflineEvent self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_offline_problem(
+    OfflineProblem self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_offline_update(OfflineUpdate self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_offline_event(self.event, serializer);
+    sse_encode_opt_String(self.name, serializer);
+    sse_encode_opt_String(self.device, serializer);
+    sse_encode_opt_String(self.platform, serializer);
+    sse_encode_opt_box_autoadd_transfer_request(self.request, serializer);
+    sse_encode_opt_box_autoadd_transfer_state(self.transfer, serializer);
+    sse_encode_opt_String(self.text, serializer);
+    sse_encode_list_String(self.saved, serializer);
   }
 
   @protected
@@ -1494,6 +3436,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_link_problem(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_nearby_status(
+    NearbyStatus? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_nearby_status(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_offline_code_kind(
+    OfflineCodeKind? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_offline_code_kind(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_offline_problem(
+    OfflineProblem? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_offline_problem(self, serializer);
     }
   }
 
@@ -1533,6 +3514,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_share_failure(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_transfer_problem(
+    TransferProblem? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_transfer_problem(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_transfer_request(
+    TransferRequest? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_transfer_request(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_transfer_state(
+    TransferState? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_transfer_state(self, serializer);
     }
   }
 
@@ -1599,6 +3619,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_send_item(SendItem self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.path, serializer);
+    sse_encode_i_32(self.fd, serializer);
+    sse_encode_String(self.name, serializer);
+  }
+
+  @protected
   void sse_encode_share_event(ShareEvent self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
@@ -1627,6 +3655,51 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_transfer_phase(TransferPhase self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_transfer_problem(
+    TransferProblem self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_transfer_request(
+    TransferRequest self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.sid, serializer);
+    sse_encode_String(self.from, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.code, serializer);
+    sse_encode_list_offered_file(self.files, serializer);
+    sse_encode_opt_String(self.text, serializer);
+    sse_encode_CastedPrimitive_i_64(self.total, serializer);
+  }
+
+  @protected
+  void sse_encode_transfer_state(TransferState self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.sid, serializer);
+    sse_encode_String(self.peer, serializer);
+    sse_encode_bool(self.outgoing, serializer);
+    sse_encode_transfer_phase(self.phase, serializer);
+    sse_encode_String(self.code, serializer);
+    sse_encode_CastedPrimitive_i_64(self.moved, serializer);
+    sse_encode_CastedPrimitive_i_64(self.arrived, serializer);
+    sse_encode_CastedPrimitive_i_64(self.total, serializer);
+    sse_encode_bool(self.reconnecting, serializer);
+    sse_encode_opt_box_autoadd_transfer_problem(self.problem, serializer);
+  }
+
+  @protected
   void sse_encode_u_8(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint8(self);
@@ -1648,6 +3721,139 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
   }
+}
+
+@sealed
+class NearbyImpl extends RustOpaque implements Nearby {
+  // Not to be used by end users
+  NearbyImpl.frbInternalDcoDecode(List<dynamic> wire)
+    : super.frbInternalDcoDecode(wire, _kStaticData);
+
+  // Not to be used by end users
+  NearbyImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
+    : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
+
+  static final _kStaticData = RustArcStaticData(
+    rustArcIncrementStrongCount:
+        RustLib.instance.api.rust_arc_increment_strong_count_Nearby,
+    rustArcDecrementStrongCount:
+        RustLib.instance.api.rust_arc_decrement_strong_count_Nearby,
+    rustArcDecrementStrongCountPtr:
+        RustLib.instance.api.rust_arc_decrement_strong_count_NearbyPtr,
+  );
+
+  /// Takes what a request offers into `folder`. False (and the request is
+  /// declined) if nothing can be saved there.
+  bool accept({required String sid, required String folder}) => RustLib
+      .instance
+      .api
+      .crateApiNearbyNearbyAccept(that: this, sid: sid, folder: folder);
+
+  /// Stops a transfer, either way, wherever it is.
+  void cancel({required String sid}) =>
+      RustLib.instance.api.crateApiNearbyNearbyCancel(that: this, sid: sid);
+
+  /// Leaves. Transfers under way are stopped.
+  void close() => RustLib.instance.api.crateApiNearbyNearbyClose(that: this);
+
+  void decline({required String sid}) =>
+      RustLib.instance.api.crateApiNearbyNearbyDecline(that: this, sid: sid);
+
+  void pairCancel() =>
+      RustLib.instance.api.crateApiNearbyNearbyPairCancel(that: this);
+
+  /// Pairs with the device showing this code.
+  void pairJoin({required String code}) =>
+      RustLib.instance.api.crateApiNearbyNearbyPairJoin(that: this, code: code);
+
+  /// Asks for a code another device can pair with.
+  void pairStart() =>
+      RustLib.instance.api.crateApiNearbyNearbyPairStart(that: this);
+
+  void rename({required String name}) =>
+      RustLib.instance.api.crateApiNearbyNearbyRename(that: this, name: name);
+
+  void roomCreate() =>
+      RustLib.instance.api.crateApiNearbyNearbyRoomCreate(that: this);
+
+  void roomJoin({required String code}) =>
+      RustLib.instance.api.crateApiNearbyNearbyRoomJoin(that: this, code: code);
+
+  void roomLeave() =>
+      RustLib.instance.api.crateApiNearbyNearbyRoomLeave(that: this);
+
+  /// Joins, and tells what happens until `close`. Once only.
+  Stream<NearbyUpdate> run() =>
+      RustLib.instance.api.crateApiNearbyNearbyRun(that: this);
+
+  /// Offers files (and a message) to a device; gives the transfer's id.
+  Future<String> send({
+    required String to,
+    required List<SendItem> items,
+    String? text,
+  }) => RustLib.instance.api.crateApiNearbyNearbySend(
+    that: this,
+    to: to,
+    items: items,
+    text: text,
+  );
+
+  /// The keys of the devices this one is paired with, after one was added or forgotten.
+  void setPairKeys({required List<String> keys}) => RustLib.instance.api
+      .crateApiNearbyNearbySetPairKeys(that: this, keys: keys);
+}
+
+@sealed
+class OfflineImpl extends RustOpaque implements Offline {
+  // Not to be used by end users
+  OfflineImpl.frbInternalDcoDecode(List<dynamic> wire)
+    : super.frbInternalDcoDecode(wire, _kStaticData);
+
+  // Not to be used by end users
+  OfflineImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
+    : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
+
+  static final _kStaticData = RustArcStaticData(
+    rustArcIncrementStrongCount:
+        RustLib.instance.api.rust_arc_increment_strong_count_Offline,
+    rustArcDecrementStrongCount:
+        RustLib.instance.api.rust_arc_decrement_strong_count_Offline,
+    rustArcDecrementStrongCountPtr:
+        RustLib.instance.api.rust_arc_decrement_strong_count_OfflinePtr,
+  );
+
+  /// Takes what a request offers into `folder`. False (and the request is
+  /// declined) if nothing can be saved there.
+  bool accept({required String sid, required String folder}) => RustLib
+      .instance
+      .api
+      .crateApiNearbyOfflineAccept(that: this, sid: sid, folder: folder);
+
+  /// The inviting side reads the other device's answer. What's wrong with it, if anything.
+  OfflineProblem? answer({required String code}) =>
+      RustLib.instance.api.crateApiNearbyOfflineAnswer(that: this, code: code);
+
+  void cancel({required String sid}) =>
+      RustLib.instance.api.crateApiNearbyOfflineCancel(that: this, sid: sid);
+
+  /// Leaves. Transfers under way are stopped.
+  void close() => RustLib.instance.api.crateApiNearbyOfflineClose(that: this);
+
+  /// The code to show the other device: the invitation, or the answer to theirs.
+  String code() => RustLib.instance.api.crateApiNearbyOfflineCode(that: this);
+
+  void decline({required String sid}) =>
+      RustLib.instance.api.crateApiNearbyOfflineDecline(that: this, sid: sid);
+
+  /// Tells what happens until the connection is over. Once only.
+  Stream<OfflineUpdate> run() =>
+      RustLib.instance.api.crateApiNearbyOfflineRun(that: this);
+
+  /// Offers files (and a message) to the other device; gives the transfer's id.
+  Future<String> send({required List<SendItem> items, String? text}) => RustLib
+      .instance
+      .api
+      .crateApiNearbyOfflineSend(that: this, items: items, text: text);
 }
 
 @sealed

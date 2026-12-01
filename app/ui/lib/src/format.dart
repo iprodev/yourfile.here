@@ -71,3 +71,8 @@ String baseName(String path) => path.substring(path.lastIndexOf('/') + 1);
 /// Keeps a name (which can be Persian or Arabic) from reordering the sentence
 /// around it: the Unicode first-strong isolate characters set it apart.
 String isolate(String text) => '${String.fromCharCode(0x2068)}$text${String.fromCharCode(0x2069)}';
+
+/// A code of digits in the middle of a sentence, kept left to right whatever
+/// the sentence's direction: "482 913" must not read as "913 482" in Persian
+/// when two people compare it aloud.
+String ltr(String text) => '${String.fromCharCode(0x2066)}$text${String.fromCharCode(0x2069)}';

@@ -129,19 +129,9 @@ class GradientCard extends StatelessWidget {
   );
 }
 
-enum PillKind {
-  /// Dark on the gradient: the main thing to do there.
-  ink,
-
-  /// An outline on the gradient: the other thing.
-  outline,
-
-  /// Green on the page: the main thing to do on a plain screen.
-  green,
-
-  /// Grey on the page.
-  quiet,
-}
+/// `ink` and `outline` are for the green card (dark on its gradient, in either
+/// theme); `solid` and `line` are the same two on the page itself.
+enum PillKind { ink, outline, green, quiet, solid, line }
 
 class Pill extends StatelessWidget {
   const Pill(this.label, {super.key, required this.onPressed, this.kind = PillKind.ink, this.icon});
@@ -159,6 +149,8 @@ class Pill extends StatelessWidget {
       PillKind.outline => (const Color(0x00000000), Brand.onGradient, const BorderSide(color: Brand.onGradientSoft)),
       PillKind.green => (Brand.green, Brand.onGreen, BorderSide.none),
       PillKind.quiet => (p.quiet, p.ink, BorderSide.none),
+      PillKind.solid => (p.ink, p.bg, BorderSide.none),
+      PillKind.line => (const Color(0x00000000), p.ink, BorderSide(color: p.inkFaint)),
     };
     final style = FilledButton.styleFrom(
       backgroundColor: bg,
@@ -370,4 +362,59 @@ class _QrPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_QrPainter old) => old.text != text;
+}
+
+/// What a bottom sheet holds: a title and its content, clear of the keyboard.
+class Sheet extends StatelessWidget {
+  const Sheet({super.key, required this.title, required this.children});
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+    child: SafeArea(
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: type(22, 750, color: Palette.of(context).ink, spacing: -0.3)),
+          const SizedBox(height: 14),
+          ...children,
+        ],
+      ),
+    ),
+  );
+}
+
+/// Opens a bottom sheet the app's way.
+Future<T?> showSheet<T>(BuildContext context, Widget sheet) => showModalBottomSheet<T>(
+  context: context,
+  isScrollControlled: true,
+  showDragHandle: true,
+  backgroundColor: Palette.of(context).bg,
+  builder: (_) => sheet,
+);
+
+/// A text field the app's way.
+InputDecoration fieldDecoration(BuildContext context, {required String hint, String? error}) {
+  final p = Palette.of(context);
+  OutlineInputBorder border(Color color) =>
+      OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide(color: color));
+  return InputDecoration(
+    hintText: hint,
+    hintStyle: type(16, 450, color: p.inkFaint),
+    errorText: error,
+    errorStyle: type(14, 550, color: p.alert),
+    errorMaxLines: 3,
+    filled: true,
+    fillColor: p.field,
+    contentPadding: const EdgeInsets.all(16),
+    enabledBorder: border(p.fieldBorder),
+    focusedBorder: border(p.ink),
+    errorBorder: border(p.alert),
+    focusedErrorBorder: border(p.alert),
+  );
 }

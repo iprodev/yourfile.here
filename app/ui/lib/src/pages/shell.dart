@@ -1,0 +1,156 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../app.dart';
+import '../backend.dart';
+import '../device.dart';
+import '../i18n.dart';
+import '../nearby.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'home.dart';
+import 'nearby.dart';
+import 'receive.dart';
+import 'share.dart';
+
+/// The app's frame: its two sections (send by link, and the devices around
+/// you), nearby mode running under both for as long as the app is open, and
+/// what the app is handed from outside: a link that was tapped, or what
+/// another app shared.
+class Shell extends StatefulWidget {
+  const Shell({super.key});
+
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<Shell> {
+  NearbyController? _nearby;
+  StreamSubscription<Incoming>? _incoming;
+  int _tab = 0;
+  int _waiting = 0;
+
+  /// What another app shared, until a device is chosen for it.
+  Incoming? _pending;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_nearby != null) return;
+    final services = Services.of(context);
+    // One for as long as the app is open: this page comes and goes with the language.
+    final nearby = services.kept.nearby ??= NearbyController(
+      backend: services.backend,
+      device: services.device,
+      kind: MediaQuery.sizeOf(context).shortestSide >= 600 ? 'tablet' : 'mobile',
+    )..start();
+    _nearby = nearby;
+    _waiting = nearby.waiting;
+    nearby.addListener(_onNearby);
+    _incoming = services.device.incoming.listen(_handle);
+    services.device.opening().then((incoming) {
+      if (incoming != null && mounted) _handle(incoming);
+    });
+  }
+
+  @override
+  void dispose() {
+    _incoming?.cancel();
+    _nearby?.removeListener(_onNearby);
+    super.dispose();
+  }
+
+  /// Something offered to this device comes to the front.
+  void _onNearby() {
+    final waiting = _nearby!.waiting;
+    if (waiting > _waiting && _tab != 1) setState(() => _tab = 1);
+    if (waiting != _waiting) setState(() => _waiting = waiting);
+  }
+
+  Future<void> _handle(Incoming incoming) async {
+    final services = Services.of(context);
+    final navigator = Navigator.of(context);
+    final link = incoming.link ?? (incoming.items.isEmpty ? _linkIn(incoming.text, services.backend) : null);
+    if (link != null) {
+      if (services.backend.linkProblem(link) == null) {
+        await navigator.push(MaterialPageRoute<void>(builder: (_) => ReceivePage(link: link)));
+      }
+      return;
+    }
+    final nearby = await showSheet<bool>(context, _ShareTo(incoming: incoming));
+    if (nearby == null || !mounted) return;
+    if (nearby) {
+      navigator.popUntil((route) => route.isFirst);
+      setState(() {
+        _pending = incoming;
+        _tab = 1;
+      });
+    } else {
+      await navigator.push(
+        MaterialPageRoute<void>(builder: (_) => SharePage(items: incoming.items, text: incoming.text)),
+      );
+    }
+  }
+
+  /// A text that's nothing but a link to receive from: it's opened, not sent on.
+  static String? _linkIn(String? text, Backend backend) {
+    final one = text?.trim() ?? '';
+    return one.isNotEmpty && !one.contains(RegExp(r'\s')) && backend.linkProblem(one) == null ? one : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final bar = NavigationBar(
+      selectedIndex: _tab,
+      onDestinationSelected: (tab) => setState(() => _tab = tab),
+      backgroundColor: p.bg,
+      indicatorColor: Brand.green,
+      destinations: [
+        NavigationDestination(icon: const Icon(Icons.link), label: t('Send by link')),
+        NavigationDestination(
+          icon: Badge(
+            isLabelVisible: _waiting > 0,
+            label: Text(num_(_waiting)),
+            child: const Icon(Icons.radar),
+          ),
+          label: t('Around you'),
+        ),
+      ],
+    );
+    return _tab == 0
+        ? HomePage(bottomBar: bar)
+        : NearbyPage(
+            nearby: _nearby!,
+            pending: _pending,
+            onSent: () => setState(() => _pending = null),
+            bottomBar: bar,
+          );
+  }
+}
+
+/// What to do with what another app shared: a link for it, or a device nearby.
+class _ShareTo extends StatelessWidget {
+  const _ShareTo({required this.incoming});
+
+  final Incoming incoming;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = incoming.items.length;
+    return Sheet(
+      title: n == 0 ? t('Text') : (n == 1 ? t('1 file') : t('{n} files', {'n': n})),
+      children: [
+        Pill(t('Make a link'), kind: PillKind.green, icon: Icons.link, onPressed: () => Navigator.of(context).pop(false)),
+        const SizedBox(height: 10),
+        Pill(
+          t('Send to devices nearby'),
+          kind: PillKind.line,
+          icon: Icons.radar,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
+    );
+  }
+}

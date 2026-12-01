@@ -67,7 +67,8 @@ jobs:
           fi
 
   # The app for Android, added to the same release: an APK per kind of
-  # processor (arm64-v8a, armeabi-v7a, x86_64) and a universal one.
+  # processor (arm64-v8a, armeabi-v7a, x86_64), a universal one, and the
+  # bundle Google Play takes.
   android:
     needs: release
     runs-on: ubuntu-latest
@@ -124,13 +125,15 @@ jobs:
           cd app/ui/build/apks
           if [ "$SIGNED" != true ]; then
             for apk in *.apk; do mv "$apk" "${apk%.apk}-debug-key.apk"; done
+            # Play takes no bundle signed with a throwaway key.
+            rm -f *.aab
           fi
           gh release download "$GITHUB_REF_NAME" --pattern SHA256SUMS --repo "$GITHUB_REPOSITORY"
           # Run again, this job replaces its own lines rather than adding to them.
-          grep -v '\.apk$' SHA256SUMS > sums || true
-          sha256sum *.apk >> sums
+          grep -v '\.apk$\|\.aab$' SHA256SUMS > sums || true
+          sha256sum *.apk $(ls *.aab 2>/dev/null) >> sums
           mv sums SHA256SUMS
-          gh release upload "$GITHUB_REF_NAME" *.apk SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$GITHUB_REF_NAME" *.apk $(ls *.aab 2>/dev/null) SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
 
       - name: Remove the key
         if: always()

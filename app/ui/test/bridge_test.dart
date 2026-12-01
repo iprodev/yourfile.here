@@ -124,7 +124,7 @@ void main() {
   });
 
   test('shares what the tool receives, and stops', () async {
-    final session = await backend.share(paths: [big.path]);
+    final session = await backend.share(items: [itemAt(big.path)]);
     expect([for (final f in session.files) (f.name, f.size)], [('sample.bin', big.lengthSync())]);
     expect(session.totalSize, big.lengthSync());
     final link = Completer<String>();
@@ -162,7 +162,7 @@ void main() {
   });
 
   test('a message alone, and what’s wrong with what’s to be sent', () async {
-    final session = await backend.share(paths: const [], text: 'the code is 7f3a');
+    final session = await backend.share(items: const [], text: 'the code is 7f3a');
     final link = Completer<String>();
     final delivered = Completer<void>();
     session.run().listen((update) {
@@ -175,9 +175,9 @@ void main() {
     await delivered.future.timeout(const Duration(seconds: 30));
     session.stop();
 
-    await expectLater(backend.share(paths: const []), throwsA(ShareProblem.empty));
-    await expectLater(backend.share(paths: ['${scratch.path}/not-there']), throwsA(ShareProblem.unreadable));
-    await expectLater(backend.share(paths: const [], text: 'x' * 20001), throwsA(ShareProblem.textTooLong));
+    await expectLater(backend.share(items: const []), throwsA(ShareProblem.empty));
+    await expectLater(backend.share(items: [itemAt('${scratch.path}/not-there')]), throwsA(ShareProblem.unreadable));
+    await expectLater(backend.share(items: const [], text: 'x' * 20001), throwsA(ShareProblem.textTooLong));
   });
 
   test('a link with the wrong key is refused, and one that isn’t there is gone', () async {
@@ -196,5 +196,92 @@ void main() {
     sender.kill();
     await sender.exited;
     expect(await failureOf(link), ReceiveFailure.gone);
+  });
+
+  test('nearby: the tool is in sight, sends, and is sent to; both show the same code', () async {
+    final near = backend.nearby(name: 'Bridge Phone', device: 'mobile', pairKeys: const []);
+    final updates = <NearbyUpdate>[];
+    final changed = StreamController<void>.broadcast();
+    near.run().listen((update) {
+      updates.add(update);
+      changed.add(null);
+    });
+    Future<NearbyUpdate> next(bool Function(NearbyUpdate) test) async {
+      for (;;) {
+        for (final update in updates) {
+          if (test(update)) return update;
+        }
+        await changed.stream.first.timeout(const Duration(seconds: 60));
+      }
+    }
+
+    // The tool sends to this device by its name.
+    final sender = await Tool.run(['nearby', '--site', site, '--name', 'Tin Robot', '--to', 'Bridge Phone', big.path]);
+    final request = (await next((u) => u.event == NearbyEvent.request)).request!;
+    expect(request.name, 'Tin Robot');
+    expect(request.files.single.name, 'sample.bin');
+    final theirs = await sender.next((e) => e['event'] == 'transfer' && e['phase'] == 'waiting');
+    expect(request.code, theirs['code']);
+    expect(request.code, matches(RegExp(r'^\d{3} \d{3}$')));
+    final into = await Directory('${scratch.path}/nearby').create();
+    expect(near.accept(request.sid, into.path), isTrue);
+    final saved = await next((u) => u.event == NearbyEvent.saved && u.text == request.sid);
+    expect(saved.saved, ['${into.path}/sample.bin']);
+    expect(await File(saved.saved.single).readAsBytes(), await big.readAsBytes());
+    expect(await sender.exited, 0);
+
+    // And this device sends to the tool, which is in sight under its name.
+    final listener = await Tool.run(['nearby', '--site', site, '--name', 'Copper Robot', '--yes', '--out', '${scratch.path}/tool']);
+    final seen = await next((u) => u.event == NearbyEvent.devices && u.devices.any((d) => d.name == 'Copper Robot'));
+    final robot = seen.devices.firstWhere((d) => d.name == 'Copper Robot');
+    expect(robot.via, ['network']);
+    expect(robot.platform, isNotEmpty);
+    final sid = await near.send(robot.id, items: [itemAt(big.path)], text: 'from the phone');
+    await next((u) => u.event == NearbyEvent.transfer && u.transfer!.sid == sid && u.transfer!.phase == TransferPhase.done);
+    final got = await listener.next((e) => e['event'] == 'done');
+    expect((got['saved']! as List).single, '${scratch.path}/tool/sample.bin');
+    expect((await listener.next((e) => e['event'] == 'request'))['text'], 'from the phone');
+    listener.kill();
+    near.close();
+  });
+
+  test('connect offline: this side invites, the tool joins and sends; nothing but the two codes between them', () async {
+    final link = await backend.offlineInvite(name: 'Bridge Phone', device: 'mobile');
+    expect(backend.offlineCodeKind(link.code), OfflineCodeKind.invite);
+    expect(link.answer('not a code'), OfflineProblem.notOurs);
+    expect(link.answer(link.code), OfflineProblem.isInvite);
+    final updates = <OfflineUpdate>[];
+    final changed = StreamController<void>.broadcast();
+    link.run().listen((update) {
+      updates.add(update);
+      changed.add(null);
+    });
+    Future<OfflineUpdate> next(bool Function(OfflineUpdate) test) async {
+      for (;;) {
+        for (final update in updates) {
+          if (test(update)) return update;
+        }
+        await changed.stream.first.timeout(const Duration(seconds: 60));
+      }
+    }
+
+    final joiner = await Tool.run(['offline', '--join', link.code, '--name', 'Tin Robot', big.path]);
+    final answer = (await joiner.next((e) => e['event'] == 'code'))['code']! as String;
+    expect(backend.offlineCodeKind(answer), OfflineCodeKind.answer);
+    expect(link.answer(answer), isNull);
+    expect((await next((u) => u.event == OfflineEvent.hello)).name, 'Tin Robot');
+    final request = (await next((u) => u.event == OfflineEvent.request)).request!;
+    expect(request.files.single.size, await big.length());
+    final into = await Directory('${scratch.path}/offline').create();
+    expect(link.accept(request.sid, into.path), isTrue);
+    final saved = await next((u) => u.event == OfflineEvent.saved);
+    expect(await File(saved.saved.single).readAsBytes(), await big.readAsBytes());
+    expect(await joiner.exited, 0);
+    link.close();
+    // A code that isn't an invitation can't be joined.
+    await expectLater(
+      backend.offlineJoin(answer, name: 'Bridge Phone', device: 'mobile'),
+      throwsA(OfflineProblem.isAnswer),
+    );
   });
 }

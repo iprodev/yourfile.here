@@ -85,7 +85,7 @@ Then present the plan: the exact files, ports and rules you will add. Wait for a
    sed -i "s/^PUBLIC_IP=.*/PUBLIC_IP=$(curl -4 -s https://ifconfig.me)/" .env
    sed -i "s/^TURN_SECRET=.*/TURN_SECRET=$(openssl rand -hex 32)/" .env
    ```
-   Set `APP_PORT`, `TURN_MIN_PORT`, `TURN_MAX_PORT`, `TURN_LANE_PORT`, `TURN_LANE_MIN_PORT` and `TURN_LANE_MAX_PORT` in `.env` if Phase 1 found conflicts.
+   Set `APP_PORT`, `TURN_MIN_PORT`, `TURN_MAX_PORT`, `TURN_LANE_PORT`, `TURN_LANE_MIN_PORT` and `TURN_LANE_MAX_PORT` in `.env` if Phase 1 found conflicts. `ANDROID_APP_FINGERPRINTS` is optional: the owner gives it (the Android app's signing certificate, not a secret) when links should open in the app.
 3. **Containers** (Compose only touches this project):
    ```sh
    sudo docker compose build

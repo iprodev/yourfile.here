@@ -1,7 +1,8 @@
 #!/bin/sh
-# Builds a release's Android APKs into build/apks: one per kind of processor
+# Builds a release for Android into build/apks: an APK per kind of processor
 # (arm64-v8a for today's phones, armeabi-v7a for old ones, x86_64 for
-# emulators and a few tablets), and a universal one that has all three.
+# emulators and a few tablets), a universal one that has all three, and the
+# bundle Google Play takes (.aab).
 #
 #   tool/build-apks.sh [version]     the version defaults to the repository's VERSION
 #
@@ -27,4 +28,7 @@ for abi in arm64-v8a armeabi-v7a x86_64; do
 done
 build --target-platform android-arm,android-arm64,android-x64
 cp build/app/outputs/flutter-apk/app-release.apk "$out/yourfile.here-$version-android-universal.apk"
+flutter build appbundle --release --build-name="$version" --build-number="$code" \
+  --target-platform android-arm,android-arm64,android-x64
+cp build/app/outputs/bundle/release/app-release.aab "$out/yourfile.here-$version-android.aab"
 ls -l "$out"

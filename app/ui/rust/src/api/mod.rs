@@ -1,3 +1,4 @@
+pub mod nearby;
 pub mod transfer;
 
 #[flutter_rust_bridge::frb(init)]

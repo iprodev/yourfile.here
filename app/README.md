@@ -29,7 +29,7 @@ cargo build --release
 
 `--site` uses another copy of the site, `--once` stops after the first delivery, `nearby --room CODE` (or `--room new`) joins a room, and `--json` prints one JSON object per line (in nearby mode a script then answers each request on stdin: `accept <sid>` or `decline <sid>`), which is how `web/e2e/native.mjs` drives it against real browsers, directly and through a relay of its own when coturn is installed (`make app && make e2e E2E_SUITES=native` from the repository's root).
 
-`ui/` (`yourfile`) is the app itself, in Flutter, for Android so far: sending by link and opening a link, with the core underneath through `ui/rust`, the bridge between the two. See `ui/README.md`. A release has its APKs (arm64-v8a, armeabi-v7a, x86_64 and a universal one), and every change to the app builds one to try (the **App** workflow's artifact).
+`ui/` (`yourfile`) is the app itself, in Flutter, for Android so far, with the core underneath through `ui/rust`, the bridge between the two: sending by link and opening one, the devices around you, and Connect offline, as the web app has them, and what a phone adds (other apps share to it, links open in it, transfers go on in the background, files are read where they are). See `ui/README.md`. A release has its APKs (arm64-v8a, armeabi-v7a, x86_64 and a universal one) and the bundle for Google Play, and every change to the app builds an APK to try (the **App** workflow's artifact).
 
 Checks:
 
