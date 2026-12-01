@@ -28,7 +28,10 @@ try {
     },
     ssr: { noExternal: true },
   })
-  const run = spawnSync(process.execPath, ['--test', ...files.map((f) => join(out, f.replace(/\.ts$/, '.mjs')))], {
+  // One file at a time: the transfer tests time real transfers, and a file
+  // running beside them (vectors.test.ts' crypto, say) can slow them enough
+  // to resend parts that weren't stuck.
+  const run = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...files.map((f) => join(out, f.replace(/\.ts$/, '.mjs')))], {
     stdio: 'inherit',
   })
   process.exitCode = run.status ?? 1
