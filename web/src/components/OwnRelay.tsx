@@ -26,7 +26,7 @@ const YOURTURN = 'https://github.com/iprodev/YourTURN'
 const USES: Record<RelayUse, { label: () => string; hint: () => string }> = {
   alongside: {
     label: () => t('Alongside ours'),
-    hint: () => t('When the devices can’t connect directly, this device can use yours or ours.'),
+    hint: () => t('When the devices can’t connect directly, this device tries yours first, then ours.'),
   },
   instead: {
     label: () => t('Instead of ours'),

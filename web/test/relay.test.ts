@@ -15,7 +15,7 @@ import {
   siteRelays,
   withOwnRelay,
 } from '../src/lib/relay'
-import { type PairEnd, routeOfPair } from '../src/lib/rtc'
+import { type PairEnd, keepWaiting, pairsUnderWay, routeOfPair } from '../src/lib/rtc'
 
 const lan: OwnRelay = { urls: ['turn:192.168.1.10:3478'], username: 'office', credential: 'pässwörd 🔑', use: 'alongside' }
 const stun = { urls: 'stun:stun.cloudflare.com:3478' }
@@ -41,24 +41,28 @@ test('relay addresses: turn: or turns:, with a host, port and transport; one wit
 test('this device’s own relay is offered from the start: alongside the site’s, instead of them, or for everything', () => {
   assert.deepEqual(withOwnRelay([stun, site], null), [stun, site])
 
+  // Listed first: a browser prefers a relay listed earlier when more than one works.
   const alongside = withOwnRelay([stun, site], lan)
   assert.equal(alongside.length, 3)
-  const mine = alongside[2]
+  const mine = alongside[0]
   assert.deepEqual(mine, { urls: lan.urls, username: 'office', credential: 'pässwörd 🔑' })
   // A connection holds the site's relays back until it needs one; its own it's given at once.
   assert.deepEqual(
     alongside.filter((s) => !isSiteRelay(s)),
-    [stun, mine],
+    [mine, stun],
   )
   assert.ok(isRelayServer(mine) && !isSiteRelay(mine) && isSiteRelay(site))
   assert.deepEqual(siteRelays([site], lan), [site])
-  assert.equal(laneRelays([siteLane], lan).length, 2)
+  assert.deepEqual(
+    laneRelays([siteLane], lan).map((s) => s.urls),
+    [lan.urls, siteLane.urls],
+  )
   assert.deepEqual(relayPolicy(lan), {})
 
   const instead: OwnRelay = { ...lan, use: 'instead' }
   assert.deepEqual(
     withOwnRelay([stun, site], instead).map((s) => s.urls),
-    [stun.urls, lan.urls],
+    [lan.urls, stun.urls],
   )
   assert.deepEqual(siteRelays([site], instead), [])
   assert.deepEqual(
@@ -72,7 +76,7 @@ test('this device’s own relay is offered from the start: alongside the site’
   const always: OwnRelay = { ...lan, use: 'always' }
   assert.deepEqual(
     withOwnRelay([stun, site], always).map((s) => s.urls),
-    [stun.urls, lan.urls],
+    [lan.urls, stun.urls],
   )
   assert.deepEqual(siteRelays([site], always), [])
   assert.deepEqual(relayPolicy(always), { iceTransportPolicy: 'relay' })
@@ -137,6 +141,42 @@ test('a whole setup link, scanned or pasted, from any copy of the app', () => {
   for (const text of ['', 'turn:192.168.1.10:3478', hash, 'https://yourfile.here/abc123', `ftp://x${hash}`, `javascript:1${hash}`]) {
     assert.equal(relayFromText(text), null, text)
   }
+})
+
+test('alongside ours, a device’s own relay still being tried gets a relay’s time before ours comes in', () => {
+  const stats = (pairs: Record<string, unknown>[]) => [
+    { type: 'local-candidate', id: 'Lh', candidateType: 'host' },
+    { type: 'local-candidate', id: 'Lr', candidateType: 'relay' },
+    { type: 'remote-candidate', id: 'Rh', candidateType: 'host' },
+    { type: 'remote-candidate', id: 'Rr', candidateType: 'relay' },
+    { type: 'transport', id: 'T' },
+    ...pairs.map((p, i) => ({ type: 'candidate-pair', id: `P${i}`, state: 'in-progress', ...p })),
+  ]
+  const direct = { localCandidateId: 'Lh', remoteCandidateId: 'Rh' }
+  // Nothing under way, or only what failed: nothing to wait for.
+  assert.deepEqual(pairsUnderWay(stats([])), { trying: false, forming: false, relayTrying: false })
+  assert.deepEqual(pairsUnderWay(stats([{ localCandidateId: 'Lr', remoteCandidateId: 'Rh', state: 'failed' }])), {
+    trying: false,
+    forming: false,
+    relayTrying: false,
+  })
+  // Through this device's own relay, or the other's.
+  const mine = pairsUnderWay(stats([direct, { localCandidateId: 'Lr', remoteCandidateId: 'Rh' }]))
+  assert.deepEqual(mine, { trying: true, forming: false, relayTrying: true })
+  assert.equal(pairsUnderWay(stats([{ localCandidateId: 'Lh', remoteCandidateId: 'Rr' }])).relayTrying, true)
+  const plain = pairsUnderWay(stats([direct]))
+  assert.deepEqual(plain, { trying: true, forming: false, relayTrying: false })
+  assert.equal(pairsUnderWay(stats([{ ...direct, responsesReceived: 1 }])).forming, true)
+
+  // Far apart, at 5 s with no answer yet: ours used to come in, and won the restart.
+  assert.equal(keepWaiting(5_000, false, plain), false)
+  assert.equal(keepWaiting(5_000, false, mine), true)
+  assert.equal(keepWaiting(15_000, true, mine), true)
+  assert.equal(keepWaiting(20_000, false, mine), false)
+  // A direct path still forming, or anything on one network: up to 12 s, as before.
+  assert.equal(keepWaiting(5_000, false, { ...plain, forming: true }), true)
+  assert.equal(keepWaiting(5_000, true, plain), true)
+  assert.equal(keepWaiting(12_000, true, plain), false)
 })
 
 test('through this device’s own relay on the devices’ network, the data stays there', () => {

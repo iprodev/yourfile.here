@@ -387,7 +387,6 @@
  "9c35st": "Quitar",
  "1sljib3": "Copiar enlace de configuración",
  "dxqh1p": "Enlace de configuración de tu propio servidor de retransmisión",
- "135pldd": "Cuando los dispositivos no pueden conectarse directamente, este dispositivo puede usar el tuyo o el nuestro.",
  "qdvbet": "Cuando los dispositivos no pueden conectarse directamente, este dispositivo usa el tuyo, nunca el nuestro.",
  "1c30550": "Siempre",
  "gydry1": "Todo lo que este dispositivo envía y recibe pasa por el tuyo, incluso cuando podría conectarse directamente. El otro dispositivo no ve la dirección de este.",
@@ -398,5 +397,6 @@
  "16nioj0": "Apunta la cámara al código de configuración del servidor de retransmisión, desde YourTURN u otro dispositivo.",
  "v2pwdb": "Ese código QR no es un código de configuración de un servidor de retransmisión.",
  "87wg8d": "Para añadirlo en otro dispositivo, escanea allí su código QR con Escanear un código de configuración, o abre allí el enlace de configuración. Ambos incluyen la contraseña.",
- "bqci5i": "Cómo lo usa este dispositivo"
+ "bqci5i": "Cómo lo usa este dispositivo",
+ "cf77gb": "Cuando los dispositivos no pueden conectarse directamente, este dispositivo prueba primero el tuyo y luego el nuestro."
 }

@@ -143,7 +143,8 @@ function serverOf(relay: OwnRelay): RTCIceServer {
 /** A connection's ICE servers with this device's own relay: from the start, and without the site's unless alongside them. */
 export function withOwnRelay(servers: RTCIceServer[], relay: OwnRelay | null = ownRelay()): RTCIceServer[] {
   if (!relay) return servers
-  return [...(relay.use === 'alongside' ? servers : servers.filter((s) => !isRelayServer(s))), serverOf(relay)]
+  // First: a relay listed earlier is preferred when more than one works.
+  return [serverOf(relay), ...(relay.use === 'alongside' ? servers : servers.filter((s) => !isRelayServer(s)))]
 }
 
 /** The site's relays for a connection that needs one, unless this device uses only its own. */
@@ -154,7 +155,7 @@ export function siteRelays(servers: RTCIceServer[], relay: OwnRelay | null = own
 /** A transfer's extra lanes' relays: this device's own, and the site's lane relay when alongside it. */
 export function laneRelays(servers: RTCIceServer[], relay: OwnRelay | null = ownRelay()): RTCIceServer[] {
   if (!relay) return servers
-  return [...(relay.use === 'alongside' ? servers : []), serverOf(relay)]
+  return [serverOf(relay), ...(relay.use === 'alongside' ? servers : [])]
 }
 
 /** Whether everything goes through this device's own relay, never directly. */

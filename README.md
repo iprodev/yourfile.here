@@ -279,7 +279,7 @@ The app updates itself. After `sudo ./yourfile update`, every open or installed 
 
 Connections can go through a relay of your own (a TURN server), alongside ours, instead of it, or for everything: on your network, where devices are kept apart (a guest or office Wi-Fi) or behind a second router, so the data stays there; near you, where ours is far away; or for every transfer, so the other device never sees your address. In **This device → Advanced**, enter its address (`turn:192.168.1.10:3478`, or `turns:` for TLS), username and password, and **Test** it. Then choose:
 
-- **Alongside ours**: when the devices can't connect directly, either yours or ours.
+- **Alongside ours**: when the devices can't connect directly, yours first, then ours if yours doesn't work out.
 - **Instead of ours**: the same, only yours.
 - **Always**: everything this device sends and receives goes through yours, even when it could connect directly.
 

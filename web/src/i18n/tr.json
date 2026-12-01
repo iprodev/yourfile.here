@@ -387,7 +387,6 @@
  "9c35st": "Kaldır",
  "1sljib3": "Kurulum bağlantısını kopyala",
  "dxqh1p": "Kendi aktarma sunucunuz için kurulum bağlantısı",
- "135pldd": "Cihazlar doğrudan bağlanamadığında bu cihaz sizinkini ya da bizimkini kullanabilir.",
  "qdvbet": "Cihazlar doğrudan bağlanamadığında bu cihaz sizinkini kullanır, asla bizimkini değil.",
  "1c30550": "Her zaman",
  "gydry1": "Bu cihazın gönderdiği ve aldığı her şey, doğrudan bağlanabilecekken bile sizinkinden geçer. Diğer cihaz bu cihazın adresini görmez.",
@@ -398,5 +397,6 @@
  "16nioj0": "Kamerayı aktarma sunucusunun kurulum koduna doğrultun; YourTURN'den ya da başka bir cihazdan.",
  "v2pwdb": "Bu QR kod bir aktarma sunucusunun kurulum kodu değil.",
  "87wg8d": "Başka bir cihaza eklemek için orada Kurulum kodunu tara'yı seçip QR kodunu tarayın ya da kurulum bağlantısını orada açın. İkisi de parolayı içerir.",
- "bqci5i": "Bu cihazda kullanımı"
+ "bqci5i": "Bu cihazda kullanımı",
+ "cf77gb": "Cihazlar doğrudan bağlanamadığında bu cihaz önce sizinkini, sonra bizimkini dener."
 }

@@ -387,7 +387,6 @@
  "9c35st": "Ta bort",
  "1sljib3": "Kopiera inställningslänk",
  "dxqh1p": "Inställningslänk för ditt eget relä",
- "135pldd": "När enheterna inte kan ansluta direkt kan den här enheten använda ditt eller vårt.",
  "qdvbet": "När enheterna inte kan ansluta direkt använder den här enheten ditt, aldrig vårt.",
  "1c30550": "Alltid",
  "gydry1": "Allt den här enheten skickar och tar emot går via ditt, även när den kunde ansluta direkt. Den andra enheten ser inte den här enhetens adress.",
@@ -398,5 +397,6 @@
  "16nioj0": "Rikta kameran mot reläets inställningskod, från YourTURN eller en annan enhet.",
  "v2pwdb": "Den QR-koden är inte en inställningskod för ett relä.",
  "87wg8d": "Lägg till det på en annan enhet genom att skanna dess QR-kod där med Skanna en inställningskod, eller öppna inställningslänken där. Båda innehåller lösenordet.",
- "bqci5i": "Så använder den här enheten det"
+ "bqci5i": "Så använder den här enheten det",
+ "cf77gb": "När enheterna inte kan ansluta direkt provar den här enheten ditt först och sedan vårt."
 }

@@ -387,7 +387,6 @@
  "9c35st": "Remover",
  "1sljib3": "Copiar link de configuração",
  "dxqh1p": "Link de configuração do seu próprio retransmissor",
- "135pldd": "Quando os dispositivos não conseguem se conectar diretamente, este dispositivo pode usar o seu ou o nosso.",
  "qdvbet": "Quando os dispositivos não conseguem se conectar diretamente, este dispositivo usa o seu, nunca o nosso.",
  "1c30550": "Sempre",
  "gydry1": "Tudo o que este dispositivo envia e recebe passa pelo seu, mesmo quando ele poderia se conectar diretamente. O outro dispositivo não vê o endereço deste.",
@@ -398,5 +397,6 @@
  "16nioj0": "Aponte a câmera para o código de configuração do retransmissor, no YourTURN ou em outro dispositivo.",
  "v2pwdb": "Esse código QR não é um código de configuração de retransmissor.",
  "87wg8d": "Para adicioná-lo em outro dispositivo, escaneie o código QR dele lá com Escanear um código de configuração ou abra o link de configuração nele. Os dois incluem a senha.",
- "bqci5i": "Como este dispositivo o usa"
+ "bqci5i": "Como este dispositivo o usa",
+ "cf77gb": "Quando os dispositivos não conseguem se conectar diretamente, este dispositivo tenta primeiro o seu e depois o nosso."
 }

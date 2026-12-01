@@ -387,7 +387,6 @@
  "9c35st": "Entfernen",
  "1sljib3": "Einrichtungslink kopieren",
  "dxqh1p": "Einrichtungslink für dein eigenes Relay",
- "135pldd": "Wenn die Geräte sich nicht direkt verbinden können, kann dieses Gerät deines oder unseres verwenden.",
  "qdvbet": "Wenn die Geräte sich nicht direkt verbinden können, verwendet dieses Gerät deines, nie unseres.",
  "1c30550": "Immer",
  "gydry1": "Alles, was dieses Gerät sendet und empfängt, läuft über deines, auch wenn es sich direkt verbinden könnte. Das andere Gerät sieht die Adresse dieses Geräts nicht.",
@@ -398,5 +397,6 @@
  "16nioj0": "Richte die Kamera auf den Einrichtungscode des Relays, von YourTURN oder einem anderen Gerät.",
  "v2pwdb": "Dieser QR-Code ist kein Einrichtungscode für ein Relay.",
  "87wg8d": "Um es auf einem anderen Gerät hinzuzufügen, scanne dort seinen QR-Code mit Einrichtungscode scannen oder öffne dort den Einrichtungslink. Beide enthalten das Passwort.",
- "bqci5i": "So nutzt es dieses Gerät"
+ "bqci5i": "So nutzt es dieses Gerät",
+ "cf77gb": "Wenn die Geräte sich nicht direkt verbinden können, versucht dieses Gerät zuerst deines, dann unseres."
 }

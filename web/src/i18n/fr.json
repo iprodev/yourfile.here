@@ -387,7 +387,6 @@
  "9c35st": "Supprimer",
  "1sljib3": "Copier le lien de configuration",
  "dxqh1p": "Lien de configuration de votre propre relais",
- "135pldd": "Quand les appareils ne peuvent pas se connecter directement, cet appareil peut utiliser le vôtre ou le nôtre.",
  "qdvbet": "Quand les appareils ne peuvent pas se connecter directement, cet appareil utilise le vôtre, jamais le nôtre.",
  "1c30550": "Toujours",
  "gydry1": "Tout ce que cet appareil envoie et reçoit passe par le vôtre, même quand il pourrait se connecter directement. L’autre appareil ne voit pas l’adresse de celui-ci.",
@@ -398,5 +397,6 @@
  "16nioj0": "Pointez la caméra vers le code de configuration du relais, depuis YourTURN ou un autre appareil.",
  "v2pwdb": "Ce code QR n’est pas un code de configuration de relais.",
  "87wg8d": "Pour l’ajouter sur un autre appareil, scannez-y son code QR avec Scanner un code de configuration, ou ouvrez-y le lien de configuration. Les deux contiennent le mot de passe.",
- "bqci5i": "Utilisation sur cet appareil"
+ "bqci5i": "Utilisation sur cet appareil",
+ "cf77gb": "Quand les appareils ne peuvent pas se connecter directement, cet appareil essaie d’abord le vôtre, puis le nôtre."
 }

@@ -6,7 +6,9 @@ import { SerialQueue, type SignalData, loadRelayServers } from './signaling'
 // forming: then it waits, in steps, up to DIRECT_MAX_MS. Bringing in the relay
 // restarts ICE, which throws away the checks under way, and across a phone's
 // hotspot those can take several seconds; restarted, the way over the
-// internet can win instead.
+// internet can win instead. A pair through a device's own relay (relay.ts)
+// still being tried waits as long as a relay connection may take (RELAY_MS):
+// it comes before the site's (see keepWaiting).
 const DIRECT_MS = 4_000
 const DIRECT_STEP_MS = 2_000
 const DIRECT_MAX_MS = 12_000
@@ -227,36 +229,24 @@ export class PeerLink {
     return true
   }
 
-  /** Waits longer for a direct path that is still forming; otherwise brings in the relay. */
+  /** Waits longer for a path that is still forming; otherwise brings in the site's relay. */
   private async maybeAddRelay(): Promise<void> {
     if (this.relayed || this.done || this.connected()) return
     const waited = performance.now() - this.answeredAt
-    if (waited < DIRECT_MAX_MS - 100) {
-      const { trying, forming } = await this.checks()
-      // Between devices on one network, any pair still being tried is worth
-      // the wait; otherwise only one that checks are getting through on.
-      if (forming || (this.patient && trying)) {
-        this.startTimer(DIRECT_STEP_MS, () => void this.maybeAddRelay())
-        return
-      }
+    if (keepWaiting(waited, this.patient, await this.checks())) {
+      this.startTimer(DIRECT_STEP_MS, () => void this.maybeAddRelay())
+      return
     }
     this.addRelay()
   }
 
-  /** Whether any address pair is still being tried, and whether checks are getting through on one. */
-  private async checks(): Promise<{ trying: boolean; forming: boolean }> {
-    let trying = false
-    let forming = false
+  private async checks(): Promise<PairsUnderWay> {
     try {
-      ;(await this.pc.getStats()).forEach((s: Record<string, unknown>) => {
-        if (s.type !== 'candidate-pair' || s.state === 'failed') return
-        trying = true
-        if (Number(s.requestsReceived ?? 0) > 0 || Number(s.responsesReceived ?? 0) > 0) forming = true
-      })
+      return pairsUnderWay((await this.pc.getStats()).values())
     } catch {
       // No statistics: don't wait on them.
+      return { trying: false, forming: false, relayTrying: false }
     }
-    return { trying, forming }
   }
 
   /** Offering side: add the relay and restart ICE, unless it connected directly meanwhile. */
@@ -420,6 +410,49 @@ export function routeOfPair(local: PairEnd, remote: PairEnd, near = false, ownHo
   if (shown.every((x) => PRIVATE.test(x))) return 'local'
   if (shown.length < 2) return near ? 'local' : 'internet'
   return sameNetwork(shown[0], shown[1]) ? 'local' : 'internet'
+}
+
+export interface PairsUnderWay {
+  /** Some address pair is still being tried. */
+  trying: boolean
+  /** Checks are getting through on one. */
+  forming: boolean
+  /** One still being tried goes through a relay. */
+  relayTrying: boolean
+}
+
+/**
+ * What a connection's checks are doing, from its statistics. Before the
+ * site's relays come in, a relay address can only be a device's own
+ * (relay.ts): this one's, or the other's.
+ */
+export function pairsUnderWay(stats: Iterable<Record<string, unknown>>): PairsUnderWay {
+  const all = [...stats]
+  const kinds = new Map<unknown, unknown>()
+  for (const s of all) {
+    if (s.type === 'local-candidate' || s.type === 'remote-candidate') kinds.set(s.id, s.candidateType)
+  }
+  const under = { trying: false, forming: false, relayTrying: false }
+  for (const s of all) {
+    if (s.type !== 'candidate-pair' || s.state === 'failed') continue
+    under.trying = true
+    if (Number(s.requestsReceived ?? 0) > 0 || Number(s.responsesReceived ?? 0) > 0) under.forming = true
+    if (kinds.get(s.localCandidateId) === 'relay' || kinds.get(s.remoteCandidateId) === 'relay') under.relayTrying = true
+  }
+  return under
+}
+
+/**
+ * Whether to wait longer before bringing in the site's relays, `waited` ms
+ * after the answer. A device's own relay comes before them ("alongside
+ * ours"): while a pair through it is still being tried, it gets the time any
+ * relay gets (RELAY_MS). A direct path still forming gets up to
+ * DIRECT_MAX_MS; between devices on one network (patient), any pair still
+ * being tried does.
+ */
+export function keepWaiting(waited: number, patient: boolean, pairs: PairsUnderWay): boolean {
+  if (pairs.relayTrying && waited < RELAY_MS - 100) return true
+  return waited < DIRECT_MAX_MS - 100 && (pairs.forming || (patient && pairs.trying))
 }
 
 /** Whether two addresses share a network: the first 24 bits of IPv4, the first 64 of IPv6. */
