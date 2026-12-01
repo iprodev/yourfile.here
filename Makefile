@@ -21,10 +21,15 @@ test:
 	cd web && npm run typecheck && npm run -s i18n && npm run -s unit
 
 # Two headless Chrome tabs, one real WebRTC transfer. Needs Chrome (CHROME_PATH).
+# E2E_SUITES runs only those (make e2e E2E_SUITES="link relay"), as CI's
+# parallel jobs do; left empty, all of them.
+E2E_SUITES ?=
 e2e: build
 	@ICE_SERVERS='[]' ADDR=$(E2E_ADDR) ./$(BIN) & pid=$$!; \
 	trap "kill $$pid" EXIT; sleep 1; \
-	cd web && BASE_URL=http://$(E2E_ADDR) npm run e2e
+	cd web && if [ -n "$(E2E_SUITES)" ]; then \
+		for suite in $(E2E_SUITES); do BASE_URL=http://$(E2E_ADDR) node e2e/$$suite.mjs || exit 1; done; \
+	else BASE_URL=http://$(E2E_ADDR) npm run e2e; fi
 
 clean:
 	rm -rf bin

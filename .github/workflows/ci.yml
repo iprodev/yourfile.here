@@ -3,12 +3,20 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
   pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+
+# A newer push makes an older run of the same branch pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
+    name: Unit tests and checks
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -34,12 +42,11 @@ jobs:
       - name: Lint the installer
         run: shellcheck -S warning yourfile deploy/turn-entrypoint.sh
 
-      # For e2e/relay.mjs, which runs coturn itself with deploy/turnserver.conf.
-      - name: Install coturn
+      # A new suite in web/package.json's e2e script needs a job below too.
+      - name: Every end-to-end suite has a job
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq coturn
-          sudo systemctl disable --now coturn || true
+          diff <(grep -o 'node e2e/[a-z-]*' web/package.json | sed 's|node e2e/||' | sort -u) \
+               <(grep -oP '^ +suites: \K.*' .github/workflows/ci.yml | tr ' ' '\n' | sort -u)
 
       # The TURN container as docker-compose.yml runs it: it sets up its
       # bandwidth queue, runs both coturns (the second for transfers' lanes)
@@ -108,9 +115,61 @@ jobs:
           done
           docker rm -f turn-test
 
-      - name: End-to-end tests (real browsers, real transfers)
-        run: make e2e
+  # Real browsers, real transfers. The suites run in parallel jobs, about as
+  # long as each other, rather than one after another: the wait is the
+  # slowest job's, not the sum.
+  e2e:
+    name: End-to-end (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: link, nearby
+            suites: link goodbye resume nearby hotspot
+          - name: app, offline, subnets
+            suites: app offline subnets
+          - name: relay
+            suites: relay
+            part: checks
+            coturn: true
+          - name: relay only
+            suites: relay
+            part: relay-only
+            coturn: true
+          - name: recovery
+            suites: recover
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: server/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        run: npm ci
+        working-directory: web
+
+      # For e2e/relay.mjs, which runs coturn itself with deploy/turnserver.conf.
+      - name: Install coturn
+        if: matrix.coturn
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends coturn
+          sudo systemctl disable --now coturn || true
+
+      - name: End-to-end tests
+        run: make e2e E2E_SUITES="${{ matrix.suites }}"
         env:
           CHROME_PATH: /usr/bin/google-chrome
           # e2e/recover.mjs cuts the network between the browsers with iptables (sudo).
           E2E_NETWORK_DROP: '1'
+          E2E_PART: ${{ matrix.part }}

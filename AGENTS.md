@@ -144,7 +144,7 @@ sudo ufw delete allow 3479/udp; sudo ufw delete allow 49300:49499/udp
 
 ## Changing the code
 
-- Run `make test` (Go vet and tests, TypeScript check, translations, the transfer unit tests) and `make e2e` before pushing.
+- Before pushing, run `make test` (Go vet and tests, TypeScript check, translations, the transfer unit tests) and the end-to-end suites the change touches: `make e2e E2E_SUITES="relay"` runs only the suites named (the files in `web/e2e/`). CI runs every suite on each push, in parallel jobs (`.github/workflows/ci.yml`), so a full `make e2e` is only worth it locally for a change that reaches every transfer (connections, signaling, the transfer protocol). Check CI's result before building on the change. A new suite goes in `web/package.json`'s `e2e` script and in one of CI's jobs, which CI checks.
 - Every text on screen goes through `t()` from `web/src/lib/i18n.ts`, written in English. A new or changed text needs its translation in every catalog in `web/src/i18n/` (`node web/scripts/i18n.mjs missing <lang>` lists them); `make test` fails until it has them.
 - The service worker is built from `web/sw.js`; don't add one to `web/public/`. Installed apps reload into every new build by themselves (`web/src/lib/update.ts`), so anything that must not be interrupted by an update (a new kind of transfer, say) has to call `useBusy`.
 - Bump `VERSION` for a release; it's what people see in About. The privacy text (`web/src/components/AboutPages.tsx`) describes what the server, the relay and nginx log: update it when that changes.
