@@ -331,8 +331,8 @@ impl Incoming {
             return Err(());
         }
         // Empty files after the last one with data.
-        for i in self.index.map_or(0, |i| i + 1)..offer.files.len() {
-            sink.start_file(i, &offer.files[i]).map_err(|_| ())?;
+        for (i, entry) in offer.files.iter().enumerate().skip(self.index.map_or(0, |i| i + 1)) {
+            sink.start_file(i, entry).map_err(|_| ())?;
             sink.end_file().map_err(|_| ())?;
         }
         sink.finish().map_err(|_| ())?;
