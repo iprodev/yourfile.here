@@ -42,6 +42,8 @@ services:
       MAX_CONNECTIONS: ${MAX_CONNECTIONS:-}
       MAX_CONNECTIONS_PER_NETWORK: ${MAX_CONNECTIONS_PER_NETWORK:-}
       LINK_GRACE: ${LINK_GRACE:-}
+      # The Android app's signing certificate, so links open in the app (see .env.example).
+      ANDROID_APP_FINGERPRINTS: ${ANDROID_APP_FINGERPRINTS:-}
       # The garbage collector works harder near this, well before mem_limit.
       GOMEMLIMIT: 200MiB
     mem_limit: 256m

@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/signal"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -159,9 +160,46 @@ func newMux(hub *Hub, lobby *Lobby, static fs.FS, ice *iceConfig, previews *prev
 	mux.HandleFunc("POST /share-target", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	})
+	// The Android app opens the site's links: the site says which app may
+	// (Android's "app links"), by the certificate it's signed with.
+	mux.Handle("GET /.well-known/assetlinks.json", assetLinks(env("ANDROID_APP_ID", "here.yourfile.app"), os.Getenv("ANDROID_APP_FINGERPRINTS")))
 	mux.Handle("/", appHandler(static, previews))
 	return securityHeaders(mux)
 }
+
+// assetLinks answers Android's question "may this app open this site's
+// links?" for the app signed with one of the given certificates: their
+// SHA-256 fingerprints as keytool prints them (AB:CD:…), separated by commas
+// or spaces. With none, there's no such file (404): links open in a browser.
+func assetLinks(app, fingerprints string) http.Handler {
+	var prints []string
+	for _, f := range strings.FieldsFunc(fingerprints, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' }) {
+		f = strings.ToUpper(strings.TrimSpace(f))
+		if certFingerprint.MatchString(f) {
+			prints = append(prints, f)
+		}
+	}
+	body, _ := json.Marshal([]map[string]any{{
+		"relation": []string{"delegate_permission/common.handle_all_urls"},
+		"target": map[string]any{
+			"namespace":                "android_app",
+			"package_name":             app,
+			"sha256_cert_fingerprints": prints,
+		},
+	}})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(prints) == 0 {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		_, _ = w.Write(body)
+	})
+}
+
+// A certificate's SHA-256 fingerprint: 32 bytes in hex, colons between.
+var certFingerprint = regexp.MustCompile(`^[0-9A-F]{2}(:[0-9A-F]{2}){31}$`)
 
 // appHandler serves built assets and falls back to index.html, so share
 // links like /k9x4 load the app. With previews, the page carries the link

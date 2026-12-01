@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -60,5 +61,41 @@ func TestSecurityHeaders(t *testing.T) {
 	// Received videos and sounds play from blob: URLs, in the preview.
 	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") || !strings.Contains(csp, "media-src blob:") {
 		t.Errorf("Content-Security-Policy %q", csp)
+	}
+}
+
+func TestAssetLinks(t *testing.T) {
+	print := strings.Repeat("ab:", 31) + "cd"
+	get := func(h http.Handler) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", "/.well-known/assetlinks.json", nil))
+		return rec
+	}
+	// No certificate named: the site vouches for no app.
+	if rec := get(assetLinks("here.yourfile.app", "")); rec.Code != http.StatusNotFound {
+		t.Fatalf("with no fingerprint: %d", rec.Code)
+	}
+	if rec := get(assetLinks("here.yourfile.app", "not a fingerprint, AB:CD")); rec.Code != http.StatusNotFound {
+		t.Fatalf("with a bad fingerprint: %d", rec.Code)
+	}
+	rec := get(assetLinks("here.yourfile.app", print+", nonsense "+strings.ToUpper(print)))
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("status %d, type %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	var links []struct {
+		Relation []string `json:"relation"`
+		Target   struct {
+			Namespace string   `json:"namespace"`
+			Package   string   `json:"package_name"`
+			Prints    []string `json:"sha256_cert_fingerprints"`
+		} `json:"target"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &links); err != nil || len(links) != 1 {
+		t.Fatalf("body %s: %v", rec.Body.String(), err)
+	}
+	l := links[0]
+	if l.Relation[0] != "delegate_permission/common.handle_all_urls" || l.Target.Namespace != "android_app" ||
+		l.Target.Package != "here.yourfile.app" || len(l.Target.Prints) != 2 || l.Target.Prints[0] != strings.ToUpper(print) {
+		t.Fatalf("unexpected %+v", l)
 	}
 }
