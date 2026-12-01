@@ -163,6 +163,7 @@ jobs:
           - name: native app
             suites: native
             rust: true
+            coturn: true
     steps:
       - uses: actions/checkout@v4
 
@@ -181,7 +182,7 @@ jobs:
         run: npm ci
         working-directory: web
 
-      # For e2e/relay.mjs, which runs coturn itself with deploy/turnserver.conf.
+      # For e2e/relay.mjs and native.mjs, which run coturn themselves with deploy/turnserver.conf.
       - name: Install coturn
         if: matrix.coturn
         run: |
