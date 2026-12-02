@@ -8,9 +8,11 @@ use serde_json::{Value, json};
 /// The version of docs/PROTOCOL.md this core speaks.
 pub const VERSION: u32 = 1;
 
-/// What this core can do beyond the plain form. Nothing yet: the names come
-/// with what two apps do between themselves.
-pub const CAPABILITIES: &[&str] = &[];
+/// What this core can do beyond the plain form: what two apps do between
+/// themselves. `quic`: it finds other apps on its network by itself and sends
+/// to them over QUIC (docs/PROTOCOL.md, "Between two apps"), unless that's
+/// turned off (nearby::set_direct).
+pub const CAPABILITIES: &[&str] = &["quic"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Speaks {
@@ -27,9 +29,14 @@ impl Default for Speaks {
 
 impl Speaks {
     pub fn ours() -> Speaks {
+        let direct = crate::nearby::direct();
         Speaks {
             v: VERSION,
-            caps: CAPABILITIES.iter().map(|c| c.to_string()).collect(),
+            caps: CAPABILITIES
+                .iter()
+                .filter(|c| direct || **c != crate::nearby::QUIC)
+                .map(|c| c.to_string())
+                .collect(),
         }
     }
 

@@ -24,6 +24,10 @@ use yourfile_core::offline::{CodeProblem, JoinError, OfflineEvent, OfflineLink};
 use yourfile_core::receive::{ReceiveError, ReceiveEvent, WaitingFor, receive};
 use yourfile_core::share::{PeerPhase, ShareError, ShareEvent, share};
 
+/// How long to wait for another app the server lists to be found on the
+/// network as well, before sending to it through the server.
+const FIND_DIRECT: Duration = Duration::from_secs(4);
+
 #[derive(Parser)]
 #[command(
     name = "yourfile-cli",
@@ -37,6 +41,10 @@ struct Cli {
     /// Connect only through the site's relay, never directly: to check the relay works.
     #[arg(long, global = true)]
     relay_only: bool,
+    /// Nearby, don't look for other apps on the network by itself, nor send to
+    /// them over QUIC: only through the server, over WebRTC.
+    #[arg(long, global = true)]
+    no_direct: bool,
     /// This device's own relay (a TURN server): its address, or a setup link
     /// (from YourTURN, say), which carries the rest.
     #[arg(long, global = true)]
@@ -148,6 +156,7 @@ async fn main() -> ExitCode {
     let cli = Cli::parse();
     let out = Out { json: cli.json };
     yourfile_core::net::peer::set_relay_only(cli.relay_only);
+    yourfile_core::nearby::set_direct(!cli.no_direct);
     let own = match own_relay(&cli) {
         Ok(own) => own,
         Err(code) => {
@@ -317,7 +326,24 @@ async fn be_nearby(
         mpsc::unbounded_channel().1
     };
     let mut shown = Instant::now() - Duration::from_secs(10);
+    // When whoever this is for came into sight: another app the server lists
+    // gets a moment to be found on the network too, to send to it over QUIC.
+    let mut sighted: Option<Instant> = None;
+    let mut look = tokio::time::interval(Duration::from_millis(250));
+    let mut in_sight: Vec<Peer> = Vec::new();
     loop {
+        if let Some((to, ..)) = &sending
+            && let Some(peer) = in_sight.iter().find(|p| p.name.eq_ignore_ascii_case(to))
+        {
+            let seen_at = *sighted.get_or_insert_with(Instant::now);
+            let other_app = yourfile_core::nearby::direct() && peer.speaks.can(yourfile_core::nearby::QUIC);
+            if peer.direct || !other_app || seen_at.elapsed() >= FIND_DIRECT {
+                let id = peer.id.clone();
+                if let Some((_, offer, files)) = sending.take() {
+                    sent = Some(near.send(&id, offer, files));
+                }
+            }
+        }
         tokio::select! {
             event = rx.recv() => match event {
                 None => break,
@@ -338,13 +364,7 @@ async fn be_nearby(
                     let names: Vec<String> = peers.iter().map(|p| p.name.clone()).collect();
                     let text = if names.is_empty() { "Nobody in sight.".to_string() } else { format!("In sight: {}", names.join(", ")) };
                     out.event(json!({"event": "peers", "peers": list}), &text);
-                    // Whoever this is for has come into sight.
-                    if let Some((to, ..)) = &sending
-                        && let Some(peer) = peers.iter().find(|p| p.name.eq_ignore_ascii_case(to))
-                        && let Some((_, offer, files)) = sending.take()
-                    {
-                        sent = Some(near.send(&peer.id, offer, files));
-                    }
+                    in_sight = peers;
                 }
                 Some(NearbyEvent::Room(room)) => out.event(
                     json!({"event": "room", "code": room}),
@@ -387,6 +407,7 @@ async fn be_nearby(
                 Some(("decline", sid)) => near.decline(sid.trim()),
                 _ => {}
             },
+            _ = look.tick(), if sending.is_some() => {}
             _ = tokio::signal::ctrl_c() => break,
         }
     }
@@ -452,7 +473,7 @@ fn show_transfer(out: &Out, t: &Transfer, shown: &mut Instant) {
         json!({
             "event": "transfer", "sid": t.sid, "peer": t.peer, "outgoing": t.outgoing, "phase": phase,
             "code": t.code, "moved": t.moved, "arrived": t.arrived, "total": t.total,
-            "reconnecting": t.reconnecting, "problem": problem,
+            "reconnecting": t.reconnecting, "problem": problem, "direct": t.direct,
         }),
         &text,
     );
@@ -656,7 +677,7 @@ fn accept(
 fn peer_json(peer: &Peer) -> Value {
     json!({
         "id": peer.id, "name": peer.name, "device": peer.device, "platform": peer.platform,
-        "via": peer.via, "room": peer.room, "v": peer.speaks.v, "caps": peer.speaks.caps,
+        "via": peer.via, "room": peer.room, "v": peer.speaks.v, "caps": peer.speaks.caps, "direct": peer.direct,
     })
 }
 

@@ -10,6 +10,7 @@
 //! transfer's id (`sid`).
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -20,12 +21,15 @@ use tokio::sync::mpsc;
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
 
 use crate::codec::Plain;
+use crate::direct::{self, DirectStart, Way};
 use crate::frame::{ACCEPT_PARTS, COMMIT, REVEAL, frame};
 use crate::net::addresses::{fingerprint_of, without_own_addresses};
 use crate::net::ice::{self, IceConfig};
 use crate::net::lanes::{self, LaneEvent, Lanes};
+use crate::net::mdns::{Announce, Found, Mdns, MdnsEvent};
 use crate::net::origin_of;
 use crate::net::peer::{self, LinkEvent, PeerLink};
+use crate::net::quic::Quic;
 use crate::net::sending::{ROOM_POLL, Sending, Step};
 use crate::net::socket::{self, Socket, SocketEvent};
 use crate::offer::Offer;
@@ -46,6 +50,23 @@ const TICK: Duration = Duration::from_secs(1);
 const LINGER: Duration = Duration::from_millis(1500);
 /// Transfers at once, both ways: more than that and a new one from outside isn't answered.
 const MAX_TRANSFERS: usize = 16;
+
+/// Whether nearby mode also finds other apps on the network by itself
+/// (mDNS) and sends to them over QUIC (direct.rs). On unless turned off.
+static DIRECT: AtomicBool = AtomicBool::new(true);
+
+/// Turns finding other apps without the server, and QUIC between them, on or off.
+pub fn set_direct(on: bool) {
+    DIRECT.store(on, Ordering::Relaxed);
+}
+
+/// Whether it's on.
+pub fn direct() -> bool {
+    DIRECT.load(Ordering::Relaxed)
+}
+
+/// What two apps say they speak to send over QUIC.
+pub const QUIC: &str = "quic";
 
 /// This device, as the others see it.
 #[derive(Debug, Clone)]
@@ -72,6 +93,8 @@ pub struct Peer {
     pub via: Vec<String>,
     pub room: String,
     pub speaks: Speaks,
+    /// Another app this one can reach by itself, over QUIC (found with mDNS).
+    pub direct: bool,
 }
 
 impl Peer {
@@ -95,8 +118,49 @@ impl Peer {
                 .unwrap_or_default(),
             room: text("room"),
             speaks: Speaks::of(value),
+            direct: false,
         })
     }
+
+    /// Another app found on the network, that the server doesn't list.
+    fn found(found: &Found) -> Peer {
+        Peer {
+            id: direct_id(&found.tag),
+            name: found.name.clone(),
+            device: found.device.clone(),
+            platform: found.platform.clone(),
+            tag: found.tag.clone(),
+            via: vec!["network".into()],
+            room: String::new(),
+            speaks: found.speaks.clone(),
+            direct: true,
+        }
+    }
+}
+
+/// The id of a device found on the network rather than listed by the server.
+fn direct_id(tag: &str) -> String {
+    format!("direct-{tag}")
+}
+
+/// The devices to show: those the server lists, and those found on the
+/// network; one that's both (the same tag) is shown once, as the server
+/// lists it, and reached over QUIC when both are apps that speak it.
+fn merged(listed: &[Peer], found: &[Found]) -> Vec<Peer> {
+    let quic = |f: &Found| f.speaks.can(QUIC);
+    let mut peers: Vec<Peer> = listed
+        .iter()
+        .map(|p| Peer {
+            direct: found.iter().any(|f| f.tag == p.tag && !p.tag.is_empty() && quic(f)),
+            ..p.clone()
+        })
+        .collect();
+    for f in found.iter().filter(|f| quic(f)) {
+        if !listed.iter().any(|p| p.tag == f.tag) {
+            peers.push(Peer::found(f));
+        }
+    }
+    peers
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +223,8 @@ pub struct Transfer {
     /// The connection dropped and is being brought back.
     pub reconnecting: bool,
     pub problem: Option<Problem>,
+    /// It goes over QUIC, between two apps (direct.rs), rather than WebRTC.
+    pub direct: bool,
 }
 
 #[derive(Debug)]
@@ -289,6 +355,9 @@ pub fn nearby(site: &str, me: Me, events: mpsc::UnboundedSender<NearbyEvent>) ->
         peers: Vec::new(),
         transfers: HashMap::new(),
         config: Arc::new(tokio::sync::Mutex::new(IceConfig::default())),
+        direct: None,
+        found: Vec::new(),
+        shown: Arc::new(Mutex::new(Vec::new())),
     };
     tokio::spawn(lobby.run(rx));
     Nearby { inputs }
@@ -319,6 +388,21 @@ enum In {
     Do(Command),
     /// A transfer's task is over.
     Ended(String),
+    Mdns(MdnsEvent),
+    /// Another app connects over QUIC.
+    Incoming(Box<quinn::Incoming>),
+    /// Another app couldn't be reached over QUIC for a transfer to it.
+    Unreachable {
+        sid: String,
+        with: String,
+        giving: (Offer, Arc<dyn Source>),
+    },
+}
+
+/// Finding other apps by itself, and the endpoint they connect to.
+struct Direct {
+    quic: Arc<Quic>,
+    mdns: Mdns,
 }
 
 /// The connection to the server and the transfers it carries signals for.
@@ -334,14 +418,23 @@ struct Lobby {
     /// This device's id and the token that keeps it across a drop.
     kept: Option<(String, String)>,
     retry: Duration,
+    /// The devices the server lists.
     peers: Vec<Peer>,
     transfers: HashMap<String, mpsc::UnboundedSender<SessionIn>>,
     config: Arc<tokio::sync::Mutex<IceConfig>>,
+    direct: Option<Direct>,
+    /// Other apps found on the network.
+    found: Vec<Found>,
+    /// What was last shown: the server's and the network's, merged.
+    shown: Arc<Mutex<Vec<Peer>>>,
 }
 
 impl Lobby {
     async fn run(mut self, mut rx: mpsc::UnboundedReceiver<In>) {
         self.tell(NearbyEvent::Status(Status::Connecting));
+        if DIRECT.load(Ordering::Relaxed) {
+            self.direct = self.start_direct().map_err(|e| log::info!("no direct: {e}")).ok();
+        }
         self.connect();
         while let Some(input) = rx.recv().await {
             match input {
@@ -368,6 +461,37 @@ impl Lobby {
                 In::Ended(sid) => {
                     self.transfers.remove(&sid);
                 }
+                In::Mdns(MdnsEvent::Seen(found)) => {
+                    self.found.retain(|f| f.tag != found.tag);
+                    self.found.push(found);
+                    self.show();
+                }
+                In::Mdns(MdnsEvent::Gone(tag)) => {
+                    self.found.retain(|f| f.tag != tag);
+                    self.show();
+                }
+                In::Incoming(incoming) => self.answer_direct(incoming),
+                In::Unreachable { sid, with, giving } => {
+                    self.transfers.remove(&sid);
+                    // Through the server instead, if it lists the device.
+                    if self.peers.iter().any(|p| p.id == with) {
+                        self.start(with, sid, Some(giving), None);
+                    } else {
+                        self.tell(NearbyEvent::Transfer(Transfer {
+                            sid,
+                            peer: with,
+                            outgoing: true,
+                            phase: Phase::Failed,
+                            code: String::new(),
+                            moved: 0,
+                            arrived: 0,
+                            total: giving.0.total_size(),
+                            reconnecting: false,
+                            problem: Some(Problem::Failed),
+                            direct: true,
+                        }));
+                    }
+                }
                 In::Do(Command::Close) => break,
                 In::Do(command) => self.on_command(command),
             }
@@ -379,6 +503,116 @@ impl Lobby {
         for transfer in self.transfers.values() {
             let _ = transfer.send(SessionIn::Cancel);
         }
+        if let Some(direct) = self.direct.take() {
+            direct.quic.close();
+        }
+    }
+
+    /// The QUIC endpoint, its announcement, and the looking for others.
+    fn start_direct(&mut self) -> Result<Direct, String> {
+        let quic = Arc::new(Quic::bind()?);
+        let inputs = self.inputs.clone();
+        let mdns = Mdns::start(
+            Announce {
+                tag: self.tag.clone(),
+                name: self.me.name.clone(),
+                device: self.me.device.clone(),
+                platform: self.me.platform.clone(),
+                port: quic.port(),
+            },
+            move |event| {
+                let _ = inputs.send(In::Mdns(event));
+            },
+        )?;
+        let (endpoint, inputs) = (quic.clone(), self.inputs.clone());
+        tokio::spawn(async move {
+            while let Some(incoming) = endpoint.accept().await {
+                if inputs.send(In::Incoming(Box::new(incoming))).is_err() {
+                    return;
+                }
+            }
+        });
+        Ok(Direct { quic, mdns })
+    }
+
+    /// Shows the devices: the server's and the network's.
+    fn show(&self) {
+        let peers = merged(&self.peers, &self.found);
+        *self.shown.lock().unwrap() = peers.clone();
+        self.tell(NearbyEvent::Peers(peers));
+    }
+
+    /// Where to reach a device over QUIC, if it's another app found on the network.
+    fn direct_to(&self, id: &str) -> Option<Vec<SocketAddr>> {
+        self.direct.as_ref()?;
+        let tag = match id.strip_prefix("direct-") {
+            Some(tag) => tag,
+            None => self.peers.iter().find(|p| p.id == id).map(|p| p.tag.as_str())?,
+        };
+        let found = self.found.iter().find(|f| f.tag == tag && f.speaks.can(QUIC))?;
+        Some(found.addrs.clone())
+    }
+
+    /// Another app connects to send something.
+    fn answer_direct(&mut self, incoming: Box<quinn::Incoming>) {
+        let Some(direct) = &self.direct else { return };
+        if self.transfers.len() >= MAX_TRANSFERS {
+            incoming.refuse();
+            return;
+        }
+        let sid: String = crate::random::<8>().iter().map(|b| format!("{b:02x}")).collect();
+        let shown = self.shown.clone();
+        let who: direct::Who = Arc::new(move |tag: &str| {
+            let shown = shown.lock().unwrap();
+            match shown.iter().find(|p| p.tag == tag) {
+                Some(p) => (p.id.clone(), p.name.clone()),
+                None => (direct_id(tag), String::new()),
+            }
+        });
+        let transfer = direct::start(DirectStart {
+            sid: sid.clone(),
+            with: String::new(),
+            name: String::new(),
+            giving: None,
+            way: Way::Accepted(incoming),
+            quic: direct.quic.clone(),
+            tag: self.tag.clone(),
+            who,
+            tell: self.teller(),
+        });
+        self.transfers.insert(sid, transfer);
+    }
+
+    /// What a transfer tells, passed on.
+    fn teller(&self) -> Tell {
+        let events = self.events.clone();
+        let lobby = self.inputs.clone();
+        Arc::new(move |event| match event {
+            SessionEvent::Request {
+                sid,
+                from,
+                name,
+                code,
+                offer,
+            } => {
+                let _ = events.send(NearbyEvent::Request {
+                    sid,
+                    from,
+                    name,
+                    code,
+                    offer,
+                });
+            }
+            SessionEvent::Transfer(transfer) => {
+                let _ = events.send(NearbyEvent::Transfer(transfer));
+            }
+            SessionEvent::Ended(sid) => {
+                let _ = lobby.send(In::Ended(sid));
+            }
+            SessionEvent::Unreachable { sid, with, giving } => {
+                let _ = lobby.send(In::Unreachable { sid, with, giving });
+            }
+        })
     }
 
     fn connect(&mut self) {
@@ -412,7 +646,8 @@ impl Lobby {
         self.socket.lock().unwrap().take();
         self.peers.clear();
         self.tell(NearbyEvent::Status(Status::Offline));
-        self.tell(NearbyEvent::Peers(Vec::new()));
+        // Apps found on the network stay: they don't need the server.
+        self.show();
         self.socket_gen += 1;
         let generation = self.socket_gen;
         let delay = self.retry;
@@ -461,7 +696,7 @@ impl Lobby {
                     .as_array()
                     .map(|list| list.iter().filter_map(Peer::of).collect())
                     .unwrap_or_default();
-                self.tell(NearbyEvent::Peers(self.peers.clone()));
+                self.show();
             }
             "pair-code" => self.tell(NearbyEvent::PairCode {
                 code: text("code"),
@@ -500,13 +735,19 @@ impl Lobby {
 
     fn on_command(&mut self, command: Command) {
         match command {
-            Command::Send { to, sid, offer, source } => self.start(to, sid, Some((offer, source)), None),
+            Command::Send { to, sid, offer, source } => match self.direct_to(&to) {
+                Some(addrs) => self.send_direct(to, sid, (offer, source), addrs),
+                None => self.start(to, sid, Some((offer, source)), None),
+            },
             Command::Accept(sid, sink) => self.to(&sid, SessionIn::Accept(sink)),
             Command::Decline(sid) => self.to(&sid, SessionIn::Decline),
             Command::Cancel(sid) => self.to(&sid, SessionIn::Cancel),
             Command::Rename(name) => {
                 self.me.name = name;
                 self.say(&json!({ "type": "rename", "name": self.me.name }));
+                if let Some(direct) = self.direct.as_mut() {
+                    direct.mdns.rename(&self.me.name);
+                }
             }
             Command::PairKeys(keys) => {
                 self.me.pair_keys = keys;
@@ -541,31 +782,7 @@ impl Lobby {
                 socket.send(&json!({ "type": "signal", "to": to, "data": data }));
             }
         });
-        let events = self.events.clone();
-        let lobby = self.inputs.clone();
-        let tell: Tell = Arc::new(move |event| match event {
-            SessionEvent::Request {
-                sid,
-                from,
-                name,
-                code,
-                offer,
-            } => {
-                let _ = events.send(NearbyEvent::Request {
-                    sid,
-                    from,
-                    name,
-                    code,
-                    offer,
-                });
-            }
-            SessionEvent::Transfer(transfer) => {
-                let _ = events.send(NearbyEvent::Transfer(transfer));
-            }
-            SessionEvent::Ended(sid) => {
-                let _ = lobby.send(In::Ended(sid));
-            }
-        });
+        let tell = self.teller();
         let transfer = start(
             Start {
                 sid: sid.clone(),
@@ -581,6 +798,31 @@ impl Lobby {
             },
             first,
         );
+        self.transfers.insert(sid, transfer);
+    }
+
+    /// A transfer to another app over QUIC.
+    fn send_direct(&mut self, with: String, sid: String, giving: (Offer, Arc<dyn Source>), addrs: Vec<SocketAddr>) {
+        let Some(direct) = &self.direct else { return };
+        let name = self
+            .shown
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|p| p.id == with)
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
+        let transfer = direct::start(DirectStart {
+            sid: sid.clone(),
+            with,
+            name,
+            giving: Some(giving),
+            way: Way::Dial(addrs),
+            quic: direct.quic.clone(),
+            tag: self.tag.clone(),
+            who: Arc::new(|tag: &str| (direct_id(tag), String::new())),
+            tell: self.teller(),
+        });
         self.transfers.insert(sid, transfer);
     }
 
@@ -601,6 +843,13 @@ pub(crate) enum SessionEvent {
     Transfer(Transfer),
     /// Its task is over.
     Ended(String),
+    /// The sending side of a transfer over QUIC couldn't reach the other app:
+    /// it's over, and what it was to send is back.
+    Unreachable {
+        sid: String,
+        with: String,
+        giving: (Offer, Arc<dyn Source>),
+    },
 }
 
 pub(crate) type Tell = Arc<dyn Fn(SessionEvent) + Send + Sync>;
@@ -640,6 +889,7 @@ pub(crate) fn start(start: Start, first: Option<Value>) -> mpsc::UnboundedSender
             total: start.giving.as_ref().map(|(offer, _)| offer.total_size()).unwrap_or(0),
             reconnecting: false,
             problem: None,
+            direct: false,
         },
         giving: start.giving,
         name: start.name,
@@ -1141,5 +1391,59 @@ impl Session {
 
     fn tell(&self) {
         (self.out)(SessionEvent::Transfer(self.state.clone()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn listed(id: &str, tag: &str) -> Peer {
+        Peer {
+            id: id.into(),
+            name: format!("Listed {id}"),
+            device: "mobile".into(),
+            platform: "android".into(),
+            tag: tag.into(),
+            via: vec!["paired".into()],
+            room: String::new(),
+            speaks: Speaks::default(),
+            direct: false,
+        }
+    }
+
+    fn found(tag: &str, caps: &[&str]) -> Found {
+        Found {
+            tag: tag.into(),
+            name: format!("Found {tag}"),
+            device: "desktop".into(),
+            platform: "linux".into(),
+            speaks: Speaks {
+                v: 1,
+                caps: caps.iter().map(|c| c.to_string()).collect(),
+            },
+            addrs: vec![([192, 168, 1, 9], 4433).into()],
+        }
+    }
+
+    #[test]
+    fn devices_found_on_the_network_and_listed_show_once() {
+        let peers = merged(
+            &[listed("p1", "t1"), listed("p2", "t2"), listed("p3", "")],
+            &[
+                found("t1", &["quic"]),
+                found("t4", &["quic"]),
+                found("t2", &[]),
+                found("t5", &[]),
+            ],
+        );
+        let shown: Vec<(&str, bool)> = peers.iter().map(|p| (p.id.as_str(), p.direct)).collect();
+        // Listed and found: as listed, reached directly. Found alone: by its
+        // tag, on this network. One that doesn't speak QUIC: as listed, or not at all.
+        assert_eq!(shown, [("p1", true), ("p2", false), ("p3", false), ("direct-t4", true)]);
+        assert_eq!(peers[0].via, ["paired"]);
+        assert_eq!(peers[3].via, ["network"]);
+        assert_eq!(peers[3].name, "Found t4");
+        assert!(peers[3].near());
     }
 }

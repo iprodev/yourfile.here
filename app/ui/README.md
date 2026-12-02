@@ -5,7 +5,7 @@ The yourfile.here app for Android (iOS and the desktops later), in Flutter. It l
 What it does, with a browser or another app on the other end:
 
 - **Send by link**: choose files or write a text, get the link (copy, QR code, share), watch who's receiving; open a link that was pasted, scanned from its QR code or tapped in another app, see what's offered, save it.
-- **Around you**: the devices on this network, paired with this one or in its room; tap one to send it files or a message; what one sends shows the code to compare before it's accepted. Pairing and rooms are there too.
+- **Around you**: the devices on this network, paired with this one or in its room (other copies of the app on this network show up even without the server, and files between two apps go over QUIC); tap one to send it files or a message; what one sends shows the code to compare before it's accepted. Pairing and rooms are there too.
 - **Connect offline**: two devices on one Wi-Fi or hotspot with no internet find each other by scanning each other's code once, and then send as above.
 - Files are read where they are (nothing is copied before it's sent), other apps can share to it, and a transfer goes on while the app is in the background.
 - **This device**: its name, language, light or dark, its own relay (a TURN server, typed in or from a setup link or code such as YourTURN makes; alongside the site's relays, instead of them, or for everything), and About, with the site's Privacy and Terms of use.

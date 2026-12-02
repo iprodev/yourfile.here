@@ -294,6 +294,59 @@ async function shareLink(sender, paths, input = '.dropzone input[type=file]') {
  * from it, through coturn and a server of their own (as e2e/relay.mjs runs them).
  * Then the same coturn as the app's own relay (as YourTURN sets one up).
  */
+// Two apps on one network: they find each other by themselves (mDNS), and
+// send over QUIC rather than WebRTC, with the server or without it.
+async function directChecks(dir, big, small) {
+  const into = join(dir, 'direct')
+  const shelf = tool(['nearby', '--site', BASE, '--name', 'Oak Shelf', '--yes', '--out', into])
+  await shelf.next((e) => e.event === 'status' && e.status === 'online')
+  const started = Date.now()
+  const desk = tool(['nearby', '--site', BASE, '--name', 'Oak Desk', '--to', 'Oak Shelf', big.path, small.path])
+  const sent = await desk.next((e) => e.event === 'transfer' && e.outgoing && e.phase === 'done', 90_000)
+  const got = await shelf.next((e) => e.event === 'transfer' && !e.outgoing && e.phase === 'done')
+  const seconds = ((Date.now() - started) / 1000).toFixed(1)
+  assert.equal(await desk.exited, 0)
+  assert.ok(sent.direct && got.direct, 'it didn’t go over QUIC')
+  assert.match(sent.code, /^\d{3} \d{3}$/)
+  assert.equal(got.code, sent.code)
+  await shelf.next((e) => e.event === 'done' && e.sid === got.sid)
+  assert.deepEqual(tree(into), [[big.name, big.sha], [small.name, small.sha]].sort())
+  // The server lists each and each found the other on the network: shown once.
+  const seen = (who, name) => who.events.filter((e) => e.event === 'peers').map((e) => e.peers.filter((p) => p.name === name))
+  for (const lists of [seen(shelf, 'Oak Desk'), seen(desk, 'Oak Shelf')]) {
+    assert.ok(lists.some((l) => l.length === 1 && l[0].direct))
+    assert.ok(lists.every((l) => l.length <= 1))
+  }
+  shelf.kill()
+  ok(`two apps on one network found each other and sent over QUIC, both showing ${sent.code}, in ${seconds}s`)
+
+  // No server at all.
+  const nowhere = 'http://127.0.0.1:9'
+  const alone = join(dir, 'direct-alone')
+  const pine = tool(['nearby', '--site', nowhere, '--name', 'Pine Shelf', '--yes', '--out', alone])
+  const pineDesk = tool(['nearby', '--site', nowhere, '--name', 'Pine Desk', '--to', 'Pine Shelf', small.path])
+  const lone = await pineDesk.next((e) => e.event === 'transfer' && e.outgoing && e.phase === 'done', 60_000)
+  assert.ok(lone.direct)
+  assert.equal(await pineDesk.exited, 0)
+  await pine.next((e) => e.event === 'done')
+  assert.deepEqual(tree(alone), [[small.name, small.sha]])
+  pine.kill()
+  ok('and with no server at all')
+
+  // Told not to: through the server, over WebRTC, as before.
+  const plain = join(dir, 'direct-off')
+  const elm = tool(['--no-direct', 'nearby', '--site', BASE, '--name', 'Elm Shelf', '--yes', '--out', plain])
+  await elm.next((e) => e.event === 'status' && e.status === 'online')
+  const elmDesk = tool(['--no-direct', 'nearby', '--site', BASE, '--name', 'Elm Desk', '--to', 'Elm Shelf', small.path])
+  const webrtc = await elmDesk.next((e) => e.event === 'transfer' && e.outgoing && e.phase === 'done', 60_000)
+  assert.equal(webrtc.direct, false)
+  assert.equal(await elmDesk.exited, 0)
+  await elm.next((e) => e.event === 'done')
+  assert.deepEqual(tree(plain), [[small.name, small.sha]])
+  elm.kill()
+  ok('and over WebRTC through the server when told not to')
+}
+
 async function relayChecks(file, small) {
   const turnserver = (() => {
     try {
@@ -334,6 +387,9 @@ async function relayChecks(file, small) {
       '--max-port=49640',
       // A relay's per-session limit, as in relay.mjs: what lanes are for.
       '--max-bps=3125000',
+      // Every device here is this one machine, one network to the relay: room
+      // for all of them at once, and for sessions an ended check leaves behind.
+      '--user-quota=96',
       `--pidfile=${join(dir, 'turn.pid')}`,
       '--verbose',
     ],
@@ -357,8 +413,9 @@ async function relayChecks(file, small) {
       '--realm=e2e.local',
       `--static-auth-secret=${secret}`,
       '--min-port=49650',
-      '--max-port=49720',
+      '--max-port=49799',
       '--max-bps=3125000',
+      '--user-quota=96',
       `--pidfile=${join(dir, 'lanes.pid')}`,
       '--verbose',
     ],
@@ -417,7 +474,7 @@ async function relayChecks(file, small) {
     assert.equal(await sender.exited, 0)
     assert.ok(allocations() > middle, 'the relay gave out no session')
     const sent = Math.max(0, ...sender.events.filter((e) => e.event === 'peer').map((e) => e.lanes ?? 0))
-    assert.ok(sent >= 1, 'the app opened no lane')
+    assert.ok(sent >= 1, `the app opened no lane: ${JSON.stringify(sender.events.filter((e) => e.event === 'peer').map((e) => [e.phase, e.confirmed, e.lanes]))}`)
     assert.ok(allocations(laneLog) > lanesMiddle, 'the lanes’ relay gave out no session')
     ok(`and received from the app through it, on ${sent + 1} connections at once`)
 
@@ -624,6 +681,8 @@ try {
   ok('the app sent files, folders and a message to another app')
 
   await nearbyChecks(browser, dir, big, inTrip[0], message)
+  if (process.env.FORCE_RELAY === '1') console.log('  --  two apps on one network skipped: they never use the relay')
+  else await directChecks(dir, big, inTrip[0])
   if (process.env.FORCE_RELAY === '1') console.log('  --  Connect offline skipped: it never uses the relay')
   else await offlineChecks(browser, dir, big, inTrip[0])
 

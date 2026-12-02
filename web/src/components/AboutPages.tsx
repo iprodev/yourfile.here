@@ -257,6 +257,11 @@ function PrivacyPage({ onOpen }: PageProps) {
           network as yours.
         </li>
         <li>
+          In Nearby it also announces itself on your local network (mDNS), with your device’s name and kind, so that
+          other copies of the app on that network find it without our server. Between two apps, files then go straight
+          from one to the other over an encrypted QUIC connection, not through our server or the relay.
+        </li>
+        <li>
           It uses the camera only while a scanner is open, to read a QR code: a download link, a Connect offline code,
           or the setup code of your own relay. The picture is read on your device and never recorded or sent anywhere.
         </li>

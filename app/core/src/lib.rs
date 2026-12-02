@@ -15,6 +15,7 @@
 
 pub mod codec;
 pub mod crypto;
+pub mod direct;
 pub mod files;
 pub mod frame;
 pub mod link;

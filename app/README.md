@@ -1,6 +1,6 @@
 # The yourfile.here app
 
-The native app: a Rust core that speaks the same protocol as the web app (`docs/PROTOCOL.md`), and a Flutter interface on it, for Android first. It works with yourfile.here in a browser on the other end, and between two apps it will use faster ways the browser can't (QUIC on the local network, and over the internet).
+The native app: a Rust core that speaks the same protocol as the web app (`docs/PROTOCOL.md`), and a Flutter interface on it, for Android first. It works with yourfile.here in a browser on the other end, and between two apps it uses faster ways the browser can't: QUIC on the local network now, and over the internet next.
 
 ## So far
 
@@ -12,6 +12,7 @@ The native app: a Rust core that speaks the same protocol as the web app (`docs/
 - link mode, both ends (`share.rs`, `receive.rs`);
 - lanes, both ends (`net/lanes.rs`; `transfer/outgoing.rs` decides what goes on which, `net/sending.rs` hands it over): on a path that isn't local, up to seven more connections, opened and answered as the web app does it, with what a lane that goes away carried sent again on the others;
 - nearby mode (`nearby.rs`): this device among the others on its network, paired with it or in its room, sending to one and taking what one sends, with the six-digit code both screens show;
+- between two apps (`direct.rs`, `net/mdns.rs`, `net/quic.rs`): nearby, each announces itself on the network over mDNS and finds the others without the server, and a transfer between two apps goes over QUIC (quinn), short code and all; through the server over WebRTC if QUIC can't reach the other (`--no-direct` turns it off). On this machine it's about 1.7× WebRTC's speed (`web/e2e/direct-bench.mjs`);
 - Connect offline (`offline.rs`): two devices on one Wi-Fi or hotspot, with no server, by the codes they show each other; transfers between them are nearby mode's;
 - this device's own relay (`net/relay.rs`), as the web app has it: alongside the site's relays, instead of them, or for everything; setup links; and a check that asks it for a session (and tells a wrong password from no answer);
 - reading a QR code from a camera frame (`qr.rs`);
@@ -46,4 +47,4 @@ make -C .. app-check        # the interface and the bridge; needs Flutter
 
 ## Not yet
 
-The interface for iOS and the desktops. In link mode the core tells the other side this device's own addresses, which a browser keeps behind `.local` names (in nearby mode it tells only devices on its network, as the web app does). See the roadmap whiteboard for the order, and `ui/README.md` for what the Android app doesn't do yet. Between two apps whose only way is through the relay at both ends, webrtc-rs's SCTP gets less through on one connection than a browser's would (try it with `--relay-only` on both); lanes make up for much of that, and two apps will talk over QUIC instead.
+The interface for iOS and the desktops. In link mode the core tells the other side this device's own addresses, which a browser keeps behind `.local` names (in nearby mode it tells only devices on its network, as the web app does). See the roadmap whiteboard for the order, and `ui/README.md` for what the Android app doesn't do yet. Between two apps whose only way is through the relay at both ends, webrtc-rs's SCTP gets less through on one connection than a browser's would (try it with `--relay-only` on both); lanes make up for much of that, and on one network two apps talk over QUIC instead; over the internet, that's next.

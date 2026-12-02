@@ -455,6 +455,8 @@ impl Link {
             SessionEvent::Ended(sid) => {
                 let _ = inputs.send(In::Ended(sid));
             }
+            // Only a transfer over QUIC says so, and none goes that way here.
+            SessionEvent::Unreachable { .. } => {}
         });
         let transfer = start(
             Start {

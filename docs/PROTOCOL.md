@@ -11,7 +11,7 @@ Byte order is big-endian throughout. "base64url" is RFC 4648 §5 without padding
 - **Link**: a sender gets a short link, `https://yourfile.here/<code>#<key>`. Whoever opens it receives. `code` is 5 characters from `23456789abcdefghjkmnpqrstuvwxyz` (the server's `CODE_LENGTH`; a client accepts 3 to 12); `key` is 16 random bytes in base64url (22 characters). The key is after the `#`, so it never reaches the server; the file is encrypted with keys made from it (below), on top of the connection's own DTLS.
 - **Nearby**: devices on one network (or paired, or in a room) see each other, and one sends to another. Nothing on top of DTLS; instead both screens show a six-digit code made from both connections' certificates, which people compare (below).
 
-Both end up in the same place: a WebRTC connection between the two devices, one data channel carrying the transfer's frames, and up to 7 more connections ("lanes") on a slow path. Nearby mode also works with no server at all, between two devices that show each other a code (Offline mode, below).
+Both end up in the same place: a WebRTC connection between the two devices, one data channel carrying the transfer's frames, and up to 7 more connections ("lanes") on a slow path. Nearby mode also works with no server at all, between two devices that show each other a code (Offline mode, below). Two apps on one network find each other by themselves and use QUIC instead (Between two apps, below).
 
 ## The server
 
@@ -165,6 +165,18 @@ The data channel is the pair's control channel, and does the server's job for it
 
 A transfer between the two is nearby mode's, short code and all, set up over the control channel. A side whose hello says `"channels":true` takes transfers on channels of this same connection: the sender picks a channel id (even from 64 on the inviting side, odd from 65 on the other), makes a negotiated data channel `nearby` with it and sends `{"sid":"…","open":<id>}`; the receiver makes the same channel and answers `{"sid":"…","ready":true}` once it's open; the sender then begins with its Commit. To a side that doesn't say so, a transfer is a connection of its own, as in nearby mode, its descriptions and candidates going as signals over the control channel.
 
+## Between two apps
+
+Two apps on one network find each other without the server, and send to each other over QUIC rather than WebRTC. Both say `quic` in `caps` (below). Browsers can do neither, and are none the wiser: with a browser at either end, everything is as above.
+
+**Finding each other.** Each app in nearby mode announces itself with DNS-SD over mDNS (RFC 6762, 6763): service type `_yourfile._udp`, the instance named by its tag (the random one in its nearby hello), on its QUIC port, with TXT keys `v`, `caps` (the names joined with commas), `tag`, `name`, `device` and `platform` as in the hello. Another app that finds one shows it among the devices nearby, as on this network. One the server lists as well (the same tag) is shown once, as the server lists it, and reached over QUIC.
+
+**The connection.** QUIC (RFC 9000) to an address and port from the announcement, ALPN `yourfile/1`, TLS 1.3, and a self-signed certificate on each side, the client's too. Neither checks the other's against anything: the short code does that, made from both certificates' SHA-256 fingerprints, written as in SDP. The sender is the client, and opens one bidirectional stream; one connection per transfer. Frames go on the stream as `[u32 length][frame]`, big-endian, each at most 1 MiB.
+
+**A transfer.** The sender's first frame is Hello (`0x00`) with its tag, in ASCII, so the receiver knows which device it is. Then it goes as in nearby mode: Commit and Reveal both ways and the short code (the sender in the offerer's place), the Offer, then Accept and the rest. Nothing is sealed on top of QUIC's own encryption, and the stream is in order, so the receiver's Accept doesn't set `0x01`: Chunk frames, and no lanes. After Done, the receiver finishes its side of the stream and the sender closes the connection.
+
+A sender that can't reach the other app over QUIC sends through the server, over WebRTC, if the server lists it.
+
 ## Not covered yet
 
 Resuming a transfer after a page reloads is the web app's; the app's core doesn't speak it yet, and this document will describe it when it does. The relay of one's own isn't between devices: its setup links are in `docs/ARCHITECTURE.md`, and the app reads the same ones.
@@ -176,7 +188,7 @@ The app's core speaks link mode, nearby mode (pairing and rooms included) and of
 This is version 1. Every client says what it speaks, so that each side can tell before a transfer starts:
 
 - `v`: the version of this document, a whole number. A client that says none speaks 1 (every one before 0.8.0 said none).
-- `caps`: what it can do beyond that version's plain form, as a list of names (lower-case letters, digits and `-`, at most 24 characters each and 16 of them). A client ignores the names it doesn't know. None is defined yet: the first come with what two apps do between themselves that a browser can't.
+- `caps`: what it can do beyond that version's plain form, as a list of names (lower-case letters, digits and `-`, at most 24 characters each and 16 of them). A client ignores the names it doesn't know. Defined so far: `quic`, an app that finds others on its network by itself and sends to them over QUIC (Between two apps, above).
 
 In nearby mode both are in the hello, and the server passes them on in `peers`. In link mode, and again in nearby mode, both are beside every session description (`{"sdp":…,"v":1,"caps":[…]}`), so they also hold for a connection made without the server's list.
 

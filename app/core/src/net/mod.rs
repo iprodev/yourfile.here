@@ -5,7 +5,9 @@
 pub mod addresses;
 pub mod ice;
 pub mod lanes;
+pub mod mdns;
 pub mod peer;
+pub mod quic;
 pub mod relay;
 pub mod sending;
 pub mod socket;
