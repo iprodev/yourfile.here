@@ -20,6 +20,7 @@ use webrtc::peer_connection::{
 use webrtc::runtime::TokioRuntime;
 
 use crate::net::ice::{self, IceConfig, IceServer};
+use crate::net::relay;
 use crate::speaks::Speaks;
 
 // A direct connection normally forms within a second or two. Past this, the
@@ -55,7 +56,7 @@ pub fn set_relay_only(on: bool) {
 }
 
 fn policy() -> RTCIceTransportPolicy {
-    if RELAY_ONLY.load(Ordering::Relaxed) {
+    if RELAY_ONLY.load(Ordering::Relaxed) || relay::always() {
         RTCIceTransportPolicy::Relay
     } else {
         RTCIceTransportPolicy::All
@@ -115,8 +116,10 @@ impl PeerLink {
         signal: Signal,
         events: Events,
     ) -> Result<PeerLink, String> {
-        let direct = config.direct();
-        let relays = config.relays();
+        // This device's own relay, if it has one, is in from the start; the
+        // site's relays come in later, unless it uses only its own (net/relay.rs).
+        let direct = relay::first_servers(&config.direct());
+        let relays = relay::site_relays(config.relays());
         let (inputs, rx) = mpsc::unbounded_channel();
         let handler = Arc::new(Handler {
             inputs: inputs.clone(),
@@ -275,11 +278,12 @@ pub(crate) async fn build<H: PeerConnectionEventHandler + 'static>(
     servers: &[IceServer],
     handler: Arc<H>,
 ) -> Result<Arc<dyn PeerConnection>, String> {
+    let policy = policy();
     let mut last = String::new();
     for addrs in [vec!["0.0.0.0:0", "[::]:0"], vec!["0.0.0.0:0"]] {
         let config = RTCConfigurationBuilder::new()
             .with_ice_servers(ice::to_rtc(servers))
-            .with_ice_transport_policy(policy())
+            .with_ice_transport_policy(policy)
             .with_certificates(vec![certificate()])
             .build();
         let built = PeerConnectionBuilder::new()
@@ -608,7 +612,7 @@ impl Actor {
     /// alone (falling back to the ones it was given).
     async fn use_relay(&mut self) {
         self.relayed = true;
-        let fresh = ice::fetch(&self.origin).await.relays();
+        let fresh = relay::site_relays(ice::fetch(&self.origin).await.relays());
         let relays = if ice::to_rtc(&fresh).is_empty() {
             self.relays.clone()
         } else {

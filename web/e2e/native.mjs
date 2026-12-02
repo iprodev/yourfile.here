@@ -13,7 +13,7 @@
 // browser that can only use the relay, as one behind a strict NAT.
 import assert from 'node:assert/strict'
 import { execSync, spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { createHmac, randomBytes } from 'node:crypto'
 import { createSocket } from 'node:dgram'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
@@ -292,8 +292,9 @@ async function shareLink(sender, paths, input = '.dropzone input[type=file]') {
 /**
  * The relay: a browser that can only use it sends to the app and receives
  * from it, through coturn and a server of their own (as e2e/relay.mjs runs them).
+ * Then the same coturn as the app's own relay (as YourTURN sets one up).
  */
-async function relayChecks(file) {
+async function relayChecks(file, small) {
   const turnserver = (() => {
     try {
       return execSync('command -v turnserver', { shell: '/bin/sh' }).toString().trim()
@@ -378,6 +379,29 @@ async function relayChecks(file) {
     assert.equal(await sender.exited, 0)
     assert.ok(allocations() > middle, 'the relay gave out no session')
     ok('and received from the app through it')
+
+    // The app's own relay, with credentials as coturn's shared secret makes them.
+    const user = `${Math.floor(Date.now() / 1000) + 3600}:app`
+    const password = createHmac('sha1', secret).update(user).digest('base64')
+    const own = (url = `turn:${host}:3488`, pass = password) => ['--relay', url, '--relay-user', user, '--relay-password', pass]
+    const check = async (args) => (await tool([...args, 'relay-check']).next((e) => e.event === 'relay')).result
+    assert.equal(await check(own()), 'works')
+    assert.equal(await check(own(undefined, 'not-the-password')), 'refused')
+    assert.equal(await check(own(`turn:${host}:3488?transport=tcp`)), 'no-udp')
+    ok('the app checks its own relay: it works, a wrong password is turned down, and TCP alone is no use to it')
+
+    // Everything through it, on a site that has no relay at all: whatever the
+    // relay hands out is the app's own doing.
+    const third = allocations()
+    const giver = tool([...own(), '--relay-use', 'always', 'send', '--site', BASE, '--once', small.path])
+    const shared = (await giver.next((e) => e.event === 'link')).url
+    const ownInto = join(dir, 'through-its-own-relay')
+    const taker = tool(['receive', shared, '--yes', '--out', ownInto])
+    assert.equal(await taker.exited, 0)
+    assert.deepEqual(tree(ownInto), [[small.name, small.sha]])
+    assert.equal(await giver.exited, 0)
+    assert.ok(allocations() > third, 'the app’s own relay gave out no session')
+    ok('an app whose own relay takes everything sent through it, on a site with no relay')
   } finally {
     server.kill()
     turn.kill()
@@ -544,7 +568,7 @@ try {
   if (process.env.FORCE_RELAY === '1') console.log('  --  Connect offline skipped: it never uses the relay')
   else await offlineChecks(browser, dir, big, inTrip[0])
 
-  await relayChecks(big)
+  await relayChecks(big, inTrip[0])
 
   // The app stopped sharing that link once it was delivered (--once): it's gone.
   const late = tool(['receive', appLink, '--yes', '--out', join(dir, 'late')])

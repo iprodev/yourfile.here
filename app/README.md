@@ -12,6 +12,8 @@ The native app: a Rust core that speaks the same protocol as the web app (`docs/
 - link mode, both ends (`share.rs`, `receive.rs`);
 - nearby mode (`nearby.rs`): this device among the others on its network, paired with it or in its room, sending to one and taking what one sends, with the six-digit code both screens show;
 - Connect offline (`offline.rs`): two devices on one Wi-Fi or hotspot, with no server, by the codes they show each other; transfers between them are nearby mode's;
+- this device's own relay (`net/relay.rs`), as the web app has it: alongside the site's relays, instead of them, or for everything; setup links; and a check that asks it for a session (and tells a wrong password from no answer);
+- reading a QR code from a camera frame (`qr.rs`);
 - what it says it speaks, and reads of the other side (`speaks.rs`): the protocol's version and capabilities.
 
 `cli/` (`yourfile-cli`) is the core from a terminal. It sends to and receives from the web app, and another of itself, with a link, nearby, or with no server at all (Connect offline):
@@ -27,7 +29,7 @@ cargo build --release
 ./target/release/yourfile-cli offline --join 'YF1|o|…' photo.jpg                 # joins one, prints the answer, sends
 ```
 
-`--site` uses another copy of the site, `--once` stops after the first delivery, `nearby --room CODE` (or `--room new`) joins a room, and `--json` prints one JSON object per line (in nearby mode a script then answers each request on stdin: `accept <sid>` or `decline <sid>`), which is how `web/e2e/native.mjs` drives it against real browsers, directly and through a relay of its own when coturn is installed (`make app && make e2e E2E_SUITES=native` from the repository's root).
+`--relay` (with `--relay-user`, `--relay-password` and `--relay-use alongside|instead|always`, or a setup link alone) gives it its own relay, and `relay-check` asks that relay for a session. `--site` uses another copy of the site, `--once` stops after the first delivery, `nearby --room CODE` (or `--room new`) joins a room, and `--json` prints one JSON object per line (in nearby mode a script then answers each request on stdin: `accept <sid>` or `decline <sid>`), which is how `web/e2e/native.mjs` drives it against real browsers, directly and through a relay of its own when coturn is installed (`make app && make e2e E2E_SUITES=native` from the repository's root).
 
 `ui/` (`yourfile`) is the app itself, in Flutter, for Android so far, with the core underneath through `ui/rust`, the bridge between the two: sending by link and opening one, the devices around you, and Connect offline, as the web app has them, and what a phone adds (other apps share to it, links open in it, transfers go on in the background, files are read where they are). See `ui/README.md`. A release has its APKs (arm64-v8a, armeabi-v7a, x86_64 and a universal one) and the bundle for Google Play, and every change to the app builds an APK to try (the **App** workflow's artifact).
 
@@ -43,4 +45,4 @@ make -C .. app-check        # the interface and the bridge; needs Flutter
 
 ## Not yet
 
-Lanes (the extra connections on a slow path), a relay of one's own, and the interface for iOS and the desktops. In link mode the core tells the other side this device's own addresses, which a browser keeps behind `.local` names (in nearby mode it tells only devices on its network, as the web app does). See the roadmap whiteboard for the order, and `ui/README.md` for what the Android app doesn't do yet. Between two apps whose only way is through the relay at both ends, webrtc-rs's SCTP gets far less through than a browser's would (try it with `--relay-only` on both); two apps will talk over QUIC instead.
+Lanes (the extra connections on a slow path), and the interface for iOS and the desktops. In link mode the core tells the other side this device's own addresses, which a browser keeps behind `.local` names (in nearby mode it tells only devices on its network, as the web app does). See the roadmap whiteboard for the order, and `ui/README.md` for what the Android app doesn't do yet. Between two apps whose only way is through the relay at both ends, webrtc-rs's SCTP gets far less through than a browser's would (try it with `--relay-only` on both); two apps will talk over QUIC instead.

@@ -5,6 +5,7 @@
 pub mod addresses;
 pub mod ice;
 pub mod peer;
+pub mod relay;
 pub mod socket;
 
 /// The site's address as given ("https://yourfile.here", or a copy's), without a slash at the end.

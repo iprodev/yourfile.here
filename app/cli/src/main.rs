@@ -18,6 +18,7 @@ use tokio::sync::mpsc;
 use yourfile_core::files::{DiskFiles, FolderSink};
 use yourfile_core::link::parse_link;
 use yourfile_core::nearby::{Me, NearbyEvent, Peer, Phase, Problem, Status, Transfer, nearby};
+use yourfile_core::net::relay::{self, OwnRelay, RelayCheck, RelayUse, set_own_relay};
 use yourfile_core::offer::{MAX_TEXT_CHARS, Offer};
 use yourfile_core::offline::{CodeProblem, JoinError, OfflineEvent, OfflineLink};
 use yourfile_core::receive::{ReceiveError, ReceiveEvent, WaitingFor, receive};
@@ -36,6 +37,18 @@ struct Cli {
     /// Connect only through the site's relay, never directly: to check the relay works.
     #[arg(long, global = true)]
     relay_only: bool,
+    /// This device's own relay (a TURN server): its address, or a setup link
+    /// (from YourTURN, say), which carries the rest.
+    #[arg(long, global = true)]
+    relay: Option<String>,
+    #[arg(long, global = true)]
+    relay_user: Option<String>,
+    #[arg(long, global = true)]
+    relay_password: Option<String>,
+    /// How it's used: alongside the site's relays, instead of them, or always
+    /// (everything goes through it, never directly).
+    #[arg(long, global = true, default_value = "alongside")]
+    relay_use: String,
     #[command(subcommand)]
     command: Command,
 }
@@ -119,6 +132,12 @@ enum Command {
         #[arg(long, short)]
         yes: bool,
     },
+    /// Asks this device's own relay (--relay) for a session, as a connection
+    /// would; prints its setup link when it gives one.
+    RelayCheck {
+        #[arg(long, default_value = "https://yourfile.here")]
+        site: String,
+    },
 }
 
 #[tokio::main]
@@ -129,7 +148,43 @@ async fn main() -> ExitCode {
     let cli = Cli::parse();
     let out = Out { json: cli.json };
     yourfile_core::net::peer::set_relay_only(cli.relay_only);
+    let own = match own_relay(&cli) {
+        Ok(own) => own,
+        Err(code) => {
+            out.error(
+                "relay",
+                "That isn't a relay: give its address (turn: or turns:), username and password, or its setup link.",
+            );
+            return code;
+        }
+    };
+    set_own_relay(own.clone());
     match cli.command {
+        Command::RelayCheck { site } => {
+            let Some(relay) = own else {
+                out.error("relay", "Give the relay to check with --relay.");
+                return ExitCode::from(2);
+            };
+            let result = relay::check(&relay, Duration::from_secs(8)).await;
+            let (word, text) = match result {
+                RelayCheck::Works => ("works", "It works."),
+                RelayCheck::Refused => ("refused", "The relay turned down this username or password."),
+                RelayCheck::Unreachable => ("unreachable", "Couldn't reach the relay."),
+                RelayCheck::NoUdp => (
+                    "no-udp",
+                    "The app reaches a relay over UDP only: give its turn: address without ?transport=tcp.",
+                ),
+            };
+            out.event(
+                json!({"event": "relay", "result": word, "link": relay.setup_link(&site)}),
+                text,
+            );
+            return if result == RelayCheck::Works {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            };
+        }
         Command::Send {
             paths,
             text,
@@ -176,6 +231,29 @@ async fn main() -> ExitCode {
             be_offline(&out, join, name, sending, dir, yes).await
         }
     }
+}
+
+/// The own relay the flags name, if any: a setup link, or an address with a
+/// username and password.
+fn own_relay(cli: &Cli) -> Result<Option<OwnRelay>, ExitCode> {
+    let Some(given) = &cli.relay else { return Ok(None) };
+    let use_ = match cli.relay_use.as_str() {
+        "alongside" => RelayUse::Alongside,
+        "instead" => RelayUse::Instead,
+        "always" => RelayUse::Always,
+        _ => return Err(ExitCode::from(2)),
+    };
+    if let Some(mut relay) = OwnRelay::from_setup_link(given) {
+        if cli.relay_use != "alongside" {
+            relay.use_ = use_;
+        }
+        return Ok(Some(relay));
+    }
+    let user = cli.relay_user.as_deref().unwrap_or_default();
+    let password = cli.relay_password.as_deref().unwrap_or_default();
+    OwnRelay::new(given, user, password, use_)
+        .map(Some)
+        .ok_or(ExitCode::from(2))
 }
 
 /// What's to be sent, checked: the offer, and the files it's read from.
