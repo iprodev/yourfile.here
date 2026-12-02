@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'backend.dart';
 import 'device.dart';
+import 'history.dart';
+import 'hotspot.dart';
 import 'i18n.dart';
 import 'nearby.dart';
 import 'pages/shell.dart';
@@ -24,6 +26,8 @@ const appVersion = String.fromEnvironment('APP_VERSION');
 /// changes: nearby mode, with whatever it's in the middle of.
 class Kept {
   NearbyController? nearby;
+  History? history;
+  Hotspot? hotspot;
 }
 
 /// The core and the device, for every screen under it.
@@ -35,6 +39,12 @@ class Services extends InheritedWidget {
   final Kept kept;
 
   static Services of(BuildContext context) => context.getInheritedWidgetOfExactType<Services>()!;
+
+  /// What this device sent and received: one list for as long as the app is open.
+  History get history => kept.history ??= History(device)..load();
+
+  /// The network this phone makes for another device to join, if it makes one.
+  Hotspot get hotspot => kept.hotspot ??= Hotspot(device);
 
   @override
   bool updateShouldNotify(Services old) => old.backend != backend || old.device != device;
@@ -59,6 +69,7 @@ class _YourfileAppState extends State<YourfileApp> {
   @override
   void dispose() {
     _kept.nearby?.dispose();
+    _kept.hotspot?.dispose();
     super.dispose();
   }
 

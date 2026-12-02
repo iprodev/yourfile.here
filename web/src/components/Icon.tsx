@@ -62,6 +62,15 @@ const PATHS = {
       <path d="M12 7.5V12l3 2" />
     </>
   ),
+  history: (
+    <>
+      <path d="M5.07 8A8 8 0 1 1 4 12" />
+      <path d="M3.6 4.4v3.9h3.9" />
+      <path d="M12 7.8V12l2.9 1.9" />
+    </>
+  ),
+  sent: <path d="M12 19V5.5M6.5 11 12 5.5l5.5 5.5" />,
+  received: <path d="M12 5v13.5M6.5 13l5.5 5.5 5.5-5.5" />,
   copy: (
     <>
       <rect x="8" y="8" width="12" height="12" rx="2" />

@@ -6,7 +6,7 @@ import '../device.dart';
 import '../i18n.dart';
 import '../theme.dart';
 import '../widgets.dart';
-import 'device.dart';
+import 'history.dart';
 import 'receive.dart';
 import 'share.dart';
 
@@ -127,7 +127,7 @@ class _HomePageState extends State<HomePage> {
           style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(40, 40)),
         ),
         const SizedBox(width: 8),
-        const DeviceButton(),
+        const HistoryButton(),
       ],
       children: [
         GradientCard(

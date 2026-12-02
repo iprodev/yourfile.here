@@ -122,6 +122,48 @@ try {
   await waitStatus(alpha, 'Beta Owl', /^Stopped before it finished\.$/, 20_000)
   ok('Escape leaves an arriving file alone; Cancel stops it, and the sender reads that it stopped')
 
+  // History: what arrived in full and what was delivered, the newest first.
+  // What was declined or stopped isn't in it.
+  const history = async (page) => {
+    await page.click('.chip--icon')
+    await page.waitForSelector('dialog.history[open]')
+    return page.$$eval('dialog.history[open] .history__line', (rows) =>
+      rows.map((row) => [
+        row.querySelector('.history__title').textContent,
+        row.querySelector('.history__who').textContent.replace(/[\u2068\u2069]/g, ''),
+      ]),
+    )
+  }
+  assert.deepEqual(await history(beta), [
+    ['Text', 'Received from Alpha Fox'],
+    ['2 files', 'Received from Alpha Fox'],
+  ])
+  assert.deepEqual(
+    await beta.$$eval('dialog.history[open] .history__names li', (names) => names.map((n) => n.textContent)),
+    ['a.bin', 'b.txt'],
+  )
+  await clickText(beta, 'Done', 'dialog.history[open]')
+  assert.deepEqual(await history(alpha), [
+    ['Text', 'Sent to Beta Owl'],
+    ['2 files', 'Sent to Beta Owl'],
+  ])
+  // A message's words aren't kept, only that there was one.
+  assert.ok(!(await alpha.evaluate(() => localStorage.getItem('yourfile.history'))).includes('correct horse'))
+  await clickText(alpha, 'Clear history', 'dialog.history[open]')
+  await alpha.waitForSelector('dialog.history[open] ::-p-text(Nothing here yet.)')
+  await clickText(alpha, 'Done', 'dialog.history[open]')
+  ok('each device’s history lists what it sent and received, without a message’s words, and clears')
+
+  // Turned off in This device, it's emptied and says where to turn it on.
+  await beta.click('.chip')
+  await beta.click('.settings .switch')
+  assert.equal(await beta.evaluate(() => localStorage.getItem('yourfile.history')), null)
+  assert.deepEqual(await history(beta), [])
+  await beta.waitForSelector('dialog.history[open] ::-p-text(History is off.)')
+  await clickText(beta, 'Done', 'dialog.history[open]')
+  await beta.click('.app-nav__item[href="#nearby"]')
+  ok('turning the history off clears it')
+
   // Pairing with a six-digit code, from the "This device" tab.
   await alpha.click('.chip')
   await clickText(alpha, 'Show a pairing code', '.settings')

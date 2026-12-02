@@ -244,11 +244,18 @@ function PrivacyPage({ onOpen }: PageProps) {
         choice and the language you picked, the devices you paired with, and the app’s own files for offline use. There are no cookies. Clearing this
         site’s data in your browser removes all of it.
       </p>
-
-      <h3>The Android app</h3>
       <p>
-        The yourfile.here app for Android works like the website: it uses the same server and relay, and the same
-        setup messages pass through the server, as described above. What it does differently:
+        It also keeps a history of what you sent and received, in the same place: the names and sizes of the files,
+        the name of the other device, and when. Not the files themselves, and not what a text said. The history stays
+        on your device and is never sent to us or to anyone else. Clear history empties it, and turning it off under
+        This device empties it and keeps nothing from then on.
+      </p>
+
+      <h3>The app for Android and for computers</h3>
+      <p>
+        The yourfile.here app for Android, and for Linux, Windows and macOS, works like the website: it uses the same
+        server and relay, and the same setup messages pass through the server, as described above. What it does
+        differently:
       </p>
       <ul>
         <li>
@@ -279,16 +286,25 @@ function PrivacyPage({ onOpen }: PageProps) {
           or the setup code of your own relay. The picture is read on your device and never recorded or sent anywhere.
         </li>
         <li>
-          It reads only the files and folders you choose or share to it, and saves the files you accept in Download/yourfile.here
-          (or, on Android 10 and earlier, in the app’s own folder).
+          When you ask the Android app to make a hotspot (Connect offline), Android first asks you for the Nearby
+          devices permission, or for Location before Android 13, which it requires of any app that makes one. The app
+          uses it only for that: it never reads your location, and the hotspot has no internet behind it.
         </li>
         <li>
-          While a transfer is under way it shows a notification, so that Android lets it carry on in the background.
+          It reads only the files and folders you choose or share to it, and saves the files you accept in Download/yourfile.here
+          (or, on Android 10 and earlier, in the app’s own folder; on a computer, in yourfile.here in your Downloads
+          folder).
+        </li>
+        <li>
+          While a transfer is under way, the Android app shows a notification, so that Android lets it carry on in the
+          background.
         </li>
         <li>
           It keeps your device’s name, your light or dark choice, the language you picked, the devices you paired with
           and your own relay’s address, username and password in its own storage on your device, which other apps
-          can’t read. Uninstalling the app removes all of it.
+          can’t read on Android. Its history is kept there too, and for what you received it also notes where the
+          files were saved, so that it can show them to you again. Uninstalling the app removes all of it on Android;
+          on a computer, the app’s own folder stays until you delete it.
         </li>
         <li>
           It contains no analytics or advertising code, and connects only to our server, the relay (ours or yours), our

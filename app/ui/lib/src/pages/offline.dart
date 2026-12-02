@@ -7,6 +7,7 @@ import '../i18n.dart';
 import '../nearby.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'hotspot.dart';
 
 /// Connect offline: two devices on one Wi-Fi or hotspot find each other with
 /// no server, by scanning each other's code once. One shows its code first;
@@ -158,6 +159,7 @@ class _OfflinePageState extends State<OfflinePage> {
           ],
         ),
         ...error,
+        const HotspotOffer(),
       ];
     } else if (link.peer != null) {
       content = [

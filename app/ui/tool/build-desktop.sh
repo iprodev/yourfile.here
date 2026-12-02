@@ -28,9 +28,11 @@ out=build/desktop
 rm -rf "$out"
 mkdir -p "$out"
 
+# VERBOSE=1 has Flutter say everything it does (what a build that failed on
+# another system's machine is read from).
 build() {
   flutter build "$1" --release --build-name="$numbers" --dart-define=APP_VERSION="$version" \
-    --dart-define=UPDATES="$updates"
+    --dart-define=UPDATES="$updates" ${VERBOSE:+-v}
 }
 
 case $(uname -s) in

@@ -9,14 +9,16 @@ import '../i18n.dart';
 import '../nearby.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'device.dart';
 import 'home.dart';
 import 'nearby.dart';
 import 'receive.dart';
 import 'request.dart';
 import 'share.dart';
 
-/// The app's frame: its two sections (send by link, and the devices around
-/// you), nearby mode running under both for as long as the app is open, and
+/// The app's frame: its three sections (send by link, the devices around
+/// you, and this device with its settings), nearby mode running under them
+/// for as long as the app is open, and
 /// what the app is handed from outside: a link that was tapped, or what
 /// another app shared.
 class Shell extends StatefulWidget {
@@ -44,6 +46,7 @@ class _ShellState extends State<Shell> {
     final nearby = services.kept.nearby ??= NearbyController(
       backend: services.backend,
       device: services.device,
+      history: services.history,
       kind: services.device.desktop
           ? 'desktop'
           : (MediaQuery.sizeOf(context).shortestSide >= 600 ? 'tablet' : 'mobile'),
@@ -120,18 +123,21 @@ class _ShellState extends State<Shell> {
           ),
           label: t('Around you'),
         ),
+        NavigationDestination(icon: const Icon(Icons.tune), label: t('This device')),
       ],
     );
     return RequestSheets(
       nearby: _nearby!,
-      child: _tab == 0
-          ? HomePage(bottomBar: bar)
-          : NearbyPage(
-              nearby: _nearby!,
-              pending: _pending,
-              onSent: () => setState(() => _pending = null),
-              bottomBar: bar,
-            ),
+      child: switch (_tab) {
+        0 => HomePage(bottomBar: bar),
+        1 => NearbyPage(
+          nearby: _nearby!,
+          pending: _pending,
+          onSent: () => setState(() => _pending = null),
+          bottomBar: bar,
+        ),
+        _ => DevicePage(bottomBar: bar),
+      },
     );
   }
 }

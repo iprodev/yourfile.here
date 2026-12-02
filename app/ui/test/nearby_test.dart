@@ -10,6 +10,7 @@ import 'package:yourfile/src/device.dart';
 import 'package:yourfile/src/format.dart';
 import 'package:yourfile/src/i18n.dart';
 import 'package:yourfile/src/pages/radar.dart';
+import 'package:yourfile/src/widgets.dart';
 
 import 'fakes.dart';
 
@@ -150,6 +151,13 @@ void main() {
     await tester.tap(row('Red Owl'));
     await settle(tester);
     expect(find.text('Too many files at once. Zip them first.'), findsOneWidget);
+
+    // The history has what was delivered, the newest first: not what was
+    // declined or never went, and not what the message said.
+    expect(device.keptHistory, [
+      {'at': isA<int>(), 'sent': true, 'peer': 'Red Owl', 'names': <String>[], 'files': 0, 'bytes': 0, 'text': true},
+      {'at': isA<int>(), 'sent': true, 'peer': 'Desk', 'names': ['a.jpg', 'b.jpg'], 'files': 2, 'bytes': 4194304},
+    ]);
   });
 
   testWidgets('the radar: tap a device on it to send, and see how it goes', (tester) async {
@@ -297,6 +305,21 @@ void main() {
     );
     await settle(tester);
     expect(find.text('The connection didn’t verify, so nothing was saved.'), findsOneWidget);
+
+    // The history has what arrived in full, with where the files went; a
+    // message is there without its words.
+    expect(device.keptHistory, [
+      {'at': isA<int>(), 'sent': false, 'peer': 'Desk', 'names': <String>[], 'files': 0, 'bytes': 0, 'text': true},
+      {
+        'at': isA<int>(),
+        'sent': false,
+        'peer': 'Desk',
+        'names': ['Trip/beach.raw', 'plan.txt'],
+        'files': 2,
+        'bytes': 4194304,
+        'saved': ['/storage/Download/yourfile.here/plan.txt'],
+      },
+    ]);
   });
 
   testWidgets('a folder for a device, with its files by their paths in it', (tester) async {
@@ -401,6 +424,65 @@ void main() {
     expect(find.textContaining('Anyone who enters this code'), findsOneWidget);
     await tester.tap(find.text('Leave room'));
     expect(backend.near.said, contains('room-leave'));
+  });
+
+  testWidgets('connect offline with no Wi-Fi to share: a hotspot of this phone’s own', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice()..hotspotProblem = HotspotProblem.location;
+    await around(tester, backend, device);
+    await tester.scrollUntilVisible(find.text('Connect offline'), 200);
+    await tester.tap(find.text('Connect offline'));
+    await settle(tester);
+    expect(find.text('No Wi-Fi to share?'), findsOneWidget);
+
+    // Android wants Location on first; then it's made.
+    await tester.tap(find.text('Make a hotspot'));
+    await settle(tester);
+    expect(find.textContaining('Turn on Location'), findsOneWidget);
+    expect(device.hotspotOn, isFalse);
+    device.hotspotProblem = null;
+    await tester.tap(find.text('Try again'));
+    await settle(tester);
+    expect(device.hotspotOn, isTrue);
+    expect(find.text('AndroidShare_4821'), findsOneWidget);
+    expect(find.text('k7;mq"2x'), findsOneWidget);
+    // The code a camera joins it by, with what would end a field kept apart.
+    expect(tester.widget<QrView>(find.byType(QrView)).text, r'WIFI:T:WPA;S:AndroidShare_4821;P:k7\;mq\"2x;;');
+    await shot(tester, 'hotspot');
+    await tester.tap(find.byTooltip('Copy password'));
+    expect(device.copied, 'k7;mq"2x');
+    await tester.pump(const Duration(seconds: 3));
+
+    // Back on Connect offline it says it's on, and leads back to how it's joined.
+    await tester.scrollUntilVisible(find.text('Done'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Done'));
+    await settle(tester);
+    expect(find.textContaining('Hotspot on:'), findsOneWidget);
+    expect(find.text('Make a hotspot'), findsNothing);
+    await shot(tester, 'offline-hotspot-on');
+
+    // The phone ends it by itself (Wi-Fi turned off, say).
+    device.hotspotGone.add(null);
+    await settle(tester);
+    expect(find.text('Make a hotspot'), findsOneWidget);
+
+    // Made again, then turned off from its page.
+    await tester.tap(find.text('Make a hotspot'));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('Turn off the hotspot'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Turn off the hotspot'));
+    await settle(tester);
+    expect(device.hotspotOn, isFalse);
+    expect(find.text('Make a hotspot'), findsOneWidget);
+
+    // A device that can't make one (a computer) isn't offered it.
+    device.canMakeHotspot = false;
+    await tester.tap(find.byTooltip('Back'));
+    await settle(tester);
+    await tester.tap(find.text('Connect offline'));
+    await settle(tester);
+    expect(find.text('Start here on one device'), findsOneWidget);
+    expect(find.text('No Wi-Fi to share?'), findsNothing);
   });
 
   testWidgets('connect offline: this device shows its code and scans the reply', (tester) async {

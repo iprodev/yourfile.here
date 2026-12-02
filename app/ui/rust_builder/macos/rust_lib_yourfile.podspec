@@ -20,6 +20,8 @@ Builds the Rust core with the app.
   s.source           = { :path => '.' }
   s.source_files = 'Classes/**/*'
   s.dependency 'FlutterMacOS'
+  # What the core asks of the system: its network interfaces and proxies.
+  s.frameworks = 'SystemConfiguration', 'CoreFoundation', 'Security'
 
   s.platform = :osx, '10.14'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }

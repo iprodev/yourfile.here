@@ -62,6 +62,18 @@ try {
   await headingContains(receiver, 'It arrived')
   ok('both sides show the transfer as finished')
 
+  // Each keeps it in its history. (The two pages here are one browser's, so
+  // they share one: what was sent last, once the receiver had it all.)
+  const kept = await sender.evaluate(() => JSON.parse(localStorage.getItem('yourfile.history') ?? '[]'))
+  assert.deepEqual(
+    kept.map((e) => [e.sent, e.names, e.files, e.bytes, e.peer]),
+    [
+      [true, ['sample.bin'], 1, SIZE, undefined],
+      [false, ['sample.bin'], 1, SIZE, undefined],
+    ],
+  )
+  ok('the history says it was received by link, then sent by link')
+
   const wrongKey = await newPage(browser)
   await wrongKey.goto(link.replace(/#.*/, `#${'A'.repeat(22)}`))
   await headingContains(wrongKey, 'doesn’t match')

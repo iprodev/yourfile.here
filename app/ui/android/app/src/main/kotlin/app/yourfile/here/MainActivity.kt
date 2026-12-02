@@ -1,14 +1,18 @@
 package app.yourfile.here
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.wifi.WifiManager
+import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
@@ -35,6 +39,10 @@ import kotlin.concurrent.thread
  * - busy: a transfer is under way, so the app must keep running in the
  *   background (TransferService).
  * - forget: lets go of the copies in the cache.
+ * - hotspot / hotspotStop: a Wi-Fi network of this phone's own for another
+ *   device to join, with no internet behind it: a local-only hotspot, or a
+ *   Wi-Fi Direct group where the phone won't make one. Its name and password
+ *   come back, or why there is none.
  */
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
@@ -47,6 +55,14 @@ class MainActivity : FlutterActivity() {
     private var listening = false
     private var askedToNotify = false
     private var multicast: WifiManager.MulticastLock? = null
+
+    // The network this phone made for another device to join: a local-only
+    // hotspot, or the Wi-Fi Direct group that stands in for one.
+    private var hotspot: WifiManager.LocalOnlyHotspotReservation? = null
+    private var direct: Pair<WifiP2pManager, WifiP2pManager.Channel>? = null
+    private var network: Map<String, Any?>? = null
+    private var hotspotAsked: MethodChannel.Result? = null
+    private var hotspotStarting = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -72,6 +88,11 @@ class MainActivity : FlutterActivity() {
                     }
                     "forget" -> {
                         thread { File(cacheDir, COPIES).deleteRecursively() }
+                        result.success(null)
+                    }
+                    "hotspot" -> startHotspot(result)
+                    "hotspotStop" -> {
+                        stopHotspot()
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -102,6 +123,7 @@ class MainActivity : FlutterActivity() {
             multicast?.release()
         } catch (_: Exception) {
         }
+        stopHotspot()
         super.onDestroy()
     }
 
@@ -333,10 +355,192 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // ---- A network of this phone's own
+
+    /**
+     * Makes the network, asking first for what Android wants before an app may:
+     * Nearby devices from Android 13 on, Location before that (which the app
+     * never reads). Answers with its name and password, or with a `problem`:
+     * `permission` (not allowed), `location` (Location is off in the phone's
+     * settings, which Android up to 12 wants on) or `unavailable`.
+     */
+    private fun startHotspot(result: MethodChannel.Result) {
+        network?.let { return result.success(it) }
+        if (Build.VERSION.SDK_INT < 26 || hotspotStarting || hotspotAsked != null) return result.success(problem("unavailable"))
+        val wanted = if (Build.VERSION.SDK_INT >= 33) {
+            arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        if (checkSelfPermission(wanted[0]) == PackageManager.PERMISSION_GRANTED) return openHotspot(result)
+        hotspotAsked = result
+        requestPermissions(wanted, HOTSPOT)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != HOTSPOT) return
+        val result = hotspotAsked ?: return
+        hotspotAsked = null
+        // The first one asked for is the one that counts (precise location, not approximate).
+        if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            openHotspot(result)
+        } else {
+            result.success(problem("permission"))
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun openHotspot(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < 26) return result.success(problem("unavailable"))
+        hotspotStarting = true
+        var answered = false
+        fun answer(value: Map<String, Any?>) {
+            if (answered) return
+            answered = true
+            hotspotStarting = false
+            if (!value.containsKey("problem")) network = value
+            result.success(value)
+        }
+        try {
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            wifi.startLocalOnlyHotspot(
+                object : WifiManager.LocalOnlyHotspotCallback() {
+                    override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation?) {
+                        val made = reservation?.let(::describe)
+                        if (reservation == null || made == null) {
+                            try {
+                                reservation?.close()
+                            } catch (_: Exception) {
+                            }
+                            return openGroup(::answer)
+                        }
+                        hotspot = reservation
+                        answer(made)
+                    }
+
+                    override fun onStopped() {
+                        hotspot = null
+                        ended()
+                    }
+
+                    // The phone won't make one (its own hotspot is on, say): a Wi-Fi Direct group does the same.
+                    override fun onFailed(reason: Int) = openGroup(::answer)
+                },
+                Handler(Looper.getMainLooper()),
+            )
+        } catch (_: SecurityException) {
+            // Allowed, and still refused: Location is off, which Android up to 12 wants on for this.
+            answer(problem("location"))
+        } catch (_: Exception) {
+            openGroup(::answer)
+        }
+    }
+
+    /** A local-only hotspot's name and password; null if Android doesn't say. */
+    @Suppress("DEPRECATION")
+    private fun describe(reservation: WifiManager.LocalOnlyHotspotReservation): Map<String, Any?>? {
+        var name: String? = null
+        var password: String? = null
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val config = reservation.softApConfiguration
+                name = config.ssid
+                if (name.isNullOrEmpty() && Build.VERSION.SDK_INT >= 33) {
+                    name = config.wifiSsid?.toString()?.removeSurrounding("\"")
+                }
+                password = config.passphrase
+            } else if (Build.VERSION.SDK_INT >= 26) {
+                val config = reservation.wifiConfiguration
+                name = config?.SSID?.removeSurrounding("\"")
+                password = config?.preSharedKey?.removeSurrounding("\"")
+            }
+        } catch (_: Exception) {
+        }
+        if (name.isNullOrEmpty() || password.isNullOrEmpty()) return null
+        return mapOf("name" to name, "password" to password)
+    }
+
+    /**
+     * A Wi-Fi Direct group this phone owns: to other devices a Wi-Fi network
+     * like any other (DIRECT-…), which they join with its password.
+     */
+    @SuppressLint("MissingPermission")
+    private fun openGroup(answer: (Map<String, Any?>) -> Unit) {
+        try {
+            val manager = getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager ?: return answer(problem("unavailable"))
+            val link = manager.initialize(this, mainLooper, null) ?: return answer(problem("unavailable"))
+            val soon = Handler(Looper.getMainLooper())
+            manager.createGroup(
+                link,
+                object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() {
+                        direct = manager to link
+                        // Its name and password are there a moment after the group is.
+                        fun ask(left: Int) {
+                            try {
+                                manager.requestGroupInfo(link) { group ->
+                                    val name = group?.networkName
+                                    val password = group?.passphrase
+                                    when {
+                                        !name.isNullOrEmpty() && !password.isNullOrEmpty() ->
+                                            answer(mapOf("name" to name, "password" to password))
+                                        left > 0 -> soon.postDelayed({ ask(left - 1) }, 500)
+                                        else -> {
+                                            stopHotspot()
+                                            answer(problem("unavailable"))
+                                        }
+                                    }
+                                }
+                            } catch (_: Exception) {
+                                stopHotspot()
+                                answer(problem("unavailable"))
+                            }
+                        }
+                        ask(10)
+                    }
+
+                    override fun onFailure(reason: Int) = answer(problem("unavailable"))
+                },
+            )
+        } catch (_: SecurityException) {
+            answer(problem("location"))
+        } catch (_: Exception) {
+            answer(problem("unavailable"))
+        }
+    }
+
+    private fun stopHotspot() {
+        val had = network != null
+        try {
+            hotspot?.close()
+        } catch (_: Exception) {
+        }
+        hotspot = null
+        direct?.let { (manager, link) ->
+            try {
+                manager.removeGroup(link, null)
+            } catch (_: Exception) {
+            }
+        }
+        direct = null
+        network = null
+        if (had) ended()
+    }
+
+    /** The network is gone, whoever ended it: the interface is told. */
+    private fun ended() {
+        network = null
+        runOnUiThread { channel?.invokeMethod("hotspotEnded", null) }
+    }
+
+    private fun problem(kind: String): Map<String, Any?> = mapOf("problem" to kind)
+
     private companion object {
         const val PICK = 4701
         const val NOTIFY = 4702
         const val PICK_FOLDER = 4703
+        const val HOTSPOT = 4704
         const val COPIES = "picked"
 
         // As many files as the core sends at once (MAX_FILES in app/core/src/offer.rs),

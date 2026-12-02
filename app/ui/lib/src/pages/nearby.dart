@@ -11,6 +11,7 @@ import '../nearby.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'device.dart';
+import 'history.dart';
 import 'offline.dart';
 import 'radar.dart';
 
@@ -70,7 +71,7 @@ class NearbyPage extends StatelessWidget {
       final offline = nearby.status == NearbyStatus.offline;
       return Screen(
         bottomBar: bottomBar,
-        actions: const [DeviceButton()],
+        actions: const [HistoryButton()],
         children: [
           Row(
             children: [

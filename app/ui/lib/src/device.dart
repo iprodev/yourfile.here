@@ -54,6 +54,31 @@ class FolderPick {
   final bool tooMany;
 }
 
+/// A Wi-Fi network this phone made for another device to join.
+class WifiNetwork {
+  const WifiNetwork(this.name, this.password);
+
+  final String name;
+  final String password;
+
+  /// What a camera reads to join it: the way Wi-Fi networks are written in a QR code.
+  String get joinCode => 'WIFI:T:WPA;S:${_escaped(name)};P:${_escaped(password)};;';
+
+  static String _escaped(String text) => text.replaceAllMapped(RegExp(r'[\\;,:"]'), (m) => '\\${m[0]}');
+}
+
+/// Why this phone has no network of its own to offer.
+enum HotspotProblem {
+  /// The person didn't allow what Android wants before an app may make one.
+  permission,
+
+  /// Location is off in the phone's settings, which Android up to 12 wants on.
+  location,
+
+  /// The phone won't make one.
+  unavailable,
+}
+
 /// A device this one is paired with.
 class Pairing {
   const Pairing(this.key, this.name);
@@ -66,6 +91,7 @@ class Device {
   // The Android side: android/app/src/main/kotlin/…/MainActivity.kt.
   static const _channel = MethodChannel('app.yourfile.here/device');
   final _incoming = StreamController<Incoming>.broadcast();
+  final _hotspotEnded = StreamController<void>.broadcast();
   bool _listening = false;
 
   /// On a computer: files are picked by their paths, and what's received is
@@ -111,16 +137,63 @@ class Device {
 
   /// The same, for what comes while the app is open.
   Stream<Incoming> get incoming {
-    if (!_listening && Platform.isAndroid) {
-      _listening = true;
-      _channel.setMethodCallHandler((call) async {
-        if (call.method == 'incoming') {
-          final incoming = _incomingOf(call.arguments);
-          if (!incoming.isEmpty) _incoming.add(incoming);
-        }
-      });
-    }
+    _listen();
     return _incoming.stream;
+  }
+
+  /// What Android tells the app unasked: something handed to it, or its hotspot gone.
+  void _listen() {
+    if (_listening || !Platform.isAndroid) return;
+    _listening = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'incoming') {
+        final incoming = _incomingOf(call.arguments);
+        if (!incoming.isEmpty) _incoming.add(incoming);
+      } else if (call.method == 'hotspotEnded') {
+        _hotspotEnded.add(null);
+      }
+    });
+  }
+
+  /// Whether this device can make a Wi-Fi network of its own for another to
+  /// join (Connect offline): an Android phone can.
+  bool get canMakeHotspot => Platform.isAndroid;
+
+  /// Makes the network: a hotspot with no internet behind it, there for as
+  /// long as the app is open or until [stopHotspot]. Android asks the person
+  /// first. Throws a [HotspotProblem].
+  Future<WifiNetwork> startHotspot() async {
+    if (!canMakeHotspot) throw HotspotProblem.unavailable;
+    _listen();
+    Object? made;
+    try {
+      made = await _channel.invokeMethod<Object?>('hotspot');
+    } catch (_) {
+      throw HotspotProblem.unavailable;
+    }
+    if (made is Map && made['name'] is String && made['password'] is String) {
+      return WifiNetwork(made['name'] as String, made['password'] as String);
+    }
+    throw switch (made is Map ? made['problem'] : null) {
+      'permission' => HotspotProblem.permission,
+      'location' => HotspotProblem.location,
+      _ => HotspotProblem.unavailable,
+    };
+  }
+
+  Future<void> stopHotspot() async {
+    if (!canMakeHotspot) return;
+    try {
+      await _channel.invokeMethod<void>('hotspotStop');
+    } catch (_) {
+      // It ends with the app at the latest.
+    }
+  }
+
+  /// The network is gone without having been stopped here (the phone ended it).
+  Stream<void> get hotspotEnded {
+    _listen();
+    return _hotspotEnded.stream;
   }
 
   /// What a QR code says, read with the camera (or pasted instead); null if the person gives up.
@@ -283,6 +356,46 @@ class Device {
   Future<String> appearance() async => (await _settings())['appearance'] as String? ?? 'system';
 
   Future<void> setAppearance(String appearance) => _set('appearance', appearance);
+
+  /// Whether a history of what was sent and received is kept (it is unless turned off).
+  Future<bool> keepsHistory() async => (await _settings())['history'] != false;
+
+  Future<void> setKeepsHistory(bool on) => _set('history', on ? null : false);
+
+  /// The history as it was last saved: a file of its own in the app's private storage.
+  Future<List<Object?>> history() async {
+    try {
+      final saved = json.decode(await (await _historyFile()).readAsString());
+      return saved is List ? saved : const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Keeps the history; an empty one removes the file.
+  Future<void> setHistory(List<Object?> entries) async {
+    try {
+      final file = await _historyFile();
+      if (entries.isEmpty) {
+        if (await file.exists()) await file.delete();
+      } else {
+        await file.writeAsString(json.encode(entries), flush: true);
+      }
+    } catch (_) {
+      // It lasts until the app closes.
+    }
+  }
+
+  Future<File> _historyFile() async => File('${(await getApplicationSupportDirectory()).path}/history.json');
+
+  /// Whether a file is still where it was saved.
+  Future<bool> stillThere(String path) async {
+    try {
+      return await File(path).exists();
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Opens a page in the browser, or a new email. False if nothing could.
   Future<bool> open(String url) async {

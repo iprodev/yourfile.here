@@ -443,6 +443,44 @@ class FakeDevice extends Device {
   @override
   Future<void> chooseLanguage(String? code) async => language = code;
 
+  /// The hotspot this phone "makes", or why it can't; whether it's on, and
+  /// the phone ending it by itself.
+  @override
+  bool canMakeHotspot = true;
+  WifiNetwork hotspotMade = const WifiNetwork('AndroidShare_4821', 'k7;mq"2x');
+  HotspotProblem? hotspotProblem;
+  bool hotspotOn = false;
+  final hotspotGone = StreamController<void>.broadcast(sync: true);
+
+  @override
+  Future<WifiNetwork> startHotspot() async {
+    if (hotspotProblem != null) throw hotspotProblem!;
+    hotspotOn = true;
+    return hotspotMade;
+  }
+
+  @override
+  Future<void> stopHotspot() async => hotspotOn = false;
+  @override
+  Stream<void> get hotspotEnded => hotspotGone.stream;
+
+  /// The history as the app last saved it, whether one is kept, and the
+  /// saved files that aren't where they were any more.
+  List<Object?> keptHistory = const [];
+  bool historyOn = true;
+  final gone = <String>{};
+
+  @override
+  Future<bool> keepsHistory() async => historyOn;
+  @override
+  Future<void> setKeepsHistory(bool on) async => historyOn = on;
+  @override
+  Future<List<Object?>> history() async => keptHistory;
+  @override
+  Future<void> setHistory(List<Object?> entries) async => keptHistory = entries;
+  @override
+  Future<bool> stillThere(String path) async => !gone.contains(path);
+
   @override
   String version = '';
   @override

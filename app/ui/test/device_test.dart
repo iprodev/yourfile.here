@@ -46,7 +46,8 @@ void main() {
   testWidgets('this device: its name, language and how it looks', (tester) async {
     final device = FakeDevice();
     await pumpApp(tester, backend: FakeBackend(), device: device);
-    await tester.tap(find.byTooltip('This device'));
+    // The third of the app's sections.
+    await tester.tap(find.text('This device'));
     await settle(tester);
     expect(find.text('Quiet Otter'), findsOneWidget);
     expect(find.text('English'), findsOneWidget);

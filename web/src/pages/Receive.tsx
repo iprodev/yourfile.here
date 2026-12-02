@@ -6,6 +6,7 @@ import { ReceivedSheet } from '../components/Received'
 import { FilesCard, Placeholder, Slot } from '../components/Slot'
 import { formatBytes, speedAndRoute, speedometer } from '../lib/bytes'
 import { decodeLinkKey } from '../lib/crypto'
+import { offered, record } from '../lib/history'
 import { msg, t } from '../lib/i18n'
 import { LinkReceiver } from '../lib/link/receiver'
 import { Signaling, loadIceServers } from '../lib/signaling'
@@ -67,6 +68,8 @@ export function Receive({ code }: { code: string }) {
     let disposed = false
     let signaling: Signaling | null = null
     let timer = 0
+    // What's offered, for the history once it has all arrived.
+    let asked: Offer | null = null
     let retryTimer = 0
     // Set while trying again after a dropped connection.
     let retryUntil = 0
@@ -147,6 +150,7 @@ export function Receive({ code }: { code: string }) {
                   signal: (data) => signaling?.send({ type: 'signal', data }),
                   onOffer: (o) => {
                     window.clearTimeout(timer)
+                    asked = o
                     setOffer(o)
                     set('ready')
                   },
@@ -156,6 +160,8 @@ export function Receive({ code }: { code: string }) {
                   },
                   onDone: () => {
                     signaling?.close()
+                    if (asked) record({ sent: false, ...offered(asked) })
+                    asked = null
                     void (sinkRef.current?.received() ?? Promise.resolve(null)).then((got) => {
                       if (disposed) return
                       setResult(got)

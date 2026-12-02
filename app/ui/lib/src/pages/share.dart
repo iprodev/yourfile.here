@@ -6,6 +6,7 @@ import '../app.dart';
 import '../backend.dart';
 import '../device.dart';
 import '../format.dart';
+import '../history.dart';
 import '../i18n.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -44,11 +45,13 @@ class _SharePageState extends State<SharePage> {
     _started = true;
     // A link is served for as long as this page is open, in the background too.
     _device = Services.of(context).device;
+    _history = Services.of(context).history;
     _device!.busy(true, title: 'yourfile.here', text: t('A transfer is under way.'));
     _start(Services.of(context).backend);
   }
 
   Device? _device;
+  History? _history;
 
   Future<void> _start(Backend backend) async {
     try {
@@ -84,6 +87,18 @@ class _SharePageState extends State<SharePage> {
         case ShareEvent.recipient:
           final recipient = update.recipient!;
           final at = _recipients.indexWhere((r) => r.id == recipient.id);
+          final session = _session;
+          // Once for each device that got all of it.
+          if (session != null &&
+              recipient.phase == RecipientPhase.delivered &&
+              (at < 0 || _recipients[at].phase != RecipientPhase.delivered)) {
+            _history?.add(
+              sent: true,
+              names: [for (final file in session.files) file.name],
+              bytes: session.totalSize,
+              text: session.files.isEmpty,
+            );
+          }
           if (at < 0) {
             _recipients.add(recipient);
           } else {

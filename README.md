@@ -27,7 +27,7 @@ yourfile.here is an app that opens in any modern browser and can be installed li
 
 - **Home**: pick files and get a link, or scan a link's QR code. Whoever opens the link gets the files straight from your device. The link stops working when you close the app.
 - **Nearby**: every device with the app open on the same Wi-Fi shows up on its own. Tap one to send files or a text message. Devices elsewhere can join with a six-digit pairing code or a temporary room. With no internet, two devices on the same Wi-Fi or hotspot can still connect by scanning each other's QR code.
-- **This device**: your device's name, light or dark look, language, pairing, rooms, and the button to install the app.
+- **This device**: your device's name, light or dark look, language, pairing, rooms, whether a history is kept, and the button to install the app.
 - **About**: what yourfile.here is, Privacy and Terms of use (each opens as a sheet), and the version.
 
 Files never touch the server. The server only introduces the two devices to each other; the files travel directly between them, encrypted. When a direct connection is impossible, they travel encrypted through a relay (the "TURN server") that can't read them. On a slow path (far apart, or a network that loses packets) a transfer spreads over up to eight connections at once, which makes it several times faster, through the relay too.
@@ -265,7 +265,12 @@ For devices that aren't on the same network:
 With no internet (Wi-Fi without a connection, or a phone's hotspot), devices can't find each other by themselves, but they can still connect:
 
 - **Connect offline** (in **Nearby**): on one device choose **Show my code**; on the other choose **Scan a code** and point the camera at it (or **Choose a photo** of it). That device then shows a code of its own, which the first one scans with **Scan their code**. The two are connected, and each appears in the other's list as *Connected offline*, for as long as the app stays open on both. Transfers work exactly as usual, without the server, on that same connection. The app says whether the two reach each other across the network or only over the internet. The app has to have been opened once before (online), so it's saved on the device.
+- **No Wi-Fi to share** (the Android app): under **Connect offline**, **Make a hotspot** has the phone make a Wi-Fi network of its own, with no internet behind it, and shows a QR code the other device's camera joins it by (or its name and password, for the Wi-Fi settings). Once the other device has joined, connect the two as above. Android asks first for **Nearby devices** (or **Location**, before Android 13), which it requires of any app that makes a hotspot; the app never reads your location.
 - A transfer that's under way when the internet drops keeps going if the two devices are on the same network, and the device stays in the list until it finishes.
+
+### History
+
+The clock button at the top opens **History**: what this device sent and received, the newest first, under the day it happened, each with its files' names and size, the other device's name (or that it went by link), and the time. Only what arrived in full is in it, and a text is listed without what it said. The list is kept on the device and nowhere else. **Clear history** empties it, and **This device → Keep a history** turns it off, which also empties it.
 
 ### Install it as an app
 
@@ -339,6 +344,7 @@ The app speaks English, Persian (فارسی), Kurdish in both Sorani (کوردی
 - Nearby transfers need the recipient's OK, and both screens show a code that would differ if anyone interfered.
 - Connect offline and **Scan QR** use the camera (or a photo you choose) only to read a QR code, on the device. Nothing goes through the server.
 - No accounts, no tracking, no cookies, no analytics. The web server keeps no access log.
+- The history of what you sent and received is kept on your device only, without the files or a text's words, and can be cleared or turned off.
 
 The full text is in the app under **About → Privacy** and **About → Terms of use**.
 

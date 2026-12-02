@@ -8,17 +8,19 @@ What it does, with a browser or another app on the other end:
 - **Around you**: the devices on this network, paired with this one or in its room (other copies of the app on this network show up even without the server, and files between two apps go over QUIC, over the internet too when the site has a relay for apps); tap one to send it files or a message; what one sends shows the code to compare before it's accepted. Pairing and rooms are there too.
 - **Connect offline**: two devices on one Wi-Fi or hotspot with no internet find each other by scanning each other's code once, and then send as above.
 - Files are read where they are (nothing is copied before it's sent), other apps can share to it, and a transfer goes on while the app is in the background.
-- **This device**: its name, language, light or dark, its own relay (a TURN server, typed in or from a setup link or code such as YourTURN makes; alongside the site's relays, instead of them, or for everything), and About, with the site's Privacy and Terms of use.
+- **History** (the clock at the top of each section): what this device sent and received in full, the newest first, under its day; an entry opens with its files' names and, for what was received and is still where it was saved, the way to it. Kept in a file in the app's private storage (`lib/src/history.dart`), without a text's words; cleared from the page, and turned off in This device, which also clears it.
+- **This device**, the third section: its name, language, light or dark, whether a history is kept, its own relay (a TURN server, typed in or from a setup link or code such as YourTURN makes; alongside the site's relays, instead of them, or for everything), and About, with the site's Privacy and Terms of use.
 
 QR codes are read on the device by the core (`yourfile_core::qr`, rqrr) from the camera's frames (the `camera` plugin): no scanning library that reports anything to anyone. The app's own relay is reached over UDP only (`turn:`, not `?transport=tcp` or `turns:`), which is what the WebRTC library under the core supports.
 
 ```
 lib/main.dart            starts the core and the interface
 lib/src/app.dart         the app's frame: theme, language, direction, what the pages reach (Services)
-lib/src/pages/           shell (the two sections, and what the app is handed from outside), home, share,
+lib/src/pages/           shell (the three sections, and what the app is handed from outside), home, share,
                          receive, nearby (Around you), offline (Connect offline), scan (the camera),
                          device (This device), relay (its own relay), about
 lib/src/nearby.dart      nearby mode as the pages see it: devices, what's being sent, what's been offered
+lib/src/history.dart     what was sent and received, kept on the device: the list, and whether one is kept
 lib/src/names.dart       a name for this device, as the web app makes one
 lib/src/widgets.dart     Pip, the cards, pills, tiles, sheets and the QR code
 lib/src/theme.dart       the web app's colours and type
@@ -64,7 +66,8 @@ tool/build-desktop.sh                         # the app for this computer, into 
 - **A transfer in the background**: while one is under way (or a link is being shared), `TransferService` runs in the foreground with a notification, a wake lock and a Wi-Fi lock, so Android doesn't stop the app. Android 15 limits such a service to a few hours a day.
 - **Links**: `https://yourfile.here/<code>#<key>` opens in the app. Android does that without asking only when the site vouches for the app: set `ANDROID_APP_FINGERPRINTS` in the server's `.env` to the signing certificate's SHA-256 fingerprint (`keytool -list -v -keystore … | grep SHA256`; with Play App Signing, Google's fingerprint for the app as well, from the Play Console), and the server answers `/.well-known/assetlinks.json` with it.
 - **Received files** go to `Download/yourfile.here` (Android 11 and later); on Android 10 and older, to the app's own folder, from where Share hands them on.
-- **Permissions**: the camera (scanning a code), notifications (the one that says a transfer is running), and nothing for files: the picker and Downloads need none.
+- **A hotspot of the phone's own** (Connect offline, **Make a hotspot**; `lib/src/pages/hotspot.dart`, `lib/src/hotspot.dart`), for when the two devices share no Wi-Fi. `MainActivity` asks Android for a local-only hotspot (`WifiManager.startLocalOnlyHotspot`: a network with no internet behind it, whose name and password Android makes up), and where the phone won't make one, for a Wi-Fi Direct group it owns (`WifiP2pManager.createGroup`), which other devices join as the Wi-Fi network `DIRECT-…`. The page shows the network as a QR code a camera joins it by (`WIFI:T:WPA;S:…;P:…;;`), with its name and password. It lasts until it's turned off there or the app closes. The two devices then connect as on any network: Connect offline's codes with a browser, by themselves with another copy of the app. Android gives this only to an app that may look for nearby devices: it asks for **Nearby devices** from Android 13 on (declared `neverForLocation`), and for **Location** before that, where Location must also be on in the phone's settings; the app never reads a location. Compiled, and its screens tested with a fake device; **not yet tried on a phone**.
+- **Permissions**: the camera (scanning a code), notifications (the one that says a transfer is running), Nearby devices or Location (only when a hotspot is made, see above), and nothing for files: the picker and Downloads need none.
 - **Settings** (name, language, appearance, pairings, its own relay) are in a file in the app's private storage, which other apps can't read.
 - **The version** This device and About show comes from the build (`--dart-define=APP_VERSION=…`, which `tool/build-apks.sh` and the workflows pass); a build for working on it shows none.
 - **Check for updates** (This device) is only in the APKs from GitHub (`--dart-define=UPDATES=stable`, or `pre` to see pre-releases too: the APKs of a pre-release and the workflow's test builds). It asks GitHub's API for the releases when tapped, and offers the newest newer one's APK for the phone's kind of processor (or the universal one), which the browser downloads. The bundle for Google Play has no such check: Play updates the app, and apps from Play may not update themselves.
@@ -86,4 +89,4 @@ A release has `yourfile.here-<version>-android.aab` beside the APKs: the bundle 
 
 ## Not yet
 
-Making a hotspot or a Wi-Fi Direct group from inside the app (Connect offline works on a hotspot turned on in the phone's settings), a notification when something is offered while the app is in the background, and iOS.
+Two Android phones finding each other over Wi-Fi Direct with no network at all (one of them makes a hotspot instead, as above), carrying on a transfer after the app was closed in the middle of it (a connection that drops comes back by itself for up to two minutes, and the transfer goes on from where it was), a notification when something is offered while the app is in the background, and iOS.

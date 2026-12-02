@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'backend.dart';
 import 'device.dart';
 import 'format.dart';
+import 'history.dart';
 import 'i18n.dart';
 import 'names.dart';
 
@@ -64,11 +65,15 @@ class DeviceEntry {
 
 /// What's being sent to a device, as it stands.
 class Outgoing {
-  Outgoing(this.sid, {required this.isText});
+  Outgoing(this.sid, {required this.isText, this.to = '', this.names = const []});
 
   /// The transfer's id; empty when it never started.
   final String sid;
   final bool isText;
+
+  /// The device's name and the files' names, for the history once it's delivered.
+  final String to;
+  final List<String> names;
   TransferState? state;
 
   /// Why it never started.
@@ -97,6 +102,9 @@ class Request {
   String folder = '';
   List<String> saved = const [];
 
+  /// It's in the history.
+  bool noted = false;
+
   String get sid => request.sid;
   bool get isMessage => request.files.isEmpty;
 }
@@ -122,10 +130,13 @@ extension Finished on TransferPhase {
 }
 
 class NearbyController extends ChangeNotifier {
-  NearbyController({required this.backend, required this.device, required this.kind});
+  NearbyController({required this.backend, required this.device, required this.kind, this.history});
 
   final Backend backend;
   final Device device;
+
+  /// Where what's delivered and what arrives in full is noted.
+  final History? history;
 
   /// `mobile` or `tablet`.
   final String kind;
@@ -236,6 +247,15 @@ class NearbyController extends ChangeNotifier {
     if (state.outgoing) {
       final sent = outgoing[_deviceOf[state.sid]];
       if (sent == null || sent.sid != state.sid) return;
+      if (state.phase == TransferPhase.done && sent.state?.phase != TransferPhase.done) {
+        history?.add(
+          sent: true,
+          peer: sent.to,
+          names: sent.names,
+          bytes: state.total,
+          text: sent.isText,
+        );
+      }
       sent.state = state;
       if (state.phase == TransferPhase.moving) {
         sent.rate = (_speeds[state.sid] ??= Speedometer()).add(state.arrived);
@@ -257,6 +277,11 @@ class NearbyController extends ChangeNotifier {
         request.written = state.total;
         // A message has nothing to save: it stays as it is, to be read.
         if (!request.isMessage) request.phase = RequestPhase.done;
+        // Files are noted once it's known where they went (_onSaved, which follows).
+        if (request.isMessage && !request.noted) {
+          request.noted = true;
+          history?.add(sent: false, peer: request.request.name, text: true);
+        }
       case TransferPhase.failed:
         request.problem = state.problem ?? TransferProblem.failed;
         request.phase = RequestPhase.failed;
@@ -270,7 +295,17 @@ class NearbyController extends ChangeNotifier {
 
   void _onSaved(String sid, List<String> saved) {
     for (final request in requests) {
-      if (request.sid == sid) request.saved = saved;
+      if (request.sid != sid) continue;
+      request.saved = saved;
+      if (request.noted) continue;
+      request.noted = true;
+      history?.add(
+        sent: false,
+        peer: request.request.name,
+        names: [for (final file in request.request.files) file.name],
+        bytes: request.request.total,
+        saved: saved,
+      );
     }
   }
 
@@ -297,7 +332,12 @@ class NearbyController extends ChangeNotifier {
       final sid = to.offline != null
           ? await to.offline!.send(items: items, text: text)
           : await _session!.send(to.id, items: items, text: text);
-      outgoing[to.id] = Outgoing(sid, isText: items.isEmpty);
+      outgoing[to.id] = Outgoing(
+        sid,
+        isText: items.isEmpty,
+        to: to.name,
+        names: [for (final item in items) item.name.isEmpty ? baseNameOf(item.path) : item.name],
+      );
       _deviceOf[sid] = to.id;
     } on ShareProblem catch (problem) {
       outgoing[to.id] = Outgoing('', isText: items.isEmpty)..unsent = problem;

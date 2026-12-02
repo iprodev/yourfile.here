@@ -3,6 +3,7 @@ import { AboutSheet, type AboutPage, isAboutPage } from '../components/AboutPage
 import { AboutTab } from '../components/AboutTab'
 import { AppShell, type Tab, TabBar } from '../components/AppShell'
 import { DevicePanel } from '../components/DevicePanel'
+import { HistoryButton, HistorySheet } from '../components/History'
 import { Icon, type IconName } from '../components/Icon'
 import { InstallGuide } from '../components/InstallGuide'
 import { Modal } from '../components/Modal'
@@ -41,6 +42,7 @@ export function Home() {
   const [shared, setShared] = useState<Shared | null>(null)
   const [composeFor, setComposeFor] = useState<NearbyPeer | null>(null)
   const [draft, setDraft] = useState('')
+  const [historyOpen, setHistoryOpen] = useState(false)
   const share = useShare(shared)
   const nearby = useNearby()
   const { offer: offerInstall, install } = useInstall()
@@ -123,6 +125,7 @@ export function Home() {
         <span className={`chip__dot chip__dot--${nearby.status}`} aria-hidden="true" />
         <span className="chip__label">{nearby.myName}</span>
       </button>
+      <HistoryButton onOpen={() => setHistoryOpen(true)} />
     </>
   )
 
@@ -144,6 +147,14 @@ export function Home() {
       {tab === 'device' && <DevicePanel nearby={nearby} />}
       {tab === 'about' && <AboutTab />}
       <AboutSheet page={page} onClose={closePage} onOpen={openPage} />
+      <HistorySheet
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        onSettings={() => {
+          setHistoryOpen(false)
+          go('device')
+        }}
+      />
 
       <IncomingDialog request={nearby.incoming} nearby={nearby} />
       <InstallGuide />

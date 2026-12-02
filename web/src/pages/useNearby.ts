@@ -10,13 +10,14 @@ import {
   savePairings,
 } from '../lib/nearby/identity'
 import { asciiDigits, speedometer } from '../lib/bytes'
+import { offered, record } from '../lib/history'
 import { LobbyClient, type LobbyStatus, type NearbyPeer } from '../lib/nearby/lobby'
 import { type OfflineLink, offlineIceServers } from '../lib/nearby/offline'
 import { type DirectFix, type NearbySignal, NearbySession, type SessionError } from '../lib/nearby/session'
 import { type Route, allowLocalAddresses } from '../lib/rtc'
 import { type SignalData, loadIceServers } from '../lib/signaling'
 import type { OutgoingPhase } from '../lib/transfer/outgoing'
-import { type Offer, totalSize } from '../lib/transfer/protocol'
+import { type Offer, entryOf, totalSize } from '../lib/transfer/protocol'
 import { type Received, type Sink, chooseSink } from '../lib/transfer/sinks'
 import { msg, t } from '../lib/i18n'
 import type { LaneSignal } from '../lib/transfer/lanes'
@@ -201,6 +202,8 @@ export function useNearby() {
         const speed = speedometer()
         // The route is known before the request is on screen.
         let known: { route?: Route; fix?: DirectFix } = {}
+        // What's offered, for the history once it has all arrived.
+        let asked: Offer | null = null
         const session = new NearbySession({
           role: 'receiver',
           sid,
@@ -214,6 +217,7 @@ export function useNearby() {
           },
           onReconnecting: (reconnecting) => patchRequest(sid, { reconnecting }),
           onRequest: (code, offer) => {
+            asked = offer
             setRequests((prev) =>
               prev.filter((r) => r.phase === 'asking' || r.phase === 'saving' || r.phase === 'message').length >=
               MAX_WAITING_REQUESTS
@@ -236,6 +240,8 @@ export function useNearby() {
           onProgress: (written, arrived) => patchRequest(sid, { received: written, arrived, rate: speed(arrived) }),
           onDone: () => {
             forget(sid, 2000)
+            if (asked) record({ sent: false, peer: fromName, ...offered(asked) })
+            asked = null
             const sink = sinks.current.get(sid)
             sinks.current.delete(sid)
             // A message has nothing to read back; files are ready to show.
@@ -369,6 +375,10 @@ export function useNearby() {
         onRoute: (r, fix) => patchOutgoing(peerId, sid, { route: r, fix }),
         onReconnecting: (reconnecting) => patchOutgoing(peerId, sid, { reconnecting }),
         onProgress: (p) => {
+          if (p.phase === 'delivered') {
+            const to = peersRef.current.find((peer) => peer.id === peerId) ?? lastSeen.current.get(peerId)
+            record({ sent: true, peer: to?.name, ...offered({ files: files.map(entryOf), text }) })
+          }
           if (p.phase === 'delivered' || p.phase === 'declined' || p.phase === 'failed') finish({ ...p })
           else patchOutgoing(peerId, sid, { ...p, rate: p.phase === 'sending' ? speed(p.arrived) : undefined })
         },

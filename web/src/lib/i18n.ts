@@ -34,6 +34,8 @@ let catalog: Catalog = {}
 let numbers = new Intl.NumberFormat('en')
 let tenths = new Intl.NumberFormat('en', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 let plurals = new Intl.PluralRules('en')
+let days = new Intl.DateTimeFormat('en', { dateStyle: 'medium' })
+let clocks = new Intl.DateTimeFormat('en', { timeStyle: 'short' })
 let version = 0
 const listeners = new Set<() => void>()
 
@@ -85,6 +87,8 @@ export async function setLang(next: Lang): Promise<void> {
     new Intl.NumberFormat('en', { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
   )
   plurals = safe(() => new Intl.PluralRules(intl), new Intl.PluralRules('en'))
+  days = safe(() => new Intl.DateTimeFormat(intl, { dateStyle: 'medium' }), new Intl.DateTimeFormat('en', { dateStyle: 'medium' }))
+  clocks = safe(() => new Intl.DateTimeFormat(intl, { timeStyle: 'short' }), new Intl.DateTimeFormat('en', { timeStyle: 'short' }))
   const root = document.documentElement
   root.lang = next
   root.dir = LANGUAGES[next].dir
@@ -118,6 +122,16 @@ export function useLang(): Lang {
 /** A number written the language's way (Persian digits in Persian, say); `tenth` keeps one decimal. */
 export function num(n: number, tenth = false): string {
   return (tenth ? tenths : numbers).format(n)
+}
+
+/** A day written the language's way (in Persian, by the calendar Persian goes by). */
+export function day(at: number): string {
+  return days.format(at)
+}
+
+/** A time of day written the language's way. */
+export function clock(at: number): string {
+  return clocks.format(at)
 }
 
 /** The language's comma between two parts of a phrase (", " or "، "). */

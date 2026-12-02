@@ -90,6 +90,13 @@ class _ReceivePageState extends State<ReceivePage> {
         case ReceiveEvent.reconnected:
           _reconnecting = false;
         case ReceiveEvent.done:
+          Services.of(context).history.add(
+            sent: false,
+            names: [for (final file in _files) file.name],
+            bytes: _total,
+            text: _files.isEmpty,
+            saved: update.saved,
+          );
           _saved = update.saved;
           _written = _total;
           _phase = _Phase.done;

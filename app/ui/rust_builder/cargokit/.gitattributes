@@ -1,0 +1,2 @@
+# Windows reads its batch files line by line only with its own line endings.
+*.cmd text eol=crlf

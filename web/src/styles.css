@@ -1176,6 +1176,19 @@ a {
   color: var(--on-green);
 }
 
+/* A round one with an icon alone (History). */
+.chip--icon {
+  flex: none;
+  justify-content: center;
+  width: 2.5rem;
+  padding: 0;
+}
+
+.chip--icon .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
 .field {
   width: 100%;
   min-width: 0;
@@ -2405,6 +2418,153 @@ a {
 .panel-section > :last-child,
 .panel-section .stack > :last-child {
   margin-bottom: 0;
+}
+
+/* A setting that's on or off */
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.switch__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.switch__track {
+  position: relative;
+  flex: none;
+  width: 3rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  background: var(--field-border);
+  transition: background 150ms ease;
+}
+
+.switch__track::after {
+  content: '';
+  position: absolute;
+  top: 0.1875rem;
+  inset-inline-start: 0.1875rem;
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: inset-inline-start 150ms ease;
+}
+
+.switch__input:checked + .switch__track {
+  background: var(--green);
+}
+
+.switch__input:checked + .switch__track::after {
+  inset-inline-start: 1.4375rem;
+}
+
+.switch__input:focus-visible + .switch__track {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* History: what was sent and received, under the day it happened */
+.history__day + .history__day {
+  margin-top: 1.25rem;
+}
+
+.history__date {
+  margin: 0 0 0.5rem;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.history__list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history__row {
+  border-radius: 1.125rem;
+  background: var(--surface);
+}
+
+.history__line {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0.875rem;
+  list-style: none;
+}
+
+summary.history__line {
+  cursor: pointer;
+}
+
+summary.history__line::-webkit-details-marker {
+  display: none;
+}
+
+.history__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.8125rem;
+  color: #101511;
+}
+
+.history__icon--sent {
+  background: var(--tile-peach);
+}
+
+.history__icon--received {
+  background: var(--tile-mint);
+}
+
+.history__text {
+  display: grid;
+  min-width: 0;
+  gap: 0.0625rem;
+}
+
+.history__title {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.history__who,
+.history__meta {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+.history__names {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0 0.875rem 0.875rem 4.125rem;
+  font-size: 0.875rem;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+[dir='rtl'] .history__names {
+  padding: 0 4.125rem 0.875rem 0.875rem;
+}
+
+.history__clear {
+  margin-top: 1.25rem;
 }
 
 .advanced__summary {

@@ -4,6 +4,7 @@ import { LANGUAGES, type Lang, chooseLang, chosenLang, detectLang, msg, t, useLa
 import { useInstall } from '../lib/pwa'
 import { type ThemePref, useThemePref } from '../lib/theme'
 import type { Nearby } from '../pages/useNearby'
+import { HistorySetting } from './History'
 import { OwnRelaySection } from './OwnRelay'
 
 function useCountdown(until: number | null): string {
@@ -239,6 +240,8 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
           <p className="muted">{t('This browser can’t install apps. Chrome, Edge and Safari can.')}</p>
         )}
       </section>
+
+      <HistorySetting />
 
       <OwnRelaySection />
     </div>

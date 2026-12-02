@@ -67,6 +67,12 @@ void main() {
     expect(find.textContaining('Sending 37%, 1.2 MB of 3.2 MB'), findsOneWidget);
     expect(find.text('Delivered'), findsOneWidget);
     await shot(tester, 'share-recipients');
+    // The one that got all of it is in the history, once, however often it's said.
+    backend.sharing!.recipient('p2', RecipientPhase.delivered, confirmed: 3355443);
+    await tester.pump();
+    expect(device.keptHistory, [
+      {'at': isA<int>(), 'sent': true, 'names': ['Trip photos.zip'], 'files': 1, 'bytes': 3355443},
+    ]);
 
     await tester.tap(find.text('QR code'));
     await settle(tester);
@@ -160,6 +166,17 @@ void main() {
     await shot(tester, 'receive-done');
     await tester.tap(find.text('Share'));
     expect(device.sharedFiles, ['/storage/Download/yourfile.here/Trip photos.zip']);
+    // And in the history, with where it went.
+    expect(device.keptHistory, [
+      {
+        'at': isA<int>(),
+        'sent': false,
+        'names': ['Trip photos.zip'],
+        'files': 1,
+        'bytes': 3355443,
+        'saved': ['/storage/Download/yourfile.here/Trip photos.zip'],
+      },
+    ]);
   });
 
   testWidgets('receive: several files, a text alone, and what can go wrong', (tester) async {
@@ -265,7 +282,7 @@ void main() {
     final device = FakeDevice();
     await pumpApp(tester, backend: FakeBackend(), device: device);
     // In This device, from the first screen.
-    await tester.tap(find.byTooltip('This device'));
+    await tester.tap(find.text('This device'));
     await settle(tester);
     await tester.tap(find.text('Language'));
     await settle(tester);

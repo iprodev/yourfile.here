@@ -8,30 +8,17 @@ import '../theme.dart';
 import '../updates.dart';
 import '../widgets.dart';
 import 'about.dart';
+import 'history.dart';
 import 'relay.dart';
 
-/// The button on the first screens that opens This device.
-class DeviceButton extends StatelessWidget {
-  const DeviceButton({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    return IconButton(
-      onPressed: () =>
-          Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DevicePage())),
-      icon: const Icon(Icons.tune),
-      tooltip: t('This device'),
-      color: p.ink,
-      style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(40, 40)),
-    );
-  }
-}
-
-/// This device: its name among the others, how the app looks and reads, its
-/// own relay, and what yourfile.here is.
+/// This device, the app's third section: its name among the others, how the
+/// app looks and reads, whether a history is kept, its own relay, and what
+/// yourfile.here is.
 class DevicePage extends StatefulWidget {
-  const DevicePage({super.key});
+  const DevicePage({super.key, this.bottomBar});
+
+  /// The app's sections, when this is one of them.
+  final Widget? bottomBar;
 
   @override
   State<DevicePage> createState() => _DevicePageState();
@@ -101,8 +88,11 @@ class _DevicePageState extends State<DevicePage> {
       shape: const StadiumBorder(),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
     );
+    final history = services.history;
     return Screen(
-      back: true,
+      back: widget.bottomBar == null,
+      bottomBar: widget.bottomBar,
+      actions: const [HistoryButton()],
       children: [
         Text(t('This device'), style: type(30, 800, color: p.ink, spacing: -0.8)),
         const SizedBox(height: 16),
@@ -129,6 +119,30 @@ class _DevicePageState extends State<DevicePage> {
         ),
         const SizedBox(height: 8),
         Text(t('Automatic follows your device: light during the day, dark at night if it’s set that way.'), style: hint),
+        const SizedBox(height: 22),
+        Text(t('History'), style: heading),
+        const SizedBox(height: 10),
+        ListenableBuilder(
+          listenable: history,
+          builder: (context, _) => Material(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(24),
+            clipBehavior: Clip.antiAlias,
+            child: SwitchListTile(
+              value: history.on,
+              onChanged: history.setOn,
+              title: Text(t('Keep a history'), style: type(16, 700, color: p.ink)),
+              activeThumbColor: Brand.onGreen,
+              activeTrackColor: Brand.green,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          t('A list of what you sent and received, kept on this device only. Turning it off clears it.'),
+          style: hint,
+        ),
         const SizedBox(height: 22),
         Text(t('Advanced'), style: heading),
         const SizedBox(height: 10),
