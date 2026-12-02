@@ -220,7 +220,7 @@ void main() {
     backend.near.add(NearbyEvent.status, status: NearbyStatus.online);
     backend.near.add(NearbyEvent.devices, devices: [desk]);
     await settle(tester);
-    // On the other section when it comes: the app brings it to the front.
+    // On the other section when it comes: it comes up in a sheet over it.
     expect(find.text('Your file.'), findsOneWidget);
     backend.near.add(
       NearbyEvent.request,
@@ -234,6 +234,7 @@ void main() {
     );
     await settle(tester);
     expect(find.textContaining('wants to send you 2 files'), findsOneWidget);
+    expect(find.text('Your file.'), findsOneWidget);
     expect(find.text('482 913'), findsOneWidget);
     expect(find.textContaining('show the same code?'), findsOneWidget);
     expect(find.text('${formatBytes(4194304)} in total'), findsOneWidget);
@@ -296,6 +297,67 @@ void main() {
     );
     await settle(tester);
     expect(find.text('The connection didn’t verify, so nothing was saved.'), findsOneWidget);
+  });
+
+  testWidgets('a folder for a device, with its files by their paths in it', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice()..folder = ['Trip/Day 1/beach.raw', 'Trip/plan.txt'];
+    await around(tester, backend, device);
+    await tester.tap(find.byTooltip('Send a folder to Desk'));
+    await settle(tester);
+    final (to, items, _) = backend.near.sent['sid1']!;
+    expect(to, 'd1');
+    expect([for (final item in items) item.name], ['Trip/Day 1/beach.raw', 'Trip/plan.txt']);
+
+    // One with more in it than can go at once says so, and nothing goes.
+    device.folderTooBig = true;
+    await tester.tap(find.byTooltip('Send a folder to Red Owl'));
+    await settle(tester);
+    expect(find.text('Too many files at once. Zip them first.'), findsOneWidget);
+    expect(backend.near.sent.keys, ['sid1']);
+  });
+
+  testWidgets('the sheet for what’s offered: put away is a no, saving stays, and the next one follows', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice();
+    await pumpApp(tester, backend: backend, device: device);
+    backend.near.add(NearbyEvent.status, status: NearbyStatus.online);
+    backend.near.add(NearbyEvent.devices, devices: [desk]);
+    await settle(tester);
+    const one = [OfferedFile(name: 'a.zip', size: 9, mime: '')];
+    backend.near.add(NearbyEvent.request, request: request('q1', files: one, code: '111 111'));
+    backend.near.add(NearbyEvent.request, request: request('q2', files: one, code: '222 222'));
+    await settle(tester);
+    // One at a time: the first that came.
+    expect(find.text('111 111'), findsOneWidget);
+    expect(find.text('222 222'), findsNothing);
+
+    // A tap beside the sheet puts it away: that's a no, and the next comes up.
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    expect(backend.near.declined, ['q1']);
+    expect(find.text('222 222'), findsOneWidget);
+
+    // While it's being saved, it stays; Cancel stops it.
+    await tester.tap(find.text('Accept'));
+    await settle(tester);
+    backend.near.add(
+      NearbyEvent.transfer,
+      transfer: transferState('q2', phase: TransferPhase.moving, outgoing: false, moved: 3, total: 9),
+    );
+    await settle(tester);
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    expect(find.text('Cancel'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(backend.near.cancelled, ['q2']);
+    expect(find.text('Cancel'), findsNothing);
+    expect(find.textContaining('wants to send you'), findsNothing);
+    // And the page under it is there to use again.
+    await tester.tap(find.text('Around you'));
+    await settle(tester);
+    expect(find.text('Desk'), findsWidgets);
   });
 
   testWidgets('pairing with a code, and a room', (tester) async {

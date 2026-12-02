@@ -44,6 +44,15 @@ class Incoming {
   bool get isEmpty => link == null && items.isEmpty && (text == null || text!.isEmpty);
 }
 
+/// What's in a folder the person picked to send: its files, each named by its
+/// path from the folder up. `tooMany`: it holds more than can go at once.
+class FolderPick {
+  const FolderPick(this.items, {this.tooMany = false});
+
+  final List<SendItem> items;
+  final bool tooMany;
+}
+
 /// A device this one is paired with.
 class Pairing {
   const Pairing(this.key, this.name);
@@ -64,6 +73,15 @@ class Device {
   Future<List<SendItem>> pickFiles() async {
     if (!Platform.isAndroid) return const [];
     return _items(await _channel.invokeMethod<Object?>('pick'));
+  }
+
+  /// A folder the person picks to send, with everything in it; nothing if
+  /// they pick none.
+  Future<FolderPick> pickFolder() async {
+    if (!Platform.isAndroid) return const FolderPick([]);
+    final picked = await _channel.invokeMethod<Object?>('pickFolder');
+    if (picked is! Map) return const FolderPick([]);
+    return FolderPick(_items(picked['items']), tooMany: picked['tooMany'] == true);
   }
 
   /// What the app was opened with: a link that was tapped, or what another app shared to it.

@@ -14,8 +14,9 @@ import 'device.dart';
 import 'offline.dart';
 import 'radar.dart';
 
-/// Around you: the devices this one can send to, what they've offered it, and
-/// the other ways to be in sight (a connection with no server, pairing, a room).
+/// Around you: the devices this one can send to, and the other ways to be in
+/// sight (a connection with no server, pairing, a room). What a device offers
+/// this one comes up in a sheet, over whatever is on screen (request.dart).
 class NearbyPage extends StatelessWidget {
   const NearbyPage({super.key, required this.nearby, this.pending, this.onSent, this.bottomBar});
 
@@ -35,6 +36,20 @@ class NearbyPage extends StatelessWidget {
     }
     final items = await Services.of(context).device.pickFiles();
     if (items.isNotEmpty) await nearby.sendTo(to, items: items);
+  }
+
+  /// A folder for a device, with everything in it.
+  Future<void> _sendFolder(BuildContext context, DeviceEntry to) async {
+    nearby.clear(to);
+    final messenger = ScaffoldMessenger.of(context);
+    final picked = await Services.of(context).device.pickFolder();
+    if (picked.tooMany) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(t('Too many files at once. Zip them first.'))));
+    } else if (picked.items.isNotEmpty) {
+      await nearby.sendTo(to, items: picked.items);
+    }
   }
 
   Future<void> _message(BuildContext context, DeviceEntry to) async {
@@ -68,10 +83,6 @@ class NearbyPage extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          for (final request in nearby.requests) ...[
-            _RequestCard(nearby: nearby, request: request),
-            const SizedBox(height: 12),
-          ],
           if (pending != null) ...[
             Note(
               pending!.items.isEmpty
@@ -101,6 +112,8 @@ class NearbyPage extends StatelessWidget {
                 device: device,
                 sent: nearby.outgoing[device.id],
                 onSend: () => _send(context, device),
+                // What another app shared is what goes: no folder beside it.
+                onFolder: pending == null ? () => _sendFolder(context, device) : null,
                 onMessage: () => _message(context, device),
                 onStop: () => nearby.stop(device),
               ),
@@ -184,11 +197,19 @@ class _Row extends StatelessWidget {
 
 /// One device: tap it to send files, or its Message button to send a text.
 class _DeviceTile extends StatelessWidget {
-  const _DeviceTile({required this.device, this.sent, required this.onSend, required this.onMessage, required this.onStop});
+  const _DeviceTile({
+    required this.device,
+    this.sent,
+    required this.onSend,
+    this.onFolder,
+    required this.onMessage,
+    required this.onStop,
+  });
 
   final DeviceEntry device;
   final Outgoing? sent;
   final VoidCallback onSend;
+  final VoidCallback? onFolder;
   final VoidCallback onMessage;
   final VoidCallback onStop;
 
@@ -274,8 +295,8 @@ class _DeviceTile extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(
                             [device.type, device.how].where((s) => s.isNotEmpty).join(' · '),
-                            style: type(13.5, 500, color: p.inkFaint),
-                            maxLines: 1,
+                            style: type(13.5, 500, color: p.inkFaint, height: 1.25),
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ],
@@ -284,13 +305,21 @@ class _DeviceTile extends StatelessWidget {
                   ),
                   if (active)
                     IconButton(onPressed: onStop, icon: const Icon(Icons.close), tooltip: t('Cancel'), color: p.ink)
-                  else
+                  else ...[
+                    if (onFolder != null)
+                      IconButton(
+                        onPressed: onFolder,
+                        icon: const Icon(Icons.folder_outlined),
+                        tooltip: t('Send a folder to {name}', {'name': device.name}),
+                        color: p.ink,
+                      ),
                     IconButton(
                       onPressed: onMessage,
                       icon: const Icon(Icons.chat_bubble_outline),
                       tooltip: t('Send a message to {name}', {'name': device.name}),
                       color: p.ink,
                     ),
+                  ],
                 ],
               ),
               if (status.isNotEmpty) ...[
@@ -309,179 +338,6 @@ class _DeviceTile extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// What a device offered: the code to compare, what it is, and the answer;
-/// then how saving it goes, and where it went.
-class _RequestCard extends StatelessWidget {
-  const _RequestCard({required this.nearby, required this.request});
-
-  final NearbyController nearby;
-  final Request request;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    final r = request.request;
-    final name = isolate(r.name.isEmpty ? t('A nearby device') : r.name);
-    final files = r.files;
-    final body = type(15, 450, color: p.inkSoft, height: 1.4);
-    final String title;
-    if (request.phase == RequestPhase.done) {
-      title = files.length == 1 ? t('Your file is here.') : t('Your {n} files are here.', {'n': files.length});
-    } else if (request.isMessage) {
-      title = t('Message from {name}', {'name': name});
-    } else if (files.length == 1) {
-      title = t('{name} wants to send you a file', {'name': name});
-    } else {
-      title = t('{name} wants to send you {n} files', {'name': name, 'n': files.length});
-    }
-    final fraction = r.total == 0 ? 0.0 : (request.written / r.total).clamp(0.0, 1.0);
-    return Container(
-      decoration: BoxDecoration(
-        color: p.bg,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: p.ink, width: 1.5),
-      ),
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(title, style: type(20, 750, color: p.ink, spacing: -0.3, height: 1.2)),
-          if (request.phase == RequestPhase.asking) ...[
-            const SizedBox(height: 12),
-            // The code alone, left to right whatever the language: read aloud
-            // on both devices, it has to be the same.
-            Semantics(
-              label: t('Code {code}', {'code': r.code}),
-              excludeSemantics: true,
-              child: Text(
-                r.code,
-                textDirection: TextDirection.ltr,
-                textAlign: TextAlign.center,
-                style: type(34, 800, color: p.ink, spacing: 2),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '${t('Does {name}’s screen show the same code?', {'name': name})} ${t('If the codes differ, decline.')}',
-              style: body,
-            ),
-          ],
-          if (r.text != null && r.text!.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Container(
-              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(18)),
-              padding: const EdgeInsets.all(14),
-              child: SelectableText(r.text!, style: type(16, 450, color: p.ink, height: 1.4)),
-            ),
-          ],
-          if (files.isNotEmpty && request.phase != RequestPhase.done) ...[
-            const SizedBox(height: 12),
-            for (final file in files.take(3))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        isolate(file.name),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: type(15, 600, color: p.ink),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(formatBytes(file.size), style: type(14, 500, color: p.inkFaint)),
-                  ],
-                ),
-              ),
-            if (files.length > 3) Text(t('and {n} more', {'n': files.length - 3}), style: type(14, 500, color: p.inkFaint)),
-            if (files.length > 1)
-              Text(t('{size} in total', {'size': formatBytes(r.total)}), style: type(14, 500, color: p.inkFaint)),
-          ],
-          ...switch (request.phase) {
-            RequestPhase.asking => [
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: request.isMessage
-                    ? [
-                        Pill(
-                          t('Copy text'),
-                          kind: PillKind.green,
-                          icon: Icons.copy,
-                          onPressed: () => Services.of(context).device.copy(r.text ?? ''),
-                        ),
-                        Pill(t('Close'), kind: PillKind.line, onPressed: () => nearby.dismiss(request)),
-                      ]
-                    : [
-                        Pill(t('Accept'), kind: PillKind.green, onPressed: () => nearby.accept(request)),
-                        Pill(t('Decline'), kind: PillKind.line, onPressed: () => nearby.decline(request)),
-                      ],
-              ),
-            ],
-            RequestPhase.saving => [
-              const SizedBox(height: 14),
-              Meter(fraction, label: t('Download progress')),
-              const SizedBox(height: 6),
-              Text(
-                request.reconnecting
-                    ? t('The connection dropped. Reconnecting… It carries on where it stopped.')
-                    : [
-                        t('{percent}%, {done} of {total}', {
-                          'percent': (fraction * 100).floor(),
-                          'done': formatBytes(request.written),
-                          'total': formatBytes(r.total),
-                        }),
-                        speedAndTime(request.rate, r.total - request.written),
-                      ].where((s) => s.isNotEmpty).join(' · '),
-                style: type(14, 500, color: p.inkFaint, height: 1.35),
-              ),
-              const SizedBox(height: 12),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Pill(t('Cancel'), kind: PillKind.line, onPressed: () => nearby.decline(request)),
-              ),
-            ],
-            RequestPhase.done => [
-              const SizedBox(height: 6),
-              Text(t('Saved in {folder}.', {'folder': isolate(request.folder)}), style: body),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (request.saved.isNotEmpty)
-                    Pill(
-                      t('Share'),
-                      kind: PillKind.green,
-                      icon: Icons.ios_share,
-                      onPressed: () => Services.of(context).device.shareFiles(request.saved),
-                    ),
-                  Pill(t('Close'), kind: PillKind.line, onPressed: () => nearby.dismiss(request)),
-                ],
-              ),
-            ],
-            RequestPhase.failed => [
-              const SizedBox(height: 10),
-              Text(switch (request.problem) {
-                TransferProblem.tampered => t('The connection didn’t verify, so nothing was saved.'),
-                null => t('Couldn’t save the files on this device.'),
-                _ => t('The connection to {name} dropped before the files finished.', {'name': name}),
-              }, style: type(15, 600, color: p.alert, height: 1.4)),
-              const SizedBox(height: 12),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Pill(t('Close'), kind: PillKind.line, onPressed: () => nearby.dismiss(request)),
-              ),
-            ],
-          },
-        ],
       ),
     );
   }

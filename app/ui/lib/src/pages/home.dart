@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../backend.dart';
+import '../device.dart';
 import '../i18n.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -37,6 +38,30 @@ class _HomePageState extends State<HomePage> {
     setState(() => _picking = false);
     if (items.isEmpty) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SharePage(items: items)));
+    await services.device.forgetPicked();
+  }
+
+  /// A folder, with everything in it.
+  Future<void> _chooseFolder() async {
+    if (_picking) return;
+    setState(() => _picking = true);
+    final services = Services.of(context);
+    var picked = const FolderPick([]);
+    try {
+      picked = await services.device.pickFolder();
+    } catch (_) {
+      // Nothing picked.
+    }
+    if (!mounted) return;
+    setState(() => _picking = false);
+    if (picked.tooMany) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(t('Too many files at once. Zip them first.'))));
+      return;
+    }
+    if (picked.items.isEmpty) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SharePage(items: picked.items)));
     await services.device.forgetPicked();
   }
 
@@ -140,6 +165,7 @@ class _HomePageState extends State<HomePage> {
                 runSpacing: 8,
                 children: [
                   Pill(t('Choose files'), onPressed: _picking ? null : _chooseFiles),
+                  Pill(t('Folder'), kind: PillKind.outline, onPressed: _picking ? null : _chooseFolder),
                   Pill(t('Text'), kind: PillKind.outline, onPressed: _writeText),
                 ],
               ),

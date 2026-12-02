@@ -10,7 +10,7 @@ import {
 } from '../crypto'
 import { PeerLink } from '../rtc'
 import { SerialQueue, type SignalData } from '../signaling'
-import { wireFor } from '../transfer/channel'
+import { afterOpening, wireFor } from '../transfer/channel'
 import { LANE_DELAY_MS, LaneDialer, type LaneSignal, MAX_LANES, isLaneSignal, wantsLanes } from '../transfer/lanes'
 import { Outgoing } from '../transfer/outgoing'
 import { Frame, frame } from '../transfer/protocol'
@@ -58,7 +58,8 @@ export class LinkPeer {
     this.link.onRecovering = (reconnecting) => this.update({ reconnecting })
     this.dc = this.link.pc.createDataChannel('file', { ordered: true })
     this.dc.binaryType = 'arraybuffer'
-    this.dc.onopen = () => this.inbox.push(() => this.handshake())
+    // This side made the channel: its Hello goes a moment after it opens (see afterOpening).
+    this.dc.onopen = () => afterOpening(this.dc, () => this.inbox.push(() => this.handshake()))
     this.dc.onmessage = (e) => this.inbox.push(() => this.outgoing?.receive(e.data))
     // Once connected, the data channel is the source of truth: a close here
     // means the recipient went away.

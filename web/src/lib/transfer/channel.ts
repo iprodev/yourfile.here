@@ -27,6 +27,25 @@ export interface Wire {
 
 export const LOW_WATER = 1024 * 1024
 
+/**
+ * How long the side that made a channel waits, once it's open, before its
+ * first message on it. A browser puts "open this channel" and a message
+ * written at once into one packet. The app's WebRTC driver hands such a
+ * message out before it has the channel to give it to, and drops it (it says
+ * "Failed to get data_channel"): the transfer then never starts, about one
+ * time in four through a relay, and the sender says it couldn't connect. A
+ * moment later the message travels in a packet of its own, after the channel
+ * is there.
+ */
+export const FIRST_MS = 100
+
+/** Runs `first` once the channel this side made has been open for a moment (FIRST_MS), if it still is. */
+export function afterOpening(dc: RTCDataChannel, first: () => void): void {
+  setTimeout(() => {
+    if (dc.readyState === 'open') first()
+  }, FIRST_MS)
+}
+
 /** RTCDataChannel.send has one overload per type, so a union needs a branch. */
 export function sendOn(dc: RTCDataChannel, data: ArrayBuffer | Bytes): void {
   if (data instanceof ArrayBuffer) dc.send(data)

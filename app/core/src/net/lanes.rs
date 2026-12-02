@@ -459,7 +459,12 @@ impl Actor {
             while let Some(event) = dc.poll().await {
                 match event {
                     DataChannelEvent::OnOpen => {
-                        let _ = inputs.send(In::Opened(id, generation));
+                        // Parts go on it a moment after it opens (FIRST_FRAME_AFTER).
+                        let inputs = inputs.clone();
+                        tokio::spawn(async move {
+                            tokio::time::sleep(crate::net::peer::FIRST_FRAME_AFTER).await;
+                            let _ = inputs.send(In::Opened(id, generation));
+                        });
                     }
                     DataChannelEvent::OnMessage(message) => events(LaneEvent::Message(id, message.data.freeze())),
                     DataChannelEvent::OnClose => break,

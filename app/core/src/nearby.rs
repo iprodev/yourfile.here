@@ -1288,8 +1288,10 @@ impl Session {
             }
             SessionIn::Link(LinkEvent::Failed) => self.fail(Problem::Failed),
             SessionIn::Channel(DataChannelEvent::OnOpen) => {
-                // The sender speaks first; the receiver only answers.
+                // The sender speaks first; the receiver only answers. It made
+                // the channel, so it speaks a moment after it opens.
                 if self.giving.is_some() {
+                    tokio::time::sleep(crate::net::peer::FIRST_FRAME_AFTER).await;
                     self.send_commit().await;
                 }
             }

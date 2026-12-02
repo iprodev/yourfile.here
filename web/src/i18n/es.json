@@ -414,5 +414,6 @@
  "8g79sv": "La app solo llega a un servidor de retransmisión por UDP. Añade su dirección turn: sin ?transport=tcp.",
  "3zqiak": "Esta es la versión más reciente.",
  "156np8z": "Ya está disponible la versión {version}.",
- "q8x6rl": "Descárgala y luego abre el archivo para instalarla."
+ "q8x6rl": "Descárgala y luego abre el archivo para instalarla.",
+ "25re8y": "Enviar una carpeta a {name}"
 }

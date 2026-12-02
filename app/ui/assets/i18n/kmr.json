@@ -83,6 +83,7 @@
  "1cageta": "Hat tomarkirin.",
  "afivk": "Pelê te li vir e.",
  "1l76hez": "{n} pelên te li vir in.",
+ "1w2pfvk": "Veguhastin rawestiya.",
  "aycs08": "{name} dixwaze pelekî ji te re bişîne",
  "n3r2wq": "{name} dixwaze {n} pelan ji te re bişîne",
  "qf4tuj": "û {n} yên din",
@@ -160,6 +161,7 @@
  "b2i7mp": "Tu biçî, ew jî diçe",
  "se9bzd": "Gava tu sepanê bigirî, girêdan ji bo her û her ji kar dikeve.",
  "71nnwf": "Pelan hilbijêre",
+ "1q0oot": "Peldank",
  "h8361q": "Nivîs",
  "1vri4ru": "Rêyên din ên şandinê",
  "1lrzbkg": "Çawa dixebite",
@@ -268,5 +270,6 @@
  "8g79sv": "Sepan tenê bi UDP digihîje releyê. Navnîşana wê ya turn: bêyî ?transport=tcp binivîse.",
  "3zqiak": "Ev guhertoya herî nû ye.",
  "156np8z": "Guherto {version} derketiye.",
- "q8x6rl": "Dakêşe, paşê pelê veke da ku saz bibe."
+ "q8x6rl": "Dakêşe, paşê pelê veke da ku saz bibe.",
+ "25re8y": "Peldankekê ji {name} re bişîne"
 }

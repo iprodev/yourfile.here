@@ -83,6 +83,7 @@
  "1cageta": "Salvo.",
  "afivk": "Seu arquivo chegou.",
  "1l76hez": "Seus {n} arquivos chegaram.",
+ "1w2pfvk": "A transferência parou.",
  "aycs08": "{name} quer enviar um arquivo para você",
  "n3r2wq": "{name} quer enviar {n} arquivos para você",
  "qf4tuj": "e mais {n}",
@@ -160,6 +161,7 @@
  "b2i7mp": "Some quando você sai",
  "se9bzd": "O link para de funcionar de vez quando você fecha o app.",
  "71nnwf": "Escolher arquivos",
+ "1q0oot": "Pasta",
  "h8361q": "Texto",
  "1vri4ru": "Outras formas de enviar",
  "1lrzbkg": "Como funciona",
@@ -268,5 +270,6 @@
  "8g79sv": "O app só alcança um retransmissor por UDP. Adicione o endereço turn: dele sem ?transport=tcp.",
  "3zqiak": "Esta é a versão mais nova.",
  "156np8z": "A versão {version} já está disponível.",
- "q8x6rl": "Baixe-a e depois abra o arquivo para instalá-la."
+ "q8x6rl": "Baixe-a e depois abra o arquivo para instalá-la.",
+ "25re8y": "Enviar uma pasta para {name}"
 }

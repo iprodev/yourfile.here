@@ -279,7 +279,7 @@ function PrivacyPage({ onOpen }: PageProps) {
           or the setup code of your own relay. The picture is read on your device and never recorded or sent anywhere.
         </li>
         <li>
-          It reads only the files you choose or share to it, and saves the files you accept in Download/yourfile.here
+          It reads only the files and folders you choose or share to it, and saves the files you accept in Download/yourfile.here
           (or, on Android 10 and earlier, in the app’s own folder).
         </li>
         <li>

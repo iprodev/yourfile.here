@@ -185,6 +185,10 @@ jobs:
             suites: native
             rust: true
             coturn: true
+          - name: isolated network
+            suites: isolated
+            rust: true
+            coturn: true
     steps:
       - uses: actions/checkout@v4
 
@@ -203,7 +207,7 @@ jobs:
         run: npm ci
         working-directory: web
 
-      # For e2e/relay.mjs and native.mjs, which run coturn themselves with deploy/turnserver.conf.
+      # For e2e/relay.mjs, native.mjs and isolated.mjs, which run coturn themselves with deploy/turnserver.conf.
       - name: Install coturn
         if: matrix.coturn
         run: |
@@ -211,7 +215,7 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends coturn
           sudo systemctl disable --now coturn || true
 
-      # For e2e/native.mjs: the app's command-line tool, from app/.
+      # For e2e/native.mjs and isolated.mjs: the app's command-line tool, from app/.
       - uses: Swatinem/rust-cache@v2
         if: matrix.rust
         with:

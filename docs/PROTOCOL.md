@@ -43,7 +43,7 @@ A device "near" this one is one listed with `via` containing `network`: on the s
 
 The sending side always makes the WebRTC offer. Signals (`data` above) are:
 
-- `{"sdp":{"type":"offer"|"answer","sdp":"…"}}`, with `"retry":true` on an offer that restarts ICE to try again for a direct path rather than to bring in the relay, and with `"v"` and `"caps"` beside it: what the client that made the description speaks (see Versions);
+- `{"sdp":{"type":"offer"|"answer","sdp":"…"}}`, with `"retry":true` on an offer that restarts ICE to try again for a direct path rather than to bring in the relay, and with `"v"` and `"caps"` beside it: what the client that made the description speaks (see Versions). The side that made the first offer may always make a `retry` offer; the other side only once the first has said `retry` in its `caps`. Which side of DTLS each device is on (`a=setup`) is settled by the first offer and answer and holds for the connection's life: an answer to a later offer, whichever side made it, says the side its device already has (`passive` from the device that made the first offer, when the first answer said `active`);
 - `{"candidate":{…RTCIceCandidateInit…}}`, or `{"candidate":null}` at the end of gathering (trickle ICE);
 - in nearby mode every signal also carries `"sid"`, the transfer's id, chosen by the sender; a new `sid` with an offer is a new transfer. Lane signals (below) carry `"lane"`.
 
@@ -99,7 +99,7 @@ The sender sends each part once, and again only when it seems stuck behind other
 
 ### Link mode: encryption
 
-The sender sends **Hello** with a random 16-byte salt as soon as the channel opens. Both sides derive the session key:
+The sender sends **Hello** with a random 16-byte salt once the channel has been open for a moment (see The first message on a channel, below). Both sides derive the session key:
 
 ```
 session = HKDF-SHA256(ikm = link key, salt = salt, info = "yourfile.here/v1 session") → 16 bytes, AES-128-GCM
@@ -117,6 +117,8 @@ Frames go in the clear (DTLS encrypts the channel). Before anything else, each s
 4. Both compute `SHA-256("yourfile.here/sas/v1|" + offererFingerprint + "|" + answererFingerprint + "|" + offererNonce + answererNonce)` (the text in UTF-8, the nonces as bytes; the offerer is the sender), take its first four bytes as a u32, modulo 1 000 000, as six digits with leading zeros, shown as `123 456`.
 
 The receiver only answers the sender's Commit, never speaks first: a message sent the moment a channel appears can be lost. People compare the two codes; the Offer follows.
+
+**The first message on a channel.** The side that made a data channel (the sender, for a transfer's channel and for each lane) waits 100 ms after the channel opens before its first message on it: a link's Hello, nearby's Commit, a lane's first part. Written at once, that message can travel in one packet with the channel's own opening, and the app's WebRTC driver then hands it out before it has the channel to give it to, and drops it; the transfer never starts. A moment later the message has a packet of its own. (An offline link's two sides say hello again and again until one comes back, so it needs no wait.)
 
 ## Lanes
 
@@ -194,7 +196,7 @@ The app's core speaks link mode, nearby mode (pairing and rooms included) and of
 This is version 1. Every client says what it speaks, so that each side can tell before a transfer starts:
 
 - `v`: the version of this document, a whole number. A client that says none speaks 1 (every one before 0.8.0 said none).
-- `caps`: what it can do beyond that version's plain form, as a list of names (lower-case letters, digits and `-`, at most 24 characters each and 16 of them). A client ignores the names it doesn't know. Defined so far: `quic`, an app that sends to other apps over QUIC and finds them on its network by itself (Between two apps, above).
+- `caps`: what it can do beyond that version's plain form, as a list of names (lower-case letters, digits and `-`, at most 24 characters each and 16 of them). A client ignores the names it doesn't know. Defined so far: `quic`, an app that sends to other apps over QUIC and finds them on its network by itself (Between two apps, above); and `retry`, a client that answers a `retry` offer whichever side makes it, also the one that answered the first offer (the web app, and the app from 0.11.0: before that it answered such an offer as the connecting side of DTLS, which it isn't, and a browser refuses that answer).
 
 In nearby mode both are in the hello, and the server passes them on in `peers`. In link mode, and again in nearby mode, both are beside every session description (`{"sdp":…,"v":1,"caps":[…]}`), so they also hold for a connection made without the server's list.
 

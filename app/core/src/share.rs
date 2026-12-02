@@ -529,6 +529,8 @@ impl Transfer {
             }
             PeerIn::Link(LinkEvent::DataChannel(_)) => {}
             PeerIn::Channel(DataChannelEvent::OnOpen) => {
+                // This side made the channel: its Hello goes a moment after it opens.
+                tokio::time::sleep(crate::net::peer::FIRST_FRAME_AFTER).await;
                 if let Err(e) = self.handshake().await {
                     log::warn!("{e}");
                     self.finish(PeerPhase::Failed);

@@ -83,6 +83,7 @@
  "1cageta": "Enregistré.",
  "afivk": "Votre fichier est là.",
  "1l76hez": "Vos {n} fichiers sont là.",
+ "1w2pfvk": "Le transfert s’est arrêté.",
  "aycs08": "{name} veut vous envoyer un fichier",
  "n3r2wq": "{name} veut vous envoyer {n} fichiers",
  "qf4tuj": "et {n} de plus",
@@ -160,6 +161,7 @@
  "b2i7mp": "Parti avec vous",
  "se9bzd": "Le lien cesse de fonctionner pour de bon quand vous fermez l’app.",
  "71nnwf": "Choisir des fichiers",
+ "1q0oot": "Dossier",
  "h8361q": "Texte",
  "1vri4ru": "Autres façons d’envoyer",
  "1lrzbkg": "Comment ça marche",
@@ -268,5 +270,6 @@
  "8g79sv": "L’application ne joint un relais qu’en UDP. Ajoutez son adresse turn: sans ?transport=tcp.",
  "3zqiak": "C’est la version la plus récente.",
  "156np8z": "La version {version} est sortie.",
- "q8x6rl": "Téléchargez-la, puis ouvrez le fichier pour l’installer."
+ "q8x6rl": "Téléchargez-la, puis ouvrez le fichier pour l’installer.",
+ "25re8y": "Envoyer un dossier à {name}"
 }

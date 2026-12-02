@@ -1,6 +1,6 @@
 import { isSiteRelay, ownRelay, relayPolicy } from './relay'
 import { SerialQueue, type SignalData, loadRelayServers } from './signaling'
-import { type Speaks, speaks, spokenBy } from './transfer/protocol'
+import { CAN_RETRY, type Speaks, speaks, spokenBy } from './transfer/protocol'
 
 // A direct connection normally forms within a second or two. Past this, the
 // side that made the offer brings in the relay, unless a direct path is still
@@ -26,6 +26,11 @@ const RELAY_MS = 20_000
 const DROP_MS = 3_000
 const RESTART_MS = 5_000
 const RECOVER_MS = 120_000
+// "failed" counts once it has lasted this long. A restart the other side
+// starts can pass through it: the app keeps its addresses across a restart,
+// and a browser that is given the addresses it was already trying drops those
+// pairs before it makes them again, left for a moment with nothing to try.
+const FAILED_MS = 1_000
 
 // One DTLS certificate for this page's connections, made when it loads. A
 // transfer's extra lanes (lib/transfer/lanes.ts) use it too, so the other
@@ -82,6 +87,7 @@ export class PeerLink {
   private wasConnected = false
   private lostAt = 0
   private dropTimer = 0
+  private failedTimer = 0
   private restartTimer = 0
   private giveUpTimer = 0
   /** Told when the connection drops after it had connected, and when it's back. */
@@ -113,20 +119,28 @@ export class PeerLink {
         this.stopTimer()
         this.wasConnected = true
         this.recovered()
-      } else if (state === 'disconnected' && this.wasConnected) {
-        // Often just a moment's silence: lost only if it lasts.
+      } else if (this.wasConnected && (state === 'disconnected' || state === 'connecting')) {
+        // Often just a moment's silence, or a restart finding its way: lost only if it lasts.
         window.clearTimeout(this.dropTimer)
         this.dropTimer = window.setTimeout(() => {
           if (!this.connected()) this.lost()
         }, DROP_MS)
       } else if (state === 'failed') {
-        if (this.wasConnected) this.lost()
-        else if (this.relayed) this.fail()
-        else if (this.offerer) this.addRelay()
-        // The answering side waits for the other side's offer with the relay.
-        else this.startTimer(RELAY_MS, () => this.fail())
+        window.clearTimeout(this.failedTimer)
+        this.failedTimer = window.setTimeout(() => {
+          if (!this.done && this.pc.connectionState === 'failed') this.failed()
+        }, FAILED_MS)
       }
     }
+  }
+
+  /** The connection failed, and stayed failed (see FAILED_MS). */
+  private failed(): void {
+    if (this.wasConnected) this.lost()
+    else if (this.relayed) this.fail()
+    else if (this.offerer) this.addRelay()
+    // The answering side waits for the other side's offer with the relay.
+    else this.startTimer(RELAY_MS, () => this.fail())
   }
 
   async offer(): Promise<void> {
@@ -167,6 +181,7 @@ export class PeerLink {
   close(): void {
     this.done = true
     this.stopTimer()
+    window.clearTimeout(this.failedTimer)
     this.clearRecovery()
     this.pc.close()
   }
@@ -212,12 +227,25 @@ export class PeerLink {
   }
 
   /**
+   * Whether this side may start ICE again (see retry). The side that made
+   * the first offer always may. The other may only if the first says it
+   * answers that (`retry`, CAPABILITIES): the app before 0.11 answered such
+   * an offer with the wrong side of DTLS, which a browser refuses, and the
+   * connection didn't survive it.
+   */
+  canRetry(): boolean {
+    return this.offerer || this.remote.caps.includes(CAN_RETRY)
+  }
+
+  /**
    * Starts ICE again from this side, to try for a better path: after the
    * camera has let the browser show this device's real local addresses (see
    * revealAddresses). Resolves once the new addresses are gathered, or after
-   * a few seconds. The connection keeps its current path meanwhile.
+   * a few seconds. Between two browsers the connection keeps its current
+   * path meanwhile; with the app it's without one for a moment (see FAILED_MS).
    */
   async retry(): Promise<boolean> {
+    if (!this.canRetry()) return false
     const sent = await new Promise<boolean>((resolve) =>
       this.signals.push(async () => {
         if (this.done || this.pc.signalingState !== 'stable') return resolve(false)
@@ -307,6 +335,7 @@ export class PeerLink {
     if (this.done) return
     this.done = true
     this.stopTimer()
+    window.clearTimeout(this.failedTimer)
     this.clearRecovery()
     this.onFailed()
   }

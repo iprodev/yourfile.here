@@ -1,7 +1,7 @@
 import { laneRelays, relayPolicy } from '../relay'
 import { fingerprintOf, isOwnRelayEnd, pageCertificates, routeOf, routeOfPair, selectedPair, usesPageCertificate } from '../rtc'
 import { SerialQueue, isRelayServer, loadLaneServers } from '../signaling'
-import { type Codec, type Wire, wireFor } from './channel'
+import { type Codec, type Wire, afterOpening, wireFor } from './channel'
 
 /**
  * Extra lanes for a transfer on a slow path.
@@ -184,9 +184,13 @@ export class LaneDialer {
       else early.push(candidate)
     }
     dc.onopen = () => {
-      conn.open = true
       window.clearTimeout(conn.openTimer)
-      this.opts.onOpen({ id, wire: wireFor(dc, pc, LANE_LOW_WATER), codec: this.opts.codecFor(id) })
+      // Parts go on it a moment after it opens (see afterOpening).
+      afterOpening(dc, () => {
+        if (this.lanes.get(id) !== conn) return
+        conn.open = true
+        this.opts.onOpen({ id, wire: wireFor(dc, pc, LANE_LOW_WATER), codec: this.opts.codecFor(id) })
+      })
     }
     dc.onclose = () => this.drop(id)
     void (async () => {

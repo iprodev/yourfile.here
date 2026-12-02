@@ -83,6 +83,7 @@
  "1cageta": "Kaydedildi.",
  "afivk": "Dosyanız burada.",
  "1l76hez": "{n} dosyanız burada.",
+ "1w2pfvk": "Aktarım durdu.",
  "aycs08": "{name} size bir dosya göndermek istiyor",
  "n3r2wq": "{name} size {n} dosya göndermek istiyor",
  "qf4tuj": "ve {n} tane daha",
@@ -160,6 +161,7 @@
  "b2i7mp": "Siz gidince o da gider",
  "se9bzd": "Uygulamayı kapattığınızda bağlantı kalıcı olarak çalışmaz olur.",
  "71nnwf": "Dosya seç",
+ "1q0oot": "Klasör",
  "h8361q": "Metin",
  "1vri4ru": "Diğer gönderme yolları",
  "1lrzbkg": "Nasıl çalışır",
@@ -268,5 +270,6 @@
  "8g79sv": "Uygulama aktarma sunucusuna yalnızca UDP üzerinden ulaşır. turn: adresini ?transport=tcp olmadan ekleyin.",
  "3zqiak": "Bu en yeni sürüm.",
  "156np8z": "Sürüm {version} çıktı.",
- "q8x6rl": "İndirin, ardından yüklemek için dosyayı açın."
+ "q8x6rl": "İndirin, ardından yüklemek için dosyayı açın.",
+ "25re8y": "{name} cihazına klasör gönder"
 }

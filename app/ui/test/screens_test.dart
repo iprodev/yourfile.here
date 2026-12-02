@@ -281,4 +281,33 @@ void main() {
     expect(find.text('Langue'), findsWidgets);
     expect(find.text('Automatic (English)'), findsNothing);
   });
+
+  testWidgets('a folder by link: everything in it, by its path there', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice()..folder = ['Trip/Day 1/beach.raw', 'Trip/plan.txt'];
+    await pumpApp(tester, backend: backend, device: device);
+    await tester.tap(find.text('Folder'));
+    await settle(tester);
+    expect(backend.sharedNames, ['Trip/Day 1/beach.raw', 'Trip/plan.txt']);
+    expect(find.text('Creating your link…'), findsOneWidget);
+    await tester.pageBack();
+    await settle(tester);
+
+    // More in it than can go at once: it says so, and no link is made.
+    backend.sharedNames = null;
+    device.folderTooBig = true;
+    await tester.tap(find.text('Folder'));
+    await settle(tester);
+    expect(find.text('Too many files at once. Zip them first.'), findsOneWidget);
+    expect(backend.sharedNames, isNull);
+
+    // An empty one, or none picked: nothing happens.
+    device
+      ..folderTooBig = false
+      ..folder = const [];
+    await tester.tap(find.text('Folder'));
+    await settle(tester);
+    expect(backend.sharedNames, isNull);
+    expect(find.text('Your file.'), findsOneWidget);
+  });
 }

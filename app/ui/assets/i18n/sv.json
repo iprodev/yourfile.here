@@ -83,6 +83,7 @@
  "1cageta": "Sparat.",
  "afivk": "Din fil är här.",
  "1l76hez": "Dina {n} filer är här.",
+ "1w2pfvk": "Överföringen stoppades.",
  "aycs08": "{name} vill skicka en fil till dig",
  "n3r2wq": "{name} vill skicka {n} filer till dig",
  "qf4tuj": "och {n} till",
@@ -160,6 +161,7 @@
  "b2i7mp": "Borta när du går",
  "se9bzd": "Länken slutar fungera för gott när du stänger appen.",
  "71nnwf": "Välj filer",
+ "1q0oot": "Mapp",
  "h8361q": "Text",
  "1vri4ru": "Andra sätt att skicka",
  "1lrzbkg": "Så fungerar det",
@@ -268,5 +270,6 @@
  "8g79sv": "Appen når ett relä bara över UDP. Lägg till dess turn:-adress utan ?transport=tcp.",
  "3zqiak": "Det här är den senaste versionen.",
  "156np8z": "Version {version} har kommit.",
- "q8x6rl": "Ladda ned den och öppna sedan filen för att installera den."
+ "q8x6rl": "Ladda ned den och öppna sedan filen för att installera den.",
+ "25re8y": "Skicka en mapp till {name}"
 }

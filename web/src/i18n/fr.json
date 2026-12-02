@@ -414,5 +414,6 @@
  "8g79sv": "L’application ne joint un relais qu’en UDP. Ajoutez son adresse turn: sans ?transport=tcp.",
  "3zqiak": "C’est la version la plus récente.",
  "156np8z": "La version {version} est sortie.",
- "q8x6rl": "Téléchargez-la, puis ouvrez le fichier pour l’installer."
+ "q8x6rl": "Téléchargez-la, puis ouvrez le fichier pour l’installer.",
+ "25re8y": "Envoyer un dossier à {name}"
 }

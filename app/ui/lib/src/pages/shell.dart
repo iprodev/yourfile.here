@@ -12,6 +12,7 @@ import '../widgets.dart';
 import 'home.dart';
 import 'nearby.dart';
 import 'receive.dart';
+import 'request.dart';
 import 'share.dart';
 
 /// The app's frame: its two sections (send by link, and the devices around
@@ -61,10 +62,10 @@ class _ShellState extends State<Shell> {
     super.dispose();
   }
 
-  /// Something offered to this device comes to the front.
+  /// How many things are offered to this device, on the section's badge.
+  /// (Each comes up in a sheet of its own, whatever is on screen: RequestSheets.)
   void _onNearby() {
     final waiting = _nearby!.waiting;
-    if (waiting > _waiting && _tab != 1) setState(() => _tab = 1);
     if (waiting != _waiting) setState(() => _waiting = waiting);
   }
 
@@ -119,14 +120,17 @@ class _ShellState extends State<Shell> {
         ),
       ],
     );
-    return _tab == 0
-        ? HomePage(bottomBar: bar)
-        : NearbyPage(
-            nearby: _nearby!,
-            pending: _pending,
-            onSent: () => setState(() => _pending = null),
-            bottomBar: bar,
-          );
+    return RequestSheets(
+      nearby: _nearby!,
+      child: _tab == 0
+          ? HomePage(bottomBar: bar)
+          : NearbyPage(
+              nearby: _nearby!,
+              pending: _pending,
+              onSent: () => setState(() => _pending = null),
+              bottomBar: bar,
+            ),
+    );
   }
 }
 

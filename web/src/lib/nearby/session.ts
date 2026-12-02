@@ -12,7 +12,7 @@ import {
   withoutOwnAddresses,
 } from '../rtc'
 import { SerialQueue, type SignalData } from '../signaling'
-import { plainCodec, sendOn, wireFor } from '../transfer/channel'
+import { afterOpening, plainCodec, sendOn, wireFor } from '../transfer/channel'
 import { Incoming, type IncomingError } from '../transfer/incoming'
 import {
   LANE_DELAY_MS,
@@ -183,6 +183,9 @@ export class NearbySession {
     if (!this.link || this.ended) return false
     const stop = await revealAddresses()
     if (!stop) return false
+    // A way across the network is found within a second or two, if there is
+    // one: the notice shouldn't wait for the next look to go away.
+    for (const ms of [1_500, 3_000]) window.setTimeout(() => void this.look(), ms)
     try {
       return await this.link.retry()
     } finally {
@@ -223,7 +226,10 @@ export class NearbySession {
     // receiver sends its commitment in reply to the sender's (see receive()).
     // Over a shared connection the sender also waits for the receiver's "ready".
     if (this.opts.role === 'sender') {
-      const begin = () => (this.opts.over ? this.beginOnShared() : this.inbox.push(() => this.sendCommit()))
+      // On a connection of its own this side made the channel: its first
+      // message goes a moment after it opens (see afterOpening).
+      const begin = () =>
+        this.opts.over ? this.beginOnShared() : afterOpening(dc, () => this.inbox.push(() => this.sendCommit()))
       dc.onopen = begin
       if (dc.readyState === 'open') begin()
     }
@@ -361,8 +367,9 @@ export class NearbySession {
     if (route === 'relay' && relayAlways()) return
     let fix: DirectFix | undefined
     if (route !== 'local' && this.link !== null && hidesAddresses(this.pc.localDescription?.sdp)) {
-      if (revealWorksHere()) fix = 'retry'
-      else if (await allowWouldHelp()) fix = 'allow'
+      if (revealWorksHere()) {
+        if (this.link.canRetry()) fix = 'retry'
+      } else if (await allowWouldHelp()) fix = 'allow'
     }
     if (!this.ended) this.opts.onRoute?.(route, fix)
   }

@@ -414,5 +414,6 @@
  "8g79sv": "Uygulama aktarma sunucusuna yalnızca UDP üzerinden ulaşır. turn: adresini ?transport=tcp olmadan ekleyin.",
  "3zqiak": "Bu en yeni sürüm.",
  "156np8z": "Sürüm {version} çıktı.",
- "q8x6rl": "İndirin, ardından yüklemek için dosyayı açın."
+ "q8x6rl": "İndirin, ardından yüklemek için dosyayı açın.",
+ "25re8y": "{name} cihazına klasör gönder"
 }

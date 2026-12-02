@@ -83,6 +83,7 @@
  "1cageta": "Gespeichert.",
  "afivk": "Deine Datei ist da.",
  "1l76hez": "Deine {n} Dateien sind da.",
+ "1w2pfvk": "Die Übertragung wurde gestoppt.",
  "aycs08": "{name} möchte dir eine Datei senden",
  "n3r2wq": "{name} möchte dir {n} Dateien senden",
  "qf4tuj": "und {n} weitere",
@@ -160,6 +161,7 @@
  "b2i7mp": "Weg, wenn du gehst",
  "se9bzd": "Der Link funktioniert endgültig nicht mehr, wenn du die App schließt.",
  "71nnwf": "Dateien wählen",
+ "1q0oot": "Ordner",
  "h8361q": "Text",
  "1vri4ru": "Andere Wege zu senden",
  "1lrzbkg": "So funktioniert es",
@@ -268,5 +270,6 @@
  "8g79sv": "Die App erreicht ein Relay nur über UDP. Füge seine turn:-Adresse ohne ?transport=tcp hinzu.",
  "3zqiak": "Das ist die neueste Version.",
  "156np8z": "Version {version} ist da.",
- "q8x6rl": "Lade sie herunter und öffne dann die Datei, um sie zu installieren."
+ "q8x6rl": "Lade sie herunter und öffne dann die Datei, um sie zu installieren.",
+ "25re8y": "Ordner an {name} senden"
 }

@@ -90,6 +90,7 @@ class FakeBackend implements Backend {
   FakeShare? sharing;
   FakeReceive? receiving;
   List<String>? sharedPaths;
+  List<String>? sharedNames;
   String? sharedText;
   String? opened;
 
@@ -158,6 +159,7 @@ class FakeBackend implements Backend {
     if (shareProblem != null) throw shareProblem!;
     final paths = [for (final item in items) item.path];
     sharedPaths = paths;
+    sharedNames = [for (final item in items) item.name];
     sharedText = text;
     return sharing = FakeShare([
       for (final path in paths) OfferedFile(name: path.split('/').last, size: sizeOfEach, mime: ''),
@@ -411,6 +413,14 @@ class FakeDevice extends Device {
 
   @override
   Future<List<SendItem>> pickFiles() async => [for (final path in picks) itemAt(path)];
+
+  /// The folder the person "picks": its files by their paths in it, or more than can go.
+  List<String> folder = const [];
+  bool folderTooBig = false;
+  @override
+  Future<FolderPick> pickFolder() async => FolderPick([
+    for (final path in folder) SendItem(path: '', fd: 7, name: path),
+  ], tooMany: folderTooBig);
   @override
   Future<void> forgetPicked() async {}
   @override

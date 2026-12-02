@@ -39,6 +39,15 @@ const DROP: Duration = Duration::from_secs(3);
 const RESTART: Duration = Duration::from_secs(5);
 const RECOVER: Duration = Duration::from_secs(120);
 
+/// How long the side that made a channel waits, once it's open, before its
+/// first message on it. Sent at once, the message can share a packet with
+/// "open this channel", and the driver at the other end (this one, in another
+/// app) hands it out before it has the channel to give it to, and drops it
+/// ("Failed to get data_channel"): the transfer then never starts. A moment
+/// later it travels in a packet of its own. The web app waits the same
+/// (`FIRST_MS`, web/src/lib/transfer/channel.ts).
+pub const FIRST_FRAME_AFTER: Duration = Duration::from_millis(100);
+
 /// Each data channel holds at most this much sent and not yet acknowledged;
 /// a send past it waits. About what a browser holds at most when it sends.
 pub const SEND_BUFFER: usize = 8 * 1024 * 1024;
@@ -155,6 +164,7 @@ impl PeerLink {
             done: false,
             state: RTCPeerConnectionState::New,
             answered_at: None,
+            dtls_server: None,
             was_connected: false,
             lost_at: None,
             timers: [0; 4],
@@ -393,6 +403,9 @@ struct Actor {
     state: RTCPeerConnectionState,
     /// When both descriptions were set, to know how long a direct path has had.
     answered_at: Option<Instant>,
+    /// Which side of DTLS this one is, from the first offer and answer: it's
+    /// kept for the connection's life, whoever offers later (see `settled`).
+    dtls_server: Option<bool>,
     was_connected: bool,
     lost_at: Option<Instant>,
     /// Each timer's generation: one that fires with an older one was cleared.
@@ -490,6 +503,10 @@ impl Actor {
                 }
                 self.use_relay().await;
             }
+            // The other side's first answer says which side of DTLS it took.
+            if !offer {
+                self.dtls_server.get_or_insert(setup_of(&text) != Some("passive"));
+            }
             let description = if offer {
                 RTCSessionDescription::offer(text)
             } else {
@@ -534,13 +551,17 @@ impl Actor {
         Ok(())
     }
 
-    async fn send_local(&self) {
+    async fn send_local(&mut self) {
         if let Some(local) = self.pc.local_description().await {
-            let kind = match local.sdp_type {
-                RTCSdpType::Offer => "offer",
-                _ => "answer",
-            };
-            let mut signal = json!({ "sdp": { "type": kind, "sdp": local.sdp } });
+            let answer = local.sdp_type != RTCSdpType::Offer;
+            let mut sdp = local.sdp;
+            if answer {
+                // This side's first answer takes a side of DTLS; a later one
+                // says the side it has.
+                let server = *self.dtls_server.get_or_insert(setup_of(&sdp) == Some("passive"));
+                sdp = settled(&sdp, server);
+            }
+            let mut signal = json!({ "sdp": { "type": if answer { "answer" } else { "offer" }, "sdp": sdp } });
             Speaks::ours().add_to(&mut signal);
             (self.signal)(signal);
         }
@@ -664,6 +685,27 @@ impl Actor {
     }
 }
 
+/// The side of DTLS a description takes: `active` (it connects), `passive`
+/// (it's connected to) or, in an offer, `actpass` (either).
+fn setup_of(sdp: &str) -> Option<&str> {
+    sdp.lines().find_map(|line| line.trim_end().strip_prefix("a=setup:"))
+}
+
+/// An answer with the side of DTLS this connection already has. Which side
+/// each device is on is settled by the first offer and answer and can't
+/// change after: an answer that says otherwise is one a browser refuses
+/// ("Failed to set SSL role"), and its restart then never finishes. The
+/// driver writes every answer as the connecting side, so one to an offer
+/// from the device that answered the first time needs saying it right.
+fn settled(sdp: &str, server: bool) -> String {
+    let (from, to) = if server {
+        ("a=setup:active", "a=setup:passive")
+    } else {
+        ("a=setup:passive", "a=setup:active")
+    };
+    sdp.replace(from, to)
+}
+
 /// What a connection's checks are doing.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PairsUnderWay {
@@ -752,6 +794,20 @@ mod tests {
         assert!(is_candidate("candidate:Gf", "candidate:Gf"));
         assert!(!is_candidate("RTCLocalIceCandidate_candidate:XGf", "candidate:Gf"));
         assert!(!is_candidate("RTCLocalIceCandidate_candidate:Gf", ""));
+    }
+
+    #[test]
+    fn an_answer_keeps_its_side_of_dtls() {
+        let answer = "v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=setup:active\r\na=mid:0\r\n";
+        assert_eq!(setup_of(answer), Some("active"));
+        assert_eq!(setup_of("v=0\r\na=mid:0\r\n"), None);
+        // The side that's connected to says so in every answer, and the other doesn't.
+        assert_eq!(setup_of(&settled(answer, true)), Some("passive"));
+        assert_eq!(settled(answer, false), answer);
+        assert_eq!(setup_of(&settled(&settled(answer, true), false)), Some("active"));
+        // An offer's "either" is left as it is.
+        let offer = "v=0\r\na=setup:actpass\r\n";
+        assert_eq!(settled(offer, true), offer);
     }
 
     #[test]

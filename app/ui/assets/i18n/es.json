@@ -83,6 +83,7 @@
  "1cageta": "Guardado.",
  "afivk": "Tu archivo está aquí.",
  "1l76hez": "Tus {n} archivos están aquí.",
+ "1w2pfvk": "La transferencia se detuvo.",
  "aycs08": "{name} quiere enviarte un archivo",
  "n3r2wq": "{name} quiere enviarte {n} archivos",
  "qf4tuj": "y {n} más",
@@ -160,6 +161,7 @@
  "b2i7mp": "Se va contigo",
  "se9bzd": "El enlace deja de funcionar para siempre cuando cierras la app.",
  "71nnwf": "Elegir archivos",
+ "1q0oot": "Carpeta",
  "h8361q": "Texto",
  "1vri4ru": "Otras formas de enviar",
  "1lrzbkg": "Cómo funciona",
@@ -268,5 +270,6 @@
  "8g79sv": "La app solo llega a un servidor de retransmisión por UDP. Añade su dirección turn: sin ?transport=tcp.",
  "3zqiak": "Esta es la versión más reciente.",
  "156np8z": "Ya está disponible la versión {version}.",
- "q8x6rl": "Descárgala y luego abre el archivo para instalarla."
+ "q8x6rl": "Descárgala y luego abre el archivo para instalarla.",
+ "25re8y": "Enviar una carpeta a {name}"
 }

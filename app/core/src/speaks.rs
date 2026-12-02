@@ -8,12 +8,13 @@ use serde_json::{Value, json};
 /// The version of docs/PROTOCOL.md this core speaks.
 pub const VERSION: u32 = 1;
 
-/// What this core can do beyond the plain form: what two apps do between
-/// themselves. `quic`: it sends to other apps over QUIC and finds them on its
-/// network by itself (docs/PROTOCOL.md, "Between two apps"), unless that's
-/// turned off (nearby::set_direct) or everything goes through this device's
-/// own relay (nearby::quic).
-pub const CAPABILITIES: &[&str] = &["quic"];
+/// What this core can do beyond the plain form. `quic`: it sends to other
+/// apps over QUIC and finds them on its network by itself (docs/PROTOCOL.md,
+/// "Between two apps"), unless that's turned off (nearby::set_direct) or
+/// everything goes through this device's own relay (nearby::quic). `retry`:
+/// it answers a `retry` offer whichever side makes it, also the one that
+/// answered first (net/peer.rs, `settled`).
+pub const CAPABILITIES: &[&str] = &["quic", "retry"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Speaks {

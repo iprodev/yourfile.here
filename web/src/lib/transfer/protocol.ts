@@ -184,9 +184,13 @@ export const PROTOCOL_VERSION = 1
  * What this client can do beyond that version's plain form, by name
  * (docs/PROTOCOL.md, "Versions"). Said in nearby's hello and with every
  * session description, so the other device knows before a transfer starts.
- * Nothing yet: the names come with what the app's core adds between two apps.
+ * `retry`: it answers a `retry` offer (an ICE restart to try again for a
+ * direct path) whichever side makes it, also the one that answered first.
  */
-export const CAPABILITIES: readonly string[] = []
+export const CAPABILITIES: readonly string[] = ['retry']
+
+/** The capability named `retry` (see CAPABILITIES). */
+export const CAN_RETRY = 'retry'
 
 /** What a client says of itself, as it goes in a hello or beside a description. */
 export interface Speaks {
