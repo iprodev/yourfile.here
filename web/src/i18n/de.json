@@ -444,5 +444,7 @@
  "1fp9hus": "Android fragt nach deiner Zustimmung, bevor eine App einen Hotspot erstellen darf. Erlaube es und versuche es erneut.",
  "76ca6y": "Schalte den Standort in den Einstellungen dieses Telefons ein und versuche es erneut. Android verlangt das, bevor eine App einen Hotspot erstellen darf; die App liest nie, wo du bist.",
  "ejxluv": "Dieses Telefon konnte keinen Hotspot erstellen. Schalte stattdessen einen in seinen Einstellungen ein.",
- "982hh6": "Erneut versuchen"
+ "982hh6": "Erneut versuchen",
+ "5937dd": "Dieser Computer kann einen Hotspot erstellen, dem das andere Gerät beitritt. Er hat kein Internet: Er verbindet nur die beiden.",
+ "1jzsupd": "Dieser Computer konnte keinen Hotspot erstellen. Sein WLAN ist aus oder kann keinen erstellen."
 }

@@ -485,6 +485,23 @@ void main() {
     expect(find.text('No Wi-Fi to share?'), findsNothing);
   });
 
+  testWidgets('a computer that can make a hotspot offers it in its own words', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice()
+      ..desktop = true
+      ..hotspotProblem = HotspotProblem.unavailable;
+    await around(tester, backend, device);
+    await tester.scrollUntilVisible(find.text('Connect offline'), 200);
+    await tester.tap(find.text('Connect offline'));
+    await settle(tester);
+    expect(find.textContaining('This computer can make a hotspot'), findsOneWidget);
+    // Its Wi-Fi can't: it says so, and nothing is on.
+    await tester.tap(find.text('Make a hotspot'));
+    await settle(tester);
+    expect(find.textContaining('This computer couldn’t make a hotspot'), findsOneWidget);
+    expect(device.hotspotOn, isFalse);
+  });
+
   testWidgets('connect offline: this device shows its code and scans the reply', (tester) async {
     final backend = FakeBackend();
     final device = FakeDevice();

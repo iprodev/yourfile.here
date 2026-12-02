@@ -288,7 +288,8 @@ function PrivacyPage({ onOpen }: PageProps) {
         <li>
           When you ask the Android app to make a hotspot (Connect offline), Android first asks you for the Nearby
           devices permission, or for Location before Android 13, which it requires of any app that makes one. The app
-          uses it only for that: it never reads your location, and the hotspot has no internet behind it.
+          uses it only for that: it never reads your location, and the hotspot has no internet behind it. The Windows
+          app makes its hotspot without asking for anything, and it has no internet behind it either.
         </li>
         <li>
           It reads only the files and folders you choose or share to it, and saves the files you accept in Download/yourfile.here

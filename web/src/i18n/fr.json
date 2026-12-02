@@ -444,5 +444,7 @@
  "1fp9hus": "Android demande votre accord avant qu’une app puisse créer un point d’accès. Autorisez-le, puis réessayez.",
  "76ca6y": "Activez la localisation dans les réglages de ce téléphone, puis réessayez. Android l’exige avant qu’une app puisse créer un point d’accès ; l’app ne lit jamais votre position.",
  "ejxluv": "Ce téléphone n’a pas pu créer de point d’accès. Activez-en un dans ses réglages à la place.",
- "982hh6": "Réessayer"
+ "982hh6": "Réessayer",
+ "5937dd": "Cet ordinateur peut créer un point d’accès que l’autre appareil rejoint. Il n’a pas d’internet : il relie seulement les deux.",
+ "1jzsupd": "Cet ordinateur n’a pas pu créer de point d’accès. Son Wi-Fi est désactivé, ou ne le permet pas."
 }

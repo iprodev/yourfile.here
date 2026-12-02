@@ -444,5 +444,7 @@
  "1fp9hus": "Android, bir uygulama erişim noktası oluşturmadan önce onayınızı ister. İzin verin, sonra yeniden deneyin.",
  "76ca6y": "Bu telefonun ayarlarından Konum’u açın, sonra yeniden deneyin. Android, bir uygulama erişim noktası oluşturmadan önce bunun açık olmasını ister; uygulama nerede olduğunuzu asla okumaz.",
  "ejxluv": "Bu telefon erişim noktası oluşturamadı. Bunun yerine ayarlarından bir tane açın.",
- "982hh6": "Yeniden dene"
+ "982hh6": "Yeniden dene",
+ "5937dd": "Bu bilgisayar, diğer cihazın katılması için bir erişim noktası oluşturabilir. İnterneti yoktur: yalnızca ikisini birbirine bağlar.",
+ "1jzsupd": "Bu bilgisayar erişim noktası oluşturamadı. Wi-Fi’si kapalı ya da bunu yapamıyor."
 }

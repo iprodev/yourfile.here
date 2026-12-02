@@ -8,10 +8,11 @@ import '../i18n.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
-/// A hotspot of this phone's own for the other device to join, when the two
-/// share no Wi-Fi: made on the way in, then its code to scan with a camera,
-/// its name and its password. It has no internet behind it; once the other
-/// device has joined, the two connect as on any network (Connect offline).
+/// A hotspot of this device's own (an Android phone, or a Windows computer)
+/// for the other device to join, when the two share no Wi-Fi: made on the way
+/// in, then its code to scan with a camera, its name and its password. It has
+/// no internet behind it; once the other device has joined, the two connect
+/// as on any network (Connect offline).
 class HotspotPage extends StatefulWidget {
   const HotspotPage({super.key});
 
@@ -52,7 +53,9 @@ class _HotspotPageState extends State<HotspotPage> {
         if (network != null) {
           content = [
             Text(
-              t('On the other device, point the camera at this code to join the hotspot, or choose it in the Wi-Fi settings.'),
+              t(
+                'On the other device, point the camera at this code to join the hotspot, or choose it in the Wi-Fi settings.',
+              ),
               style: body,
             ),
             const SizedBox(height: 16),
@@ -87,20 +90,18 @@ class _HotspotPageState extends State<HotspotPage> {
           ];
         } else if (hotspot.problem != null) {
           content = [
-            Text(
-              switch (hotspot.problem!) {
-                HotspotProblem.permission => t(
-                  'Android asks for your OK before an app may make a hotspot. Allow it, then try again.',
-                ),
-                HotspotProblem.location => t(
-                  'Turn on Location in this phone’s settings, then try again. Android wants it on before an app may make a hotspot; the app never reads where you are.',
-                ),
-                HotspotProblem.unavailable => t(
-                  'This phone couldn’t make a hotspot. Turn one on in its settings instead.',
-                ),
-              },
-              style: type(15, 600, color: p.alert, height: 1.4),
-            ),
+            Text(switch (hotspot.problem!) {
+              HotspotProblem.permission => t(
+                'Android asks for your OK before an app may make a hotspot. Allow it, then try again.',
+              ),
+              HotspotProblem.location => t(
+                'Turn on Location in this phone’s settings, then try again. Android wants it on before an app may make a hotspot; the app never reads where you are.',
+              ),
+              HotspotProblem.unavailable =>
+                Services.of(context).device.desktop
+                    ? t('This computer couldn’t make a hotspot. Its Wi-Fi is off, or can’t make one.')
+                    : t('This phone couldn’t make a hotspot. Turn one on in its settings instead.'),
+            }, style: type(15, 600, color: p.alert, height: 1.4)),
             const SizedBox(height: 16),
             Align(
               alignment: AlignmentDirectional.centerStart,
@@ -165,7 +166,12 @@ class _Fact extends StatelessWidget {
             ),
           ),
           if (onCopy != null)
-            IconButton(onPressed: onCopy, icon: const Icon(Icons.copy_rounded), tooltip: t('Copy password'), color: p.ink)
+            IconButton(
+              onPressed: onCopy,
+              icon: const Icon(Icons.copy_rounded),
+              tooltip: t('Copy password'),
+              color: p.ink,
+            )
           else
             const SizedBox(height: 48),
         ],
@@ -197,7 +203,13 @@ class HotspotOffer extends StatelessWidget {
             Text(t('No Wi-Fi to share?'), style: type(17, 700, color: p.ink)),
             const SizedBox(height: 6),
             Text(
-              t('This phone can make a hotspot for the other device to join. It has no internet: it only links the two.'),
+              services.device.desktop
+                  ? t(
+                      'This computer can make a hotspot for the other device to join. It has no internet: it only links the two.',
+                    )
+                  : t(
+                      'This phone can make a hotspot for the other device to join. It has no internet: it only links the two.',
+                    ),
               style: type(15, 450, color: p.inkSoft, height: 1.45),
             ),
             const SizedBox(height: 14),

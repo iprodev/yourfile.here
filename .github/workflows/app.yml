@@ -183,6 +183,13 @@ jobs:
       - name: Build
         run: NAMED=dev UPDATES=pre VERBOSE=1 app/ui/tool/build-desktop.sh "$(cat VERSION)-dev"
 
+      # The Windows app makes a hotspot with Windows' Wi-Fi Direct, and this
+      # machine has no Wi-Fi: the check has to say there's none and end by
+      # itself, as the app would.
+      - name: Its hotspot says when it can't be made (Windows)
+        if: runner.os == 'Windows'
+        run: app/ui/build/windows/x64/checks/Release/hotspot_check.exe
+
       - name: It starts (Linux)
         if: runner.os == 'Linux'
         working-directory: app/ui/build/desktop

@@ -300,5 +300,7 @@
  "1fp9hus": "Android ber om ditt godkännande innan en app får skapa en surfzon. Tillåt det och försök igen.",
  "76ca6y": "Slå på Plats i telefonens inställningar och försök igen. Android kräver det innan en app får skapa en surfzon; appen läser aldrig av var du är.",
  "ejxluv": "Den här telefonen kunde inte skapa en surfzon. Slå på en i telefonens inställningar i stället.",
- "982hh6": "Försök igen"
+ "982hh6": "Försök igen",
+ "5937dd": "Den här datorn kan skapa en surfzon som den andra enheten ansluter till. Den har inget internet: den kopplar bara ihop de två.",
+ "1jzsupd": "Den här datorn kunde inte skapa en surfzon. Dess wifi är avstängt eller klarar inte det."
 }

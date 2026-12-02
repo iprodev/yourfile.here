@@ -300,5 +300,7 @@
  "1fp9hus": "Android pide tu permiso antes de que una app pueda crear un punto de acceso. Permítelo y vuelve a intentarlo.",
  "76ca6y": "Activa la ubicación en los ajustes de este teléfono y vuelve a intentarlo. Android la exige antes de que una app pueda crear un punto de acceso; la app nunca lee dónde estás.",
  "ejxluv": "Este teléfono no pudo crear un punto de acceso. Activa uno desde sus ajustes.",
- "982hh6": "Intentar de nuevo"
+ "982hh6": "Intentar de nuevo",
+ "5937dd": "Este ordenador puede crear un punto de acceso para que el otro dispositivo se una. No tiene internet: solo conecta los dos.",
+ "1jzsupd": "Este ordenador no pudo crear un punto de acceso. Su Wi-Fi está apagada o no puede crearlo."
 }

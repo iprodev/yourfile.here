@@ -88,7 +88,8 @@ class Pairing {
 }
 
 class Device {
-  // The Android side: android/app/src/main/kotlin/…/MainActivity.kt.
+  // The Android side: android/app/src/main/kotlin/…/MainActivity.kt. Windows
+  // answers the hotspot's two calls on it too (windows/runner/flutter_window.cpp).
   static const _channel = MethodChannel('app.yourfile.here/device');
   final _incoming = StreamController<Incoming>.broadcast();
   final _hotspotEnded = StreamController<void>.broadcast();
@@ -141,9 +142,10 @@ class Device {
     return _incoming.stream;
   }
 
-  /// What Android tells the app unasked: something handed to it, or its hotspot gone.
+  /// What the system tells the app unasked: something handed to it (Android),
+  /// or its hotspot gone.
   void _listen() {
-    if (_listening || !Platform.isAndroid) return;
+    if (_listening || !(Platform.isAndroid || Platform.isWindows)) return;
     _listening = true;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'incoming') {
@@ -156,8 +158,10 @@ class Device {
   }
 
   /// Whether this device can make a Wi-Fi network of its own for another to
-  /// join (Connect offline): an Android phone can.
-  bool get canMakeHotspot => Platform.isAndroid;
+  /// join (Connect offline): an Android phone can, and a Windows computer
+  /// whose Wi-Fi does Wi-Fi Direct (windows/runner/hotspot.cpp). macOS gives
+  /// apps no way to.
+  bool get canMakeHotspot => Platform.isAndroid || Platform.isWindows;
 
   /// Makes the network: a hotspot with no internet behind it, there for as
   /// long as the app is open or until [stopHotspot]. Android asks the person
@@ -197,9 +201,12 @@ class Device {
   }
 
   /// What a QR code says, read with the camera (or pasted instead); null if the person gives up.
-  Future<String?> scanCode(BuildContext context, {required String title, required String hint}) => Navigator.of(
-    context,
-  ).push<String>(MaterialPageRoute<String>(builder: (_) => ScanPage(title: title, hint: hint)));
+  Future<String?> scanCode(BuildContext context, {required String title, required String hint}) => Navigator.of(context)
+      .push<String>(
+        MaterialPageRoute<String>(
+          builder: (_) => ScanPage(title: title, hint: hint),
+        ),
+      );
 
   /// A transfer is under way (or none is any more): while one is, Android
   /// keeps the app running in the background, with a notification that says so.
