@@ -5,6 +5,7 @@ import '../backend.dart';
 import '../i18n.dart';
 import '../names.dart';
 import '../theme.dart';
+import '../updates.dart';
 import '../widgets.dart';
 import 'about.dart';
 import 'relay.dart';
@@ -163,6 +164,87 @@ class _DevicePageState extends State<DevicePage> {
           external: true,
           onTap: () => services.device.open('${services.backend.site}/#about/terms'),
         ),
+        if (services.device.version.isNotEmpty) ...[const SizedBox(height: 22), const _Version()],
+      ],
+    );
+  }
+}
+
+enum _Check { not, checking, newest, failed, found }
+
+/// This copy's version and, for an APK from GitHub, whether a newer one is
+/// out, with the newer one's APK to download (as the web app's About says
+/// whether it's the newest).
+class _Version extends StatefulWidget {
+  const _Version();
+
+  @override
+  State<_Version> createState() => _VersionState();
+}
+
+class _VersionState extends State<_Version> {
+  var _check = _Check.not;
+  NewerApk? _newer;
+
+  Future<void> _run() async {
+    final device = Services.of(context).device;
+    setState(() => _check = _Check.checking);
+    NewerApk? newer;
+    var failed = false;
+    try {
+      newer = newerApk(
+        running: device.version,
+        releases: await device.releases(),
+        pre: device.updates == 'pre',
+        abi: device.abi,
+      );
+    } catch (_) {
+      failed = true;
+    }
+    if (!mounted) return;
+    setState(() {
+      _newer = newer;
+      _check = failed ? _Check.failed : (newer == null ? _Check.newest : _Check.found);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final device = Services.of(context).device;
+    final newer = _newer;
+    final status = switch (_check) {
+      _Check.not => null,
+      _Check.checking => t('Checking for a newer version…'),
+      _Check.newest => t('This is the newest version.'),
+      _Check.failed => t('Couldn’t check for a newer version. Are you online?'),
+      _Check.found => '${t('Version {version} is out.', {'version': newer!.version})} '
+          '${t('Download it, then open the file to install it.')}',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(t('Version {version}', {'version': device.version}), style: type(20, 750, color: p.ink, spacing: -0.3)),
+        Semantics(
+          liveRegion: true,
+          child: status == null
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(status, style: type(14, 450, color: p.inkSoft, height: 1.4)),
+                ),
+        ),
+        if (device.updates.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          if (newer != null)
+            Pill(t('Download'), kind: PillKind.green, icon: Icons.download, onPressed: () => device.open(newer.url))
+          else
+            Pill(
+              t('Check for updates'),
+              kind: PillKind.quiet,
+              onPressed: _check == _Check.checking ? null : _run,
+            ),
+        ],
       ],
     );
   }

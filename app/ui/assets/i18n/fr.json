@@ -20,6 +20,10 @@
  "14elbut": "Contact : {email}",
  "1g9wnn1": "Version {version}.",
  "onrqou": "À propos",
+ "1nxau8h": "Version {version}",
+ "v9i6me": "Rechercher des mises à jour",
+ "ej3ot2": "Recherche d’une version plus récente…",
+ "15l2hy7": "Impossible de rechercher une version plus récente. Êtes-vous connecté ?",
  "13w3r95": "Cet appareil",
  "r122ro": "Automatique",
  "12iob7z": "Clair",
@@ -56,6 +60,7 @@
  "1cq7d0y": "Envoyer des fichiers à {name}",
  "zlqh1": "Envoyer un message à {name}",
  "1ao5lxw": "Progression vers {name}",
+ "1efd4xo": "Vous",
  "d1lxms": "Reconnexion…",
  "1puhp9v": "Connexion…",
  "18uqmk9": "En attente d’acceptation, code",
@@ -121,6 +126,7 @@
  "16t0irr": "Recommencer",
  "np7nuz": "Copier le code en texte",
  "fnspgf": "Impossible de scanner ? Collez le code",
+ "t8quxl": "Télécharger",
  "132oiv7": "C’est un code Se connecter hors ligne. Pour l’utiliser, ouvrez À proximité, choisissez Se connecter hors ligne, puis Scanner un code.",
  "safgzv": "Ce code QR n’est pas un lien de téléchargement yourfile.here.",
  "16gwcq3": "Scanner un lien de téléchargement",
@@ -259,5 +265,8 @@
  "ptugy5": "Enregistré dans {folder}.",
  "g6377l": "Impossible de lire ces fichiers.",
  "7ob0sa": "Un transfert est en cours.",
- "8g79sv": "L’application ne joint un relais qu’en UDP. Ajoutez son adresse turn: sans ?transport=tcp."
+ "8g79sv": "L’application ne joint un relais qu’en UDP. Ajoutez son adresse turn: sans ?transport=tcp.",
+ "3zqiak": "C’est la version la plus récente.",
+ "156np8z": "La version {version} est sortie.",
+ "q8x6rl": "Téléchargez-la, puis ouvrez le fichier pour l’installer."
 }

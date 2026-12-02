@@ -20,6 +20,10 @@
  "14elbut": "Contacto: {email}",
  "1g9wnn1": "Versión {version}.",
  "onrqou": "Acerca de",
+ "1nxau8h": "Versión {version}",
+ "v9i6me": "Buscar actualizaciones",
+ "ej3ot2": "Buscando una versión más reciente…",
+ "15l2hy7": "No se pudo buscar una versión más reciente. ¿Tienes conexión?",
  "13w3r95": "Este dispositivo",
  "r122ro": "Automático",
  "12iob7z": "Claro",
@@ -56,6 +60,7 @@
  "1cq7d0y": "Enviar archivos a {name}",
  "zlqh1": "Enviar un mensaje a {name}",
  "1ao5lxw": "Progreso hacia {name}",
+ "1efd4xo": "Tú",
  "d1lxms": "Reconectando…",
  "1puhp9v": "Conectando…",
  "18uqmk9": "Esperando a que acepten, código",
@@ -121,6 +126,7 @@
  "16t0irr": "Empezar de nuevo",
  "np7nuz": "Copiar el código como texto",
  "fnspgf": "¿No puedes escanear? Pega el código",
+ "t8quxl": "Descargar",
  "132oiv7": "Ese es un código de Conectar sin internet. Para usarlo, abre Cerca, elige Conectar sin internet y luego Escanear un código.",
  "safgzv": "Ese código QR no es un enlace de descarga de yourfile.here.",
  "16gwcq3": "Escanear un enlace de descarga",
@@ -259,5 +265,8 @@
  "ptugy5": "Guardado en {folder}.",
  "g6377l": "No se pudieron leer esos archivos.",
  "7ob0sa": "Hay una transferencia en curso.",
- "8g79sv": "La app solo llega a un servidor de retransmisión por UDP. Añade su dirección turn: sin ?transport=tcp."
+ "8g79sv": "La app solo llega a un servidor de retransmisión por UDP. Añade su dirección turn: sin ?transport=tcp.",
+ "3zqiak": "Esta es la versión más reciente.",
+ "156np8z": "Ya está disponible la versión {version}.",
+ "q8x6rl": "Descárgala y luego abre el archivo para instalarla."
 }

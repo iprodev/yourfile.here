@@ -20,6 +20,10 @@
  "14elbut": "Kontakt: {email}",
  "1g9wnn1": "Version {version}.",
  "onrqou": "Über",
+ "1nxau8h": "Version {version}",
+ "v9i6me": "Nach Updates suchen",
+ "ej3ot2": "Suche nach einer neueren Version…",
+ "15l2hy7": "Konnte nicht nach einer neueren Version suchen. Bist du online?",
  "13w3r95": "Dieses Gerät",
  "r122ro": "Automatisch",
  "12iob7z": "Hell",
@@ -56,6 +60,7 @@
  "1cq7d0y": "Dateien an {name} senden",
  "zlqh1": "Nachricht an {name} senden",
  "1ao5lxw": "Fortschritt zu {name}",
+ "1efd4xo": "Du",
  "d1lxms": "Verbindung wird wiederhergestellt…",
  "1puhp9v": "Verbinden…",
  "18uqmk9": "Warten auf Annahme, Code",
@@ -121,6 +126,7 @@
  "16t0irr": "Neu anfangen",
  "np7nuz": "Code als Text kopieren",
  "fnspgf": "Scannen klappt nicht? Code einfügen",
+ "t8quxl": "Herunterladen",
  "132oiv7": "Das ist ein Code für Offline verbinden. Um ihn zu verwenden, öffne In der Nähe, wähle Offline verbinden und dann Code scannen.",
  "safgzv": "Dieser QR-Code ist kein yourfile.here-Downloadlink.",
  "16gwcq3": "Downloadlink scannen",
@@ -259,5 +265,8 @@
  "ptugy5": "In {folder} gespeichert.",
  "g6377l": "Diese Dateien konnten nicht gelesen werden.",
  "7ob0sa": "Eine Übertragung läuft.",
- "8g79sv": "Die App erreicht ein Relay nur über UDP. Füge seine turn:-Adresse ohne ?transport=tcp hinzu."
+ "8g79sv": "Die App erreicht ein Relay nur über UDP. Füge seine turn:-Adresse ohne ?transport=tcp hinzu.",
+ "3zqiak": "Das ist die neueste Version.",
+ "156np8z": "Version {version} ist da.",
+ "q8x6rl": "Lade sie herunter und öffne dann die Datei, um sie zu installieren."
 }

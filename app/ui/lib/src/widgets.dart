@@ -12,7 +12,15 @@ import 'theme.dart';
 /// Pip, the app's mascot: a file with a folded corner and a face
 /// (web/src/components/Pip.tsx, the same drawing).
 class Pip extends StatelessWidget {
-  const Pip({super.key, this.size = 104, this.happy = false, this.limbs = true});
+  const Pip({
+    super.key,
+    this.size = 104,
+    this.happy = false,
+    this.limbs = true,
+    this.waving = true,
+    this.glance = 0,
+    this.blink = 1,
+  });
 
   final double size;
 
@@ -20,31 +28,66 @@ class Pip extends StatelessWidget {
   final bool happy;
   final bool limbs;
 
+  /// One arm up, saying hello; down when Pip is watching or glad.
+  final bool waving;
+
+  /// Where the eyes look, sideways (-3 to 3), and how open they are (0 to 1):
+  /// for a Pip that's watching.
+  final double glance, blink;
+
   @override
   Widget build(BuildContext context) => SizedBox(
     width: size,
     height: size * 96 / 90,
-    child: CustomPaint(painter: _PipPainter(happy: happy, limbs: limbs)),
+    child: CustomPaint(
+      painter: _PipPainter(
+        happy: happy,
+        limbs: limbs,
+        waving: waving,
+        glance: glance,
+        blink: blink,
+        // On the page in the dark theme Pip has no outline and pale arms, as
+        // on the web; on a light card it keeps both.
+        dark: Theme.of(context).brightness == Brightness.dark && !OnLight.of(context),
+      ),
+    ),
   );
 }
 
-class _PipPainter extends CustomPainter {
-  const _PipPainter({required this.happy, required this.limbs});
+/// A light card in either theme (the green one), where Pip keeps its outline.
+class OnLight extends InheritedWidget {
+  const OnLight({super.key, required super.child});
 
-  final bool happy;
-  final bool limbs;
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<OnLight>() != null;
+
+  @override
+  bool updateShouldNotify(OnLight oldWidget) => false;
+}
+
+class _PipPainter extends CustomPainter {
+  const _PipPainter({
+    required this.happy,
+    required this.limbs,
+    required this.waving,
+    required this.glance,
+    required this.blink,
+    required this.dark,
+  });
+
+  final bool happy, limbs, waving, dark;
+  final double glance, blink;
 
   static const _ink = Color(0xff101511);
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 90);
-    Paint stroke(double width) => Paint()
+    Paint stroke(double width, [Color color = _ink]) => Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = width
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
-      ..color = _ink;
+      ..color = color;
     final body = Path()
       ..moveTo(20, 6)
       ..lineTo(55, 6)
@@ -63,14 +106,19 @@ class _PipPainter extends CustomPainter {
       ..lineTo(76, 27)
       ..close();
     if (limbs) {
-      canvas.drawShadow(body.shift(const Offset(0, 3)), const Color(0x38283c14), 5, false);
-      canvas.drawLine(const Offset(77, 52), const Offset(86, 40), stroke(4.5));
-      canvas.drawLine(const Offset(13, 57), const Offset(6, 65), stroke(4.5));
+      final limb = stroke(4.5, dark ? const Color(0xfff2f5f0) : _ink);
+      canvas.drawShadow(body.shift(const Offset(0, 3)), dark ? const Color(0x73000000) : const Color(0x38283c14), 5, false);
+      if (waving) {
+        canvas.drawLine(const Offset(77, 52), const Offset(86, 40), limb);
+      } else {
+        canvas.drawLine(const Offset(77, 57), const Offset(84, 65), limb);
+      }
+      canvas.drawLine(const Offset(13, 57), const Offset(6, 65), limb);
     }
     canvas.drawPath(body, Paint()..color = const Color(0xffffffff));
-    canvas.drawPath(body, stroke(4));
+    if (!dark) canvas.drawPath(body, stroke(4));
     canvas.drawPath(fold, Paint()..color = Brand.fold);
-    canvas.drawPath(fold, stroke(4));
+    if (!dark) canvas.drawPath(fold, stroke(4));
     if (happy) {
       canvas.drawPath(
         Path()
@@ -82,8 +130,9 @@ class _PipPainter extends CustomPainter {
       );
     } else {
       final eye = Paint()..color = _ink;
-      canvas.drawOval(Rect.fromCenter(center: const Offset(34, 47), width: 8.4, height: 11.2), eye);
-      canvas.drawOval(Rect.fromCenter(center: const Offset(55, 47), width: 8.4, height: 11.2), eye);
+      final open = blink.clamp(0.1, 1.0);
+      canvas.drawOval(Rect.fromCenter(center: Offset(34 + glance, 47), width: 8.4, height: 11.2 * open), eye);
+      canvas.drawOval(Rect.fromCenter(center: Offset(55 + glance, 47), width: 8.4, height: 11.2 * open), eye);
     }
     final cheek = Paint()..color = Brand.cheek;
     canvas.drawCircle(const Offset(26, 59), 4.5, cheek);
@@ -97,7 +146,13 @@ class _PipPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PipPainter old) => old.happy != happy || old.limbs != limbs;
+  bool shouldRepaint(_PipPainter old) =>
+      old.happy != happy ||
+      old.limbs != limbs ||
+      old.waving != waving ||
+      old.glance != glance ||
+      old.blink != blink ||
+      old.dark != dark;
 }
 
 /// Pip in a small pale circle: the app's mark, at the top of every screen.
@@ -110,7 +165,7 @@ class PipMark extends StatelessWidget {
     height: 40,
     decoration: const BoxDecoration(color: Brand.tileLime, shape: BoxShape.circle),
     alignment: Alignment.center,
-    child: const Pip(size: 21, limbs: false),
+    child: const OnLight(child: Pip(size: 21, limbs: false)),
   );
 }
 
@@ -126,7 +181,9 @@ class GradientCard extends StatelessWidget {
     width: double.infinity,
     padding: padding,
     decoration: BoxDecoration(gradient: Brand.gradient, borderRadius: BorderRadius.circular(32)),
-    child: DefaultTextStyle.merge(style: const TextStyle(color: Brand.onGradient), child: child),
+    child: OnLight(
+      child: DefaultTextStyle.merge(style: const TextStyle(color: Brand.onGradient), child: child),
+    ),
   );
 }
 

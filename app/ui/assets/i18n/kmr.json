@@ -20,6 +20,10 @@
  "14elbut": "Têkilî: {email}",
  "1g9wnn1": "Guherto {version}.",
  "onrqou": "Derbarê",
+ "1nxau8h": "Guherto {version}",
+ "v9i6me": "Li nûkirinan binêre",
+ "ej3ot2": "Li guhertoyeke nûtir tê gerîn…",
+ "15l2hy7": "Li guhertoyeke nûtir nehat nêrîn. Tu bi înternetê ve girêdayî yî?",
  "13w3r95": "Ev amûr",
  "r122ro": "Xweber",
  "12iob7z": "Ronî",
@@ -56,6 +60,7 @@
  "1cq7d0y": "Pelan ji {name} re bişîne",
  "zlqh1": "Peyamekê ji {name} re bişîne",
  "1ao5lxw": "Pêşketina şandinê ji {name} re",
+ "1efd4xo": "Tu",
  "d1lxms": "Ji nû ve tê girêdan…",
  "1puhp9v": "Tê girêdan…",
  "18uqmk9": "Li benda qebûlkirina wan e, kod",
@@ -121,6 +126,7 @@
  "16t0irr": "Ji nû ve dest pê bike",
  "np7nuz": "Kodê wek nivîs kopî bike",
  "fnspgf": "Nikarî skan bikî? Kodê bizeliqîne",
+ "t8quxl": "Dakêşe",
  "132oiv7": "Ev koda «Offline girê bide» ye. Ji bo bikaranînê, «Nêzîk» veke, «Offline girê bide» hilbijêre, paşê «Kodekê skan bike».",
  "safgzv": "Ev koda QR ne girêdana daxistinê ya yourfile.here ye.",
  "16gwcq3": "Girêdana daxistinê skan bike",
@@ -259,5 +265,8 @@
  "ptugy5": "Li {folder} hat tomarkirin.",
  "g6377l": "Ew pel nehatin xwendin.",
  "7ob0sa": "Veguhestinek berdewam e.",
- "8g79sv": "Sepan tenê bi UDP digihîje releyê. Navnîşana wê ya turn: bêyî ?transport=tcp binivîse."
+ "8g79sv": "Sepan tenê bi UDP digihîje releyê. Navnîşana wê ya turn: bêyî ?transport=tcp binivîse.",
+ "3zqiak": "Ev guhertoya herî nû ye.",
+ "156np8z": "Guherto {version} derketiye.",
+ "q8x6rl": "Dakêşe, paşê pelê veke da ku saz bibe."
 }

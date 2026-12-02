@@ -1,8 +1,10 @@
 // This device, with a fake core behind it: the name, the language and how
 // the app looks, the device's own relay (typed, from a setup link, tested,
-// removed), and About.
+// removed), About, and Check for updates.
 //
 //   YOURFILE_SHOTS=/tmp/shots flutter test test/device_test.dart   also saves each as a PNG
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yourfile/src/app.dart';
@@ -11,6 +13,7 @@ import 'package:yourfile/src/i18n.dart';
 import 'package:yourfile/src/pages/about.dart';
 import 'package:yourfile/src/pages/device.dart';
 import 'package:yourfile/src/pages/relay.dart';
+import 'package:yourfile/src/updates.dart';
 
 import 'fakes.dart';
 
@@ -160,6 +163,54 @@ void main() {
     expect(device.savedRelay?.mode, RelayMode.instead);
     expect(backend.relayInUse?.urls, ['turn:10.0.0.2:3478']);
     expect(find.text('It works.'), findsOneWidget);
+  });
+
+  testWidgets('check for updates, in an APK from GitHub', (tester) async {
+    const github = 'https://github.com/iprodev/yourfile.here/releases/download';
+    String apk(String version, String abi) => 'yourfile.here-$version-android-$abi.apk';
+    final device = FakeDevice()
+      ..version = '0.10.1'
+      ..updates = 'stable'
+      ..published = [
+        Release(version: '0.10.3', pre: true, files: {apk('0.10.3', 'arm64-v8a'): '$github/v0.10.3/arm64'}),
+        Release(version: '0.10.2', pre: false, files: {apk('0.10.2', 'universal'): '$github/v0.10.2/universal'}),
+        Release(version: '0.10.1', pre: false, files: {apk('0.10.1', 'arm64-v8a'): '$github/v0.10.1/arm64'}),
+      ];
+    Future<void> open() async {
+      await tester.pumpWidget(const SizedBox());
+      await pumpApp(tester, backend: FakeBackend(), device: device, home: const DevicePage());
+      await tapText(tester, 'Check for updates');
+    }
+
+    // A full release sees full releases only: 0.10.2, which has one APK for all.
+    await open();
+    expect(find.text('Version 0.10.1'), findsOneWidget);
+    expect(find.text('Version 0.10.2 is out. Download it, then open the file to install it.'), findsOneWidget);
+    await shot(tester, 'device-update');
+    await tapText(tester, 'Download');
+    expect(device.opened.last, '$github/v0.10.2/universal');
+
+    // A test version sees test versions too, and gets the APK for its processor.
+    device.updates = 'pre';
+    await open();
+    await tapText(tester, 'Download');
+    expect(device.opened.last, '$github/v0.10.3/arm64');
+
+    // The newest already; GitHub out of reach.
+    device.version = '0.10.3';
+    await open();
+    expect(find.text('This is the newest version.'), findsOneWidget);
+    expect(find.text('Check for updates'), findsOneWidget);
+    device.releasesProblem = const SocketException('offline');
+    await open();
+    expect(find.text('Couldn’t check for a newer version. Are you online?'), findsOneWidget);
+  });
+
+  testWidgets('a copy from an app store says its version, and doesn’t check', (tester) async {
+    final device = FakeDevice()..version = '0.10.1';
+    await pumpApp(tester, backend: FakeBackend(), device: device, home: const DevicePage());
+    await tester.scrollUntilVisible(find.text('Version 0.10.1'), 150, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Check for updates'), findsNothing);
   });
 
   testWidgets('this device in Persian, right to left', (tester) async {

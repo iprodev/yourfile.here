@@ -411,5 +411,8 @@
  "ptugy5": "{folder} klasörüne kaydedildi.",
  "g6377l": "Bu dosyalar okunamadı.",
  "7ob0sa": "Bir aktarım sürüyor.",
- "8g79sv": "Uygulama aktarma sunucusuna yalnızca UDP üzerinden ulaşır. turn: adresini ?transport=tcp olmadan ekleyin."
+ "8g79sv": "Uygulama aktarma sunucusuna yalnızca UDP üzerinden ulaşır. turn: adresini ?transport=tcp olmadan ekleyin.",
+ "3zqiak": "Bu en yeni sürüm.",
+ "156np8z": "Sürüm {version} çıktı.",
+ "q8x6rl": "İndirin, ardından yüklemek için dosyayı açın."
 }

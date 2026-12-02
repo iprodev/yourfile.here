@@ -20,6 +20,10 @@
  "14elbut": "Contato: {email}",
  "1g9wnn1": "Versão {version}.",
  "onrqou": "Sobre",
+ "1nxau8h": "Versão {version}",
+ "v9i6me": "Verificar atualizações",
+ "ej3ot2": "Procurando uma versão mais nova…",
+ "15l2hy7": "Não foi possível procurar uma versão mais nova. Você está on-line?",
  "13w3r95": "Este dispositivo",
  "r122ro": "Automático",
  "12iob7z": "Claro",
@@ -56,6 +60,7 @@
  "1cq7d0y": "Enviar arquivos para {name}",
  "zlqh1": "Enviar uma mensagem para {name}",
  "1ao5lxw": "Progresso para {name}",
+ "1efd4xo": "Você",
  "d1lxms": "Reconectando…",
  "1puhp9v": "Conectando…",
  "18uqmk9": "Esperando aceitarem, código",
@@ -121,6 +126,7 @@
  "16t0irr": "Começar de novo",
  "np7nuz": "Copiar o código como texto",
  "fnspgf": "Não consegue escanear? Cole o código",
+ "t8quxl": "Baixar",
  "132oiv7": "Esse é um código de Conectar offline. Para usá-lo, abra Por perto, escolha Conectar offline e depois Escanear um código.",
  "safgzv": "Esse código QR não é um link de download do yourfile.here.",
  "16gwcq3": "Escanear um link de download",
@@ -259,5 +265,8 @@
  "ptugy5": "Salvo em {folder}.",
  "g6377l": "Não foi possível ler esses arquivos.",
  "7ob0sa": "Há uma transferência em curso.",
- "8g79sv": "O app só alcança um retransmissor por UDP. Adicione o endereço turn: dele sem ?transport=tcp."
+ "8g79sv": "O app só alcança um retransmissor por UDP. Adicione o endereço turn: dele sem ?transport=tcp.",
+ "3zqiak": "Esta é a versão mais nova.",
+ "156np8z": "A versão {version} já está disponível.",
+ "q8x6rl": "Baixe-a e depois abra o arquivo para instalá-la."
 }

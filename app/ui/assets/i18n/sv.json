@@ -20,6 +20,10 @@
  "14elbut": "Kontakt: {email}",
  "1g9wnn1": "Version {version}.",
  "onrqou": "Om",
+ "1nxau8h": "Version {version}",
+ "v9i6me": "Sök efter uppdateringar",
+ "ej3ot2": "Söker efter en nyare version…",
+ "15l2hy7": "Kunde inte söka efter en nyare version. Är du online?",
  "13w3r95": "Den här enheten",
  "r122ro": "Automatiskt",
  "12iob7z": "Ljust",
@@ -56,6 +60,7 @@
  "1cq7d0y": "Skicka filer till {name}",
  "zlqh1": "Skicka ett meddelande till {name}",
  "1ao5lxw": "Förlopp till {name}",
+ "1efd4xo": "Du",
  "d1lxms": "Återansluter…",
  "1puhp9v": "Ansluter…",
  "18uqmk9": "Väntar på att de godkänner, kod",
@@ -121,6 +126,7 @@
  "16t0irr": "Börja om",
  "np7nuz": "Kopiera koden som text",
  "fnspgf": "Går det inte att skanna? Klistra in koden",
+ "t8quxl": "Ladda ned",
  "132oiv7": "Det är en kod för Anslut offline. För att använda den, öppna I närheten, välj Anslut offline och sedan Skanna en kod.",
  "safgzv": "Den QR-koden är inte en nedladdningslänk från yourfile.here.",
  "16gwcq3": "Skanna en nedladdningslänk",
@@ -259,5 +265,8 @@
  "ptugy5": "Sparat i {folder}.",
  "g6377l": "Kunde inte läsa de filerna.",
  "7ob0sa": "En överföring pågår.",
- "8g79sv": "Appen når ett relä bara över UDP. Lägg till dess turn:-adress utan ?transport=tcp."
+ "8g79sv": "Appen når ett relä bara över UDP. Lägg till dess turn:-adress utan ?transport=tcp.",
+ "3zqiak": "Det här är den senaste versionen.",
+ "156np8z": "Version {version} har kommit.",
+ "q8x6rl": "Ladda ned den och öppna sedan filen för att installera den."
 }

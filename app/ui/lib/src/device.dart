@@ -16,8 +16,10 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/widgets.dart' show BuildContext, Navigator;
 import 'package:material_ui/material_ui.dart' show MaterialPageRoute;
 
+import 'app.dart' show appVersion;
 import 'backend.dart' show RelayMode, RelaySetting, SendItem;
 import 'pages/scan.dart';
+import 'updates.dart';
 
 /// A folder received files are saved into.
 class SaveFolder {
@@ -237,6 +239,42 @@ class Device {
       return await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     } catch (_) {
       return false;
+    }
+  }
+
+  /// This copy's version (the repository's VERSION when it was built).
+  String get version => appVersion;
+
+  /// Where this copy came from, for Check for updates: `stable` or `pre` for
+  /// an APK from GitHub (`pre` sees test versions too); empty when it came
+  /// from an app store, which updates it, or was built by hand.
+  String get updates => const String.fromEnvironment('UPDATES');
+
+  /// The kind of processor it runs on, as the APKs are named.
+  String get abi {
+    final dart = Platform.version;
+    if (dart.contains('android_arm64')) return 'arm64-v8a';
+    if (dart.contains('android_arm')) return 'armeabi-v7a';
+    if (dart.contains('android_x64')) return 'x86_64';
+    return 'universal';
+  }
+
+  /// The app's releases on GitHub. Throws if they can't be had.
+  Future<List<Release>> releases() async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final request = await client.getUrl(
+        Uri.https('api.github.com', '/repos/$releasesRepository/releases', {'per_page': '20'}),
+      );
+      request.headers
+        ..set(HttpHeaders.acceptHeader, 'application/vnd.github+json')
+        ..set(HttpHeaders.userAgentHeader, 'yourfile.here');
+      final response = await request.close().timeout(const Duration(seconds: 20));
+      final body = await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 20));
+      if (response.statusCode != HttpStatus.ok) throw HttpException('GitHub answered ${response.statusCode}');
+      return Release.listFrom(json.decode(body));
+    } finally {
+      client.close(force: true);
     }
   }
 

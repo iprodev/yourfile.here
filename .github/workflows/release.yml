@@ -112,8 +112,15 @@ jobs:
           app/ui/tool/signing-key.sh >> "$GITHUB_OUTPUT"
           grep -q signed=true "$GITHUB_OUTPUT" || echo "::warning::No ANDROID_KEYSTORE secret: these APKs are signed with a throwaway key."
 
+      # The APKs of a pre-release see pre-releases too when they check for
+      # updates; those of a full release, only full releases.
       - name: Build the APKs
-        run: app/ui/tool/build-apks.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq .prerelease)
+          if [ "$pre" = true ]; then export UPDATES=pre; fi
+          app/ui/tool/build-apks.sh
 
       - name: Add them to the release
         env:

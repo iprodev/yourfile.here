@@ -20,6 +20,10 @@
  "14elbut": "İletişim: {email}",
  "1g9wnn1": "Sürüm {version}.",
  "onrqou": "Hakkında",
+ "1nxau8h": "Sürüm {version}",
+ "v9i6me": "Güncellemeleri denetle",
+ "ej3ot2": "Daha yeni bir sürüm aranıyor…",
+ "15l2hy7": "Daha yeni bir sürüm denetlenemedi. İnternete bağlı mısınız?",
  "13w3r95": "Bu cihaz",
  "r122ro": "Otomatik",
  "12iob7z": "Açık",
@@ -56,6 +60,7 @@
  "1cq7d0y": "{name} cihazına dosya gönder",
  "zlqh1": "{name} cihazına mesaj gönder",
  "1ao5lxw": "{name} cihazına gönderim ilerlemesi",
+ "1efd4xo": "Siz",
  "d1lxms": "Yeniden bağlanıyor…",
  "1puhp9v": "Bağlanıyor…",
  "18uqmk9": "Kabul etmeleri bekleniyor, kod",
@@ -121,6 +126,7 @@
  "16t0irr": "Baştan başla",
  "np7nuz": "Kodu metin olarak kopyala",
  "fnspgf": "Taranamıyor mu? Kodu yapıştırın",
+ "t8quxl": "İndir",
  "132oiv7": "Bu bir Çevrimdışı bağlan kodu. Kullanmak için Yakındakiler'i açın, Çevrimdışı bağlan'ı, ardından Kod tara'yı seçin.",
  "safgzv": "Bu QR kod bir yourfile.here indirme bağlantısı değil.",
  "16gwcq3": "İndirme bağlantısını tara",
@@ -259,5 +265,8 @@
  "ptugy5": "{folder} klasörüne kaydedildi.",
  "g6377l": "Bu dosyalar okunamadı.",
  "7ob0sa": "Bir aktarım sürüyor.",
- "8g79sv": "Uygulama aktarma sunucusuna yalnızca UDP üzerinden ulaşır. turn: adresini ?transport=tcp olmadan ekleyin."
+ "8g79sv": "Uygulama aktarma sunucusuna yalnızca UDP üzerinden ulaşır. turn: adresini ?transport=tcp olmadan ekleyin.",
+ "3zqiak": "Bu en yeni sürüm.",
+ "156np8z": "Sürüm {version} çıktı.",
+ "q8x6rl": "İndirin, ardından yüklemek için dosyayı açın."
 }

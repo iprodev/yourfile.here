@@ -9,6 +9,7 @@ import 'package:yourfile/src/backend.dart';
 import 'package:yourfile/src/device.dart';
 import 'package:yourfile/src/format.dart';
 import 'package:yourfile/src/i18n.dart';
+import 'package:yourfile/src/pages/radar.dart';
 
 import 'fakes.dart';
 
@@ -33,6 +34,12 @@ TransferRequest request(String sid, {List<OfferedFile> files = const [], String?
       text: text,
       total: files.fold(0, (sum, f) => sum + f.size),
     );
+
+/// A device's row in the list, under the radar (which shows its name too).
+Finder row(String name) => find.text(name).last;
+
+/// A device on the radar.
+Finder onRadar(String name) => find.descendant(of: find.byType(Radar), matching: find.text(name));
 
 /// The app on its Around you section, online, with two devices in sight.
 Future<void> around(WidgetTester tester, FakeBackend backend, FakeDevice device) async {
@@ -60,6 +67,8 @@ void main() {
     expect(find.text('Connecting…'), findsOneWidget);
     expect(find.text('Nobody here yet'), findsOneWidget);
     expect(find.textContaining('This one appears as'), findsOneWidget);
+    // The radar, with only you on it.
+    expect(find.descendant(of: find.byType(Radar), matching: find.text('You')), findsOneWidget);
     await shot(tester, 'nearby-empty');
 
     backend.near.add(NearbyEvent.status, status: NearbyStatus.offline);
@@ -86,7 +95,7 @@ void main() {
     expect(find.text('Linux computer · On this network'), findsOneWidget);
     expect(find.text('iPhone · Paired'), findsOneWidget);
 
-    await tester.tap(find.text('Desk'));
+    await tester.tap(row('Desk'));
     await settle(tester);
     final (to, items, text) = backend.near.sent['sid1']!;
     expect(to, 'd1');
@@ -132,15 +141,76 @@ void main() {
     expect(find.text('Message delivered'), findsOneWidget);
 
     // Files they say no to, and files that were too many.
-    await tester.tap(find.text('Red Owl'));
+    await tester.tap(row('Red Owl'));
     await settle(tester);
     backend.near.add(NearbyEvent.transfer, transfer: transferState('sid3', phase: TransferPhase.declined));
     await settle(tester);
     expect(find.text('They declined'), findsOneWidget);
     backend.near.sendProblem = ShareProblem.tooManyFiles;
-    await tester.tap(find.text('Red Owl'));
+    await tester.tap(row('Red Owl'));
     await settle(tester);
     expect(find.text('Too many files at once. Zip them first.'), findsOneWidget);
+  });
+
+  testWidgets('the radar: tap a device on it to send, and see how it goes', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice()..picks = ['/photos/a.jpg'];
+    await around(tester, backend, device);
+    expect(onRadar('You'), findsOneWidget);
+    expect(onRadar('Desk'), findsOneWidget);
+    expect(onRadar('Red Owl'), findsOneWidget);
+    expect(onRadar('Linux computer'), findsOneWidget);
+    expect(onRadar('iPhone'), findsOneWidget);
+    // The waves keep rolling.
+    expect(tester.hasRunningAnimations, isTrue);
+    await shot(tester, 'radar');
+
+    await tester.tap(onRadar('Red Owl'));
+    await settle(tester);
+    expect(backend.near.sent['sid1']!.$1, 'd2');
+    backend.near.add(NearbyEvent.transfer, transfer: transferState('sid1', phase: TransferPhase.waiting, code: '482 913'));
+    await settle(tester);
+    await shot(tester, 'radar-waiting');
+    backend.near.add(
+      NearbyEvent.transfer,
+      transfer: transferState('sid1', phase: TransferPhase.moving, code: '482 913', moved: 1572864, total: 4194304),
+    );
+    await settle(tester);
+    await shot(tester, 'radar-sending');
+    // While it's going, tapping it again doesn't start another.
+    await tester.tap(onRadar('Red Owl'));
+    await settle(tester);
+    expect(backend.near.sent.keys, ['sid1']);
+    backend.near.add(
+      NearbyEvent.transfer,
+      transfer: transferState('sid1', phase: TransferPhase.done, moved: 4194304, total: 4194304),
+    );
+    await settle(tester);
+    await shot(tester, 'radar-sent');
+
+    // Six fit; the rest are a number.
+    backend.near.add(
+      NearbyEvent.devices,
+      devices: [
+        for (var i = 1; i <= 8; i++)
+          NearbyDevice(id: 'x$i', name: 'Device $i', device: 'mobile', platform: 'android', via: const ['network'], room: ''),
+      ],
+    );
+    await settle(tester);
+    expect(onRadar('Device 6'), findsOneWidget);
+    expect(onRadar('Device 7'), findsNothing);
+    expect(onRadar('+2'), findsOneWidget);
+  });
+
+  testWidgets('the radar stands still when animations are off', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final backend = FakeBackend();
+    final device = FakeDevice();
+    await around(tester, backend, device);
+    expect(onRadar('Desk'), findsOneWidget);
+    expect(tester.hasRunningAnimations, isFalse);
+    await shot(tester, 'radar-still');
   });
 
   testWidgets('a device offers files: the code to compare, saving them, and where they went', (tester) async {
@@ -309,10 +379,10 @@ void main() {
     await settle(tester);
 
     // It's a device to send to now, like the others.
-    expect(find.text('Laptop'), findsOneWidget);
+    expect(onRadar('Laptop'), findsOneWidget);
     expect(find.text('Computer · Connected offline'), findsOneWidget);
     device.picks = ['/photos/a.jpg'];
-    await tester.tap(find.text('Laptop'));
+    await tester.tap(row('Laptop'));
     await settle(tester);
     expect(backend.offline!.sent.single.$1.single.path, '/photos/a.jpg');
     backend.offline!.add(OfflineEvent.transfer, transfer: transferState('off1', phase: TransferPhase.waiting, code: '111 222'));

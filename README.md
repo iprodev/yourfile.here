@@ -357,7 +357,7 @@ make e2e        # end-to-end tests in Chrome
 
 For hot reload, run `npm --prefix web run dev` next to `make run`.
 
-To release: change `VERSION` (it's the version people see in **About**), commit, then `git tag v0.2.0 && git push origin v0.2.0` (or publish a release with the new tag `v0.2.0` on GitHub's Releases page). GitHub publishes the release with the source and the installer, the Android app (an APK per kind of phone and an AAB for Google Play) and checksums; servers install it with `sudo ./yourfile update`. Details, configuration options and a manual install guide are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+To release: change `VERSION` (it's the version people see in **About**), commit, then `git tag v0.2.0 && git push origin v0.2.0` (or publish a release with the new tag `v0.2.0` on GitHub's Releases page). GitHub publishes the release with the source and the installer, the Android app (an APK per kind of phone and an AAB for Google Play) and checksums; servers install it with `sudo ./yourfile update`, and the app's APKs offer it under This device, **Check for updates**. Details, configuration options and a manual install guide are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 

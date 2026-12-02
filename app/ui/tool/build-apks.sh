@@ -8,6 +8,10 @@
 #
 # Signed with the release key when android/key.properties names one
 # (android/app/build.gradle.kts), with the debug key otherwise.
+#
+# The APKs check GitHub for newer ones when asked (This device, Check for
+# updates): UPDATES=pre makes them see pre-releases too, for the APKs of one.
+# The bundle doesn't check: Google Play updates the app.
 set -eu
 cd "$(dirname "$0")/.."
 version=${1:-$(cat ../../VERSION)}
@@ -17,9 +21,11 @@ out=build/apks
 rm -rf "$out"
 mkdir -p "$out"
 
+updates=${UPDATES:-stable}
+
 build() {
   flutter build apk --release --build-name="$version" --build-number="$code" --dart-define=APP_VERSION="$version" \
-    --android-project-arg=force-version-code-ignoring-abi=true "$@"
+    --dart-define=UPDATES="$updates" --android-project-arg=force-version-code-ignoring-abi=true "$@"
 }
 
 build --split-per-abi --target-platform android-arm,android-arm64,android-x64

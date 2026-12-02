@@ -292,7 +292,9 @@ function PrivacyPage({ onOpen }: PageProps) {
         </li>
         <li>
           It contains no analytics or advertising code, and connects only to our server, the relay (ours or yours), our
-          relay for apps, Cloudflare’s STUN server and the other device.
+          relay for apps, Cloudflare’s STUN server and the other device. A copy downloaded from GitHub also asks GitHub for
+          the list of releases when you tap Check for updates, to see whether there’s a newer version; GitHub sees your
+          IP address, as any website does.
         </li>
       </ul>
       <p>

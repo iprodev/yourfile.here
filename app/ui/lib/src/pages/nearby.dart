@@ -12,6 +12,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'device.dart';
 import 'offline.dart';
+import 'radar.dart';
 
 /// Around you: the devices this one can send to, what they've offered it, and
 /// the other ways to be in sight (a connection with no server, pairing, a room).
@@ -80,10 +81,10 @@ class NearbyPage extends StatelessWidget {
             ),
             const SizedBox(height: 12),
           ],
+          Radar(devices: devices, outgoing: nearby.outgoing, onTap: (device) => _send(context, device)),
+          const SizedBox(height: 16),
           if (devices.isEmpty) ...[
-            const SizedBox(height: 8),
-            const Center(child: Pip(size: 84)),
-            const SizedBox(height: 12),
+            const SizedBox(height: 4),
             Center(child: Text(t('Nobody here yet'), style: type(19, 750, color: p.ink))),
             const SizedBox(height: 6),
             Text(

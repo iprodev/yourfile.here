@@ -12,6 +12,7 @@ import 'package:yourfile/src/app.dart';
 import 'package:yourfile/src/backend.dart';
 import 'package:yourfile/src/device.dart';
 import 'package:yourfile/src/i18n.dart';
+import 'package:yourfile/src/updates.dart';
 
 class FakeShare implements ShareSession {
   FakeShare(this.files);
@@ -426,6 +427,23 @@ class FakeDevice extends Device {
   Future<String?> chosenLanguage() async => language;
   @override
   Future<void> chooseLanguage(String? code) async => language = code;
+
+  @override
+  String version = '';
+  @override
+  String updates = '';
+  @override
+  String abi = 'arm64-v8a';
+
+  /// What GitHub has, or why it can't be asked.
+  List<Release> published = const [];
+  Object? releasesProblem;
+
+  @override
+  Future<List<Release>> releases() async {
+    if (releasesProblem != null) throw releasesProblem!;
+    return published;
+  }
 }
 
 /// The app's own fonts and icons instead of the test font's boxes.

@@ -61,7 +61,8 @@ tool/build-apks.sh                            # the four release APKs and the Pl
 - **Received files** go to `Download/yourfile.here` (Android 11 and later); on Android 10 and older, to the app's own folder, from where Share hands them on.
 - **Permissions**: the camera (scanning a code), notifications (the one that says a transfer is running), and nothing for files: the picker and Downloads need none.
 - **Settings** (name, language, appearance, pairings, its own relay) are in a file in the app's private storage, which other apps can't read.
-- **The version** About shows comes from the build (`--dart-define=APP_VERSION=…`, which `tool/build-apks.sh` and the workflows pass); a build for working on it shows none.
+- **The version** This device and About show comes from the build (`--dart-define=APP_VERSION=…`, which `tool/build-apks.sh` and the workflows pass); a build for working on it shows none.
+- **Check for updates** (This device) is only in the APKs from GitHub (`--dart-define=UPDATES=stable`, or `pre` to see pre-releases too: the APKs of a pre-release and the workflow's test builds). It asks GitHub's API for the releases when tapped, and offers the newest newer one's APK for the phone's kind of processor (or the universal one), which the browser downloads. The bundle for Google Play has no such check: Play updates the app, and apps from Play may not update themselves.
 
 ## Google Play
 

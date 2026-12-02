@@ -411,5 +411,8 @@
  "ptugy5": "Guardado en {folder}.",
  "g6377l": "No se pudieron leer esos archivos.",
  "7ob0sa": "Hay una transferencia en curso.",
- "8g79sv": "La app solo llega a un servidor de retransmisión por UDP. Añade su dirección turn: sin ?transport=tcp."
+ "8g79sv": "La app solo llega a un servidor de retransmisión por UDP. Añade su dirección turn: sin ?transport=tcp.",
+ "3zqiak": "Esta es la versión más reciente.",
+ "156np8z": "Ya está disponible la versión {version}.",
+ "q8x6rl": "Descárgala y luego abre el archivo para instalarla."
 }
