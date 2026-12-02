@@ -4,6 +4,15 @@ name: Release
 # or publish a release with a new tag on GitHub's Releases page: the files
 # are then added to that release. The server's binaries and source come
 # first; the app's Android APKs are added when they're built.
+#
+# An annotated tag whose first line says "pre-release" publishes a test
+# version (a pre-release), and the rest of its message goes before GitHub's
+# own notes:
+#
+#   git tag -a v0.2.0 -m "yourfile.here v0.2.0, pre-release" -m "What to know."
+#
+# A pre-release becomes a full one on the Releases page: Edit, then untick
+# "Set as a pre-release".
 on:
   push:
     tags: ['v*']
@@ -62,9 +71,20 @@ jobs:
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" dist/* --title "yourfile.here $GITHUB_REF_NAME" --generate-notes
+            exit 0
           fi
+          # The tag's own message, not the commit's: checkout may have left
+          # only the commit.
+          git fetch --quiet --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          pre=()
+          if [ "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" = tag ]; then
+            case $(git tag -l --format='%(contents:subject)' "$GITHUB_REF_NAME") in
+              *pre-release*) pre=(--prerelease) ;;
+            esac
+            git tag -l --format='%(contents:body)' "$GITHUB_REF_NAME" > notes.md
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" --jq .body >> notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "yourfile.here $GITHUB_REF_NAME" --notes-file notes.md "${pre[@]}"
 
   # The app for Android, added to the same release: an APK per kind of
   # processor (arm64-v8a, armeabi-v7a, x86_64), a universal one, and the
