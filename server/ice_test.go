@@ -1,9 +1,18 @@
 package main
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -169,5 +178,91 @@ func TestLimiterRefillsAndForgets(t *testing.T) {
 	l.sweepLocked(now.Add(time.Hour))
 	if len(l.tokens) != 0 {
 		t.Fatalf("idle keys kept: %d", len(l.tokens))
+	}
+}
+
+func TestRelaysForAppsComeWithTheirCertificate(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"turn.example.com"}, NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "relay.crt")
+	if err := os.WriteFile(file, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	relays, err := newP2PRelays([]string{"https://turn.example.com:3340"}, 7842, file, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ice, err := newICEConfig(`[]`, nil, "", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ice.p2pRelays = relays
+	rec := httptest.NewRecorder()
+	ice.ServeHTTP(rec, httptest.NewRequest("GET", "/api/config", nil))
+	var body struct {
+		P2PRelays []p2pRelay `json:"p2pRelays"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.P2PRelays) != 1 || body.P2PRelays[0].URL != "https://turn.example.com:3340" || body.P2PRelays[0].QUICPort != 7842 ||
+		body.P2PRelays[0].Cert != base64.StdEncoding.EncodeToString(der) {
+		t.Fatalf("relays for apps %+v", body.P2PRelays)
+	}
+	// The same certificate given as base64 instead.
+	if inline, err := newP2PRelays([]string{"https://turn.example.com:3340"}, 7842, "", base64.StdEncoding.EncodeToString(der)); err != nil || inline[0].Cert != relays[0].Cert {
+		t.Fatalf("inline certificate: %v %+v", err, inline)
+	}
+	if _, err := newP2PRelays([]string{"https://turn.example.com:3340"}, 7842, "", "bm90IGEgY2VydA=="); err == nil {
+		t.Fatal("that isn't a certificate")
+	}
+	if none, _ := newP2PRelays(nil, 7842, file, ""); none != nil {
+		t.Fatal("no address, no relay")
+	}
+	for _, bad := range []string{"turn:turn.example.com", "https://", "nonsense"} {
+		if _, err := newP2PRelays([]string{bad}, 0, "", ""); err == nil {
+			t.Fatalf("%q isn't a relay's address", bad)
+		}
+	}
+	if _, err := newP2PRelays([]string{"https://turn.example.com"}, 0, filepath.Join(t.TempDir(), "missing"), ""); err == nil {
+		t.Fatal("a missing certificate is an error")
+	}
+}
+
+func TestTheRelayAsksWhoMayUseIt(t *testing.T) {
+	known := strings.Repeat("ab", 32)
+	h := relayAuth("shared", func(key string, now time.Time) bool { return key == known })
+	ask := func(token, key string) (int, string) {
+		req := httptest.NewRequest("POST", "/api/p2p/relay-auth", nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		req.Header.Set("X-Iroh-Endpoint-Id", key)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+	if code, body := ask("shared", known); code != 200 || body != "true" {
+		t.Fatalf("a known app: %d %q", code, body)
+	}
+	if code, body := ask("shared", strings.Repeat("cd", 32)); code != 200 || body != "false" {
+		t.Fatalf("an unknown one: %d %q", code, body)
+	}
+	if code, _ := ask("guess", known); code != http.StatusUnauthorized {
+		t.Fatal("only the relay may ask")
+	}
+	if code, _ := ask("", known); code != http.StatusUnauthorized {
+		t.Fatal("only the relay may ask")
+	}
+	h = relayAuth("", func(string, time.Time) bool { return true })
+	if code, _ := ask("", known); code != http.StatusUnauthorized {
+		t.Fatal("without a token, nobody may ask")
 	}
 }

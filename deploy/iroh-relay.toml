@@ -1,0 +1,34 @@
+# The relay for two apps' own connections: an iroh relay (docs/PROTOCOL.md,
+# "Between two apps"), docker-compose.yml's p2p service. Two apps that can't
+# reach each other directly start their QUIC connection through it, and it
+# helps them find a direct path (QUIC address discovery); what it carries is
+# end-to-end encrypted. Off until `sudo ./yourfile p2p` turns it on.
+
+enable_relay = true
+enable_metrics = false
+# The relay always serves plain HTTP as well (a captive-portal check). That
+# port isn't published.
+http_bind_addr = "0.0.0.0:3341"
+enable_quic_addr_discovery = true
+# It lets in only the apps the site knows: those in nearby mode now, or a few
+# minutes ago. It says it's the relay asking with the token in
+# IROH_RELAY_HTTP_BEARER_TOKEN (P2P_RELAY_AUTH_TOKEN in .env).
+access.http.url = "http://app:8080/api/p2p/relay-auth"
+
+[tls]
+https_bind_addr = "0.0.0.0:3340"
+quic_bind_addr = "0.0.0.0:7842"
+# A certificate of its own (made by `sudo ./yourfile p2p`), which the app
+# gives the apps in /api/config: they trust it for this relay only.
+cert_mode = "Manual"
+manual_cert_path = "/etc/iroh-relay/relay.crt"
+manual_key_path = "/etc/iroh-relay/relay.key"
+
+[limits]
+accept_conn_limit = 20.0
+accept_conn_burst = 50
+
+[limits.client.rx]
+# What one app may send through it: 25 MB/s, as one TURN session (TURN_MAX_BPS).
+bytes_per_second = 25000000
+max_burst_bytes = 4000000

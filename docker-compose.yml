@@ -3,8 +3,11 @@
 #   app   the web app + signaling server. Reachable only on 127.0.0.1, so the
 #         host's nginx is the single way in.
 #   turn  coturn, for recipients whose networks block direct connections.
+#   p2p   the relay for two apps' own connections (an iroh relay). Off unless
+#         `sudo ./yourfile p2p` turned it on (COMPOSE_PROFILES=p2p in .env).
 #
 # Each service gets its own network, so the TURN relay has no route to the app.
+# The relay for apps shares the app's: it asks the app which apps may use it.
 # Configuration lives in .env (copy .env.example).
 
 name: yourfile-here
@@ -44,6 +47,12 @@ services:
       LINK_GRACE: ${LINK_GRACE:-}
       # The Android app's signing certificate, so links open in the app (see .env.example).
       ANDROID_APP_FINGERPRINTS: ${ANDROID_APP_FINGERPRINTS:-}
+      # The relay for apps (the p2p service), set by `sudo ./yourfile p2p`:
+      # empty means the app doesn't tell apps about one.
+      P2P_RELAY_URLS: ${P2P_RELAY_URLS:-}
+      P2P_RELAY_QUIC_PORT: ${P2P_QUIC_PORT:-}
+      P2P_RELAY_CERT_B64: ${P2P_RELAY_CERT_B64:-}
+      P2P_RELAY_AUTH_TOKEN: ${P2P_RELAY_AUTH_TOKEN:-}
       # The garbage collector works harder near this, well before mem_limit.
       GOMEMLIMIT: 200MiB
     mem_limit: 256m
@@ -107,6 +116,44 @@ services:
     mem_limit: 256m
     pids_limit: 256
     networks: [turn]
+
+  p2p:
+    <<: *hardening
+    profiles: [p2p]
+    # iroh's relay (deploy/iroh-relay.toml), pinned to one build.
+    image: n0computer/iroh-relay:v1.5.0@sha256:50a2f5697d8f69537037503c81b989be17eeb694dbb2d3fdfd5418c9a71c8ec6
+    # Not root: a user of its own, which owns only the relay's key.
+    user: "65532:65532"
+    command: ["--config-path", "/etc/iroh-relay/relay.toml"]
+    environment:
+      # How the relay shows the app it's the one asking (access.http in
+      # deploy/iroh-relay.toml); the app checks it against its own copy.
+      IROH_RELAY_HTTP_BEARER_TOKEN: ${P2P_RELAY_AUTH_TOKEN:-}
+      RUST_LOG: warn
+    volumes:
+      - ./deploy/iroh-relay.toml:/etc/iroh-relay/relay.toml:ro
+      # Its certificate, made by `sudo ./yourfile p2p` (never an empty folder
+      # in its place when it's missing).
+      - type: bind
+        source: /etc/ssl/yourfile-here/p2p-relay.crt
+        target: /etc/iroh-relay/relay.crt
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: /etc/ssl/yourfile-here/p2p-relay.key
+        target: /etc/iroh-relay/relay.key
+        read_only: true
+        bind: { create_host_path: false }
+    tmpfs:
+      - /tmp
+    ports:
+      # The relay itself (WebSocket over TLS), and finding apps' public
+      # addresses (QUIC).
+      - "${P2P_PORT:-3340}:3340/tcp"
+      - "${P2P_QUIC_PORT:-7842}:7842/udp"
+    mem_limit: 128m
+    pids_limit: 64
+    networks: [app]
 
 networks:
   app: {}

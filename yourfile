@@ -8,6 +8,7 @@
 #   sudo ./yourfile logs         follow the app's logs (Ctrl+C to stop)
 #   sudo ./yourfile doctor       find and explain problems
 #   sudo ./yourfile https        encrypt Cloudflare → this server too (Full (strict))
+#   sudo ./yourfile p2p          turn on the relay for apps (p2p off: turn it off)
 #   sudo ./yourfile uninstall    remove this app (other apps are not touched)
 #   ./yourfile version
 #
@@ -16,7 +17,7 @@
 # restarts nginx (it tests, then reloads) and never touches other containers.
 #
 # Options: --yes (accept the suggested answers), --purge (uninstall: also
-# delete settings and the certificate). Answers can be preset with
+# delete settings and the certificates). Answers can be preset with
 # environment variables: DOMAIN, TURN_DOMAIN, PUBLIC_IP, CF_API_TOKEN.
 
 set -Eeuo pipefail
@@ -535,14 +536,15 @@ tls_switch() { # tls_switch DOMAIN
 
 service_up() { # service_up NAME -> its container is running, not restarting
   local id state
-  id=$(compose ps -q "$1" 2>/dev/null || true)
+  # --profile p2p: the relay for apps is a service too when it's off.
+  id=$(compose --profile p2p ps -q "$1" 2>/dev/null || true)
   [[ -n "$id" ]] || return 1
   state=$(docker inspect -f '{{.State.Status}} {{.State.Restarting}}' "$id" 2>/dev/null || true)
   [[ "$state" == "running false" ]]
 }
 
 restart_count() { # restart_count NAME -> how often Docker has restarted it
-  local id; id=$(compose ps -q "$1" 2>/dev/null || true)
+  local id; id=$(compose --profile p2p ps -q "$1" 2>/dev/null || true)
   [[ -n "$id" ]] && docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null || echo 0
 }
 
@@ -700,6 +702,124 @@ check_nginx() {
   nginx -t >/dev/null 2>&1 || die "nginx's current configuration already has an error (see: sudo nginx -t). Fix that first; this installer won't reload a broken nginx."
   pgrep -x nginx >/dev/null || die "nginx is installed but not running. Start it with: sudo systemctl start nginx"
   ok "nginx $(nginx -v 2>&1 | sed 's|.*/||') with a valid configuration"
+}
+
+# -------------------------------------------------------- relay for apps ----
+# The phone and desktop apps send to each other over a connection of their own
+# (QUIC). The relay for apps (an iroh relay: docker-compose.yml's p2p service,
+# deploy/iroh-relay.toml) introduces two apps on different networks so they can
+# connect directly, and carries their connection when they can't; what it
+# carries is end-to-end encrypted. Off until `sudo ./yourfile p2p` turns it on.
+
+P2P_CERT="$TLS_DIR/p2p-relay.crt"
+P2P_KEY="$TLS_DIR/p2p-relay.key"
+P2P_USER=65532 # the relay's user in its container (docker-compose.yml)
+
+p2p_on() { [[ -n "$(env_get P2P_RELAY_URLS)" ]]; }
+
+p2p_image() { # the relay's image, as docker-compose.yml pins it (name@digest)
+  local ref
+  ref=$(awk '/^  p2p:$/ {on = 1; next} on && /^  [^ ]/ {exit} on && $1 == "image:" {print $2; exit}' "$ROOT/docker-compose.yml")
+  printf '%s@%s' "${ref%%:*}" "${ref#*@}"
+}
+
+profile_add() { # profile_add NAME: COMPOSE_PROFILES in .env (Compose reads it there) gets NAME
+  local cur; cur=$(env_get COMPOSE_PROFILES)
+  [[ ",$cur," == *",$1,"* ]] || env_set COMPOSE_PROFILES "${cur:+$cur,}$1"
+}
+
+profile_remove() { # profile_remove NAME
+  local cur; cur=",$(env_get COMPOSE_PROFILES),"
+  [[ "$cur" == *",$1,"* ]] || return 0
+  cur=${cur//,$1,/,} cur=${cur#,} cur=${cur%,}
+  env_set COMPOSE_PROFILES "$cur"
+}
+
+# Closes the ports this opened (fw_open records them in .env) and forgets them.
+fw_close() { # fw_close RULE...
+  local fw kind rules r keep=() closed=()
+  fw=$(env_get FIREWALL)
+  [[ -n "$fw" ]] || return 0
+  read -r kind rules <<<"$fw"
+  for r in $rules; do
+    if [[ " $* " == *" $r "* ]]; then
+      case $kind in
+        ufw) ufw delete allow "$r" >/dev/null 2>&1 || true ;;
+        firewalld) firewall-cmd --quiet --permanent --remove-port="$r" || true ;;
+      esac
+      closed+=("$r")
+    else
+      keep+=("$r")
+    fi
+  done
+  ((${#closed[@]})) || return 0
+  [[ $kind != firewalld ]] || firewall-cmd --quiet --reload
+  env_set FIREWALL "$kind${keep[*]:+ ${keep[*]}}"
+  ok "Firewall: ${closed[*]} closed again"
+}
+
+pick_p2p() { # sets P2P_TCP and P2P_UDP: the ports in .env, or free ones; 1 if there are none
+  local p
+  P2P_TCP=$(env_get P2P_PORT) P2P_UDP=$(env_get P2P_QUIC_PORT)
+  # Ports from an earlier time can have been taken since, unless by the relay.
+  if ! service_up p2p; then
+    if [[ -n "$P2P_TCP" ]] && tcp_busy "$P2P_TCP"; then P2P_TCP=""; fi
+    if [[ -n "$P2P_UDP" ]] && udp_busy "$P2P_UDP"; then P2P_UDP=""; fi
+  fi
+  if [[ -z "$P2P_TCP" ]]; then
+    for p in 3340 3341 3342 3343 3344 3345 3346 3347 3348 3349 3350; do
+      if ! tcp_busy "$p"; then P2P_TCP=$p; break; fi
+    done
+  fi
+  if [[ -z "$P2P_UDP" ]]; then
+    for p in 7842 7843 7844 7845 7846 7847 7848 7849 7850; do
+      if ! udp_busy "$p"; then P2P_UDP=$p; break; fi
+    done
+  fi
+  [[ -n "$P2P_TCP" && -n "$P2P_UDP" ]]
+}
+
+p2p_cert_ok() { # p2p_cert_ok NAME -> the relay's certificate is for NAME, lasts 30+ more days and matches its key
+  tls_cert_ok "$P2P_CERT" "$P2P_KEY" && openssl x509 -in "$P2P_CERT" -noout -checkhost "$1" 2>/dev/null | grep -q 'does match'
+}
+
+p2p_pinned() { # the app hands out the relay's certificate as it is now
+  [[ -f "$P2P_CERT" && "$(env_get P2P_RELAY_CERT_B64)" == "$(openssl x509 -in "$P2P_CERT" -outform der 2>/dev/null | base64 -w0)" ]]
+}
+
+p2p_answers() { # the relay answers HTTPS on 127.0.0.1, as TURN_DOMAIN, with its own certificate
+  local name port
+  name=$(env_get TURN_DOMAIN) port=$(env_get P2P_PORT)
+  curl --noproxy '*' -fsS --max-time 4 --cacert "$P2P_CERT" --resolve "$name:$port:127.0.0.1" \
+    "https://$name:$port/ping" >/dev/null 2>&1
+}
+
+# A container that keeps crashing still "exists", so this watches the relay for
+# a few seconds and asks it for an answer. Says what's wrong and returns 1 if
+# it isn't working.
+wait_p2p() {
+  local i before
+  for ((i = 0; i < 20; i++)); do service_up p2p && break; sleep 1; done
+  before=$(restart_count p2p)
+  for ((i = 0; i < 10; i++)); do p2p_answers && break; sleep 1; done
+  sleep 2
+  if ! service_up p2p || [[ "$(restart_count p2p)" != "$before" ]] || ! p2p_answers; then
+    warn "The relay for apps isn't working. Its last log lines:"
+    compose --profile p2p logs --tail 12 p2p 2>&1 | sed 's/^/      /' || true
+    return 1
+  fi
+  ok "The relay for apps is running and answers on port $(env_get P2P_PORT)"
+}
+
+# Stops the relay, and the app stops telling apps about it. Its ports,
+# certificate and token stay in .env and $TLS_DIR for the next time.
+p2p_disable() {
+  env_set P2P_RELAY_URLS ""
+  env_set P2P_RELAY_CERT_B64 ""
+  profile_remove p2p
+  compose --profile p2p rm -sf p2p >/dev/null 2>&1 || true
+  compose up -d app >/dev/null 2>&1 || true
+  fw_close "$(env_get P2P_PORT)/tcp" "$(env_get P2P_QUIC_PORT)/udp"
 }
 
 # --------------------------------------------------------------- install ----
@@ -997,8 +1117,9 @@ cmd_update() {
   lanes_migrate
 
   step "Rebuilding and restarting the app"
-  local turn_before turn_after
+  local turn_before turn_after p2p_before p2p_after
   turn_before=$(compose ps -q turn 2>/dev/null || true)
+  p2p_before=$(compose --profile p2p ps -q p2p 2>/dev/null || true)
   if turn_network_old; then
     bridge_free || die "A network interface called $GUARD_BRIDGE already exists, and it isn't this project's. The TURN container's bridge needs that name; nothing was changed."
     info "The TURN network gets a fixed bridge name ($GUARD_BRIDGE), so this project's containers and networks are made again (a few seconds' pause)."
@@ -1019,6 +1140,16 @@ cmd_update() {
     ok "TURN server started with the new version"
   fi
   wait_turn || die "The TURN server isn't working after the update. See: sudo ./yourfile logs"
+  if p2p_on; then
+    # The relay for apps reads its config file only when it starts, too.
+    p2p_after=$(compose --profile p2p ps -q p2p 2>/dev/null || true)
+    if [[ -n "$p2p_before" && "$p2p_before" == "$p2p_after" ]] &&
+      { [[ -z "$rev" ]] || ! git -C "$ROOT" diff --quiet "$rev" HEAD -- deploy/iroh-relay.toml; }; then
+      compose restart p2p >/dev/null
+      ok "The relay for apps restarted with its new settings"
+    fi
+    wait_p2p || warn "The app and browsers aren't affected. See: sudo ./yourfile doctor (or turn the relay off: sudo ./yourfile p2p off)"
+  fi
   if guard_possible; then
     if guard_install; then ok "UDP guard loaded ($GUARD_UNIT)"; else warn "Couldn't load the UDP guard (deploy/udp-guard.nft); see: sudo ./yourfile doctor"; fi
   fi
@@ -1077,8 +1208,10 @@ cmd_uninstall() {
   ask_yes "Uninstall?" || die "Stopped. Nothing was changed."
 
   step "Removing"
-  compose down --remove-orphans || true
+  compose --profile p2p down --remove-orphans || true
   docker image rm "$IMAGE" "$TURN_IMAGE" >/dev/null 2>&1 || true
+  # The relay for apps' image is public: only if this project brought it here.
+  [[ "$(env_get P2P_IMAGE_PULLED)" != 1 ]] || docker image rm "$(p2p_image)" >/dev/null 2>&1 || true
   ok "Containers removed"
   if [[ -f "$GUARD_FILE" ]] || guard_loaded; then
     guard_remove
@@ -1108,7 +1241,9 @@ cmd_uninstall() {
   if ((PURGE)); then
     rm -f "$ENV_FILE"
     ok "Settings deleted"
-    if [[ -n "$crt" ]]; then rm -f "$crt" "$key"; rmdir "$TLS_DIR" 2>/dev/null || true; ok "Origin certificate deleted"; fi
+    if [[ -n "$crt" ]]; then rm -f "$crt" "$key"; ok "Origin certificate deleted"; fi
+    if [[ -f "$P2P_CERT" || -f "$P2P_KEY" ]]; then rm -f "$P2P_CERT" "$P2P_KEY"; ok "The relay for apps' certificate deleted"; fi
+    rmdir "$TLS_DIR" 2>/dev/null || true
   fi
   printf '\n%s✔ yourfile.here is uninstalled.%s\n' "$GREEN" "$N"
   [[ "$cf_ssl" != strict ]] || info "Cloudflare is still set to Full (strict) for this domain; change it there if you use the domain for something else."
@@ -1160,6 +1295,108 @@ $SITE_ERROR" ;;
   else
     printf '\n%sFinished, but Cloudflare still uses %s (see above).%s\n' "$YELLOW" "$(env_get CF_SSL)" "$N"
   fi
+}
+
+# ------------------------------------------------------------------- p2p ----
+
+cmd_p2p() {
+  need_root "$@"
+  [[ -f "$ENV_FILE" ]] || die "Not installed yet. Run: sudo ./yourfile install"
+  local port name ip resolved image
+  port=$(env_get APP_PORT) name=$(env_get TURN_DOMAIN) ip=$(env_get PUBLIC_IP)
+  image=$(p2p_image)
+  printf '%syourfile.here: the relay for apps%s\n' "$B" "$N"
+  info "The phone and desktop apps send to each other over a connection of their own, which is"
+  info "faster than a browser's on long or lossy paths. When two apps are on different networks,"
+  info "this relay introduces them so they can connect directly, and carries their connection"
+  info "when they can't. What it carries is end-to-end encrypted."
+
+  step "1/3  Checking"
+  check_docker
+  app_running || die "The app isn't running. Run: sudo ./yourfile update"
+  [[ -n "$name" ]] || die "TURN_DOMAIN isn't set in .env; apps reach the relay by that name. Run: sudo ./yourfile install"
+  pick_p2p || die "Couldn't find free ports for it: TCP 3340-3350 and UDP 7842-7850 are all in use. Nothing was changed."
+  ok "Ports: $P2P_TCP (TCP) for the relay, $P2P_UDP (UDP) for apps finding their public addresses"
+  resolved=$(resolve4 "$name")
+  if [[ "$resolved" == "$ip" ]]; then
+    ok "$name points to this server"
+  else
+    warn "$name points to '${resolved:-nothing}' instead of $ip, and apps reach the relay by that name."
+    info "    In Cloudflare: DNS → A record $name → $ip, DNS only (grey cloud)."
+  fi
+
+  step "2/3  Plan"
+  info "This will:"
+  if p2p_cert_ok "$name"; then
+    info "  • use the relay's certificate already in $TLS_DIR"
+  else
+    info "  • make the relay a certificate of its own for $name in $TLS_DIR (valid 10 years;"
+    info "    the site hands it to the apps, which trust it for this relay only)"
+  fi
+  info "  • start the relay (service p2p of this project, Docker image ${image%%@*}) on"
+  info "    $P2P_TCP/tcp and $P2P_UDP/udp; it lets in only apps the site knows, at most 25 MB/s each"
+  [[ -z "$(firewall_kind)" ]] || info "  • allow $P2P_TCP/tcp and $P2P_UDP/udp in $(firewall_kind)"
+  info "  • restart the app so it tells apps about the relay (a few seconds' pause, as in an update)"
+  ask_yes "Go ahead?" || die "Stopped. Nothing was changed."
+
+  step "3/3  Starting the relay"
+  install -d -m 700 "$TLS_DIR"
+  if ! p2p_cert_ok "$name"; then
+    local tmp; tmp=$(mktemp -d)
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
+      -subj "/CN=$name" -addext "subjectAltName=DNS:$name" -keyout "$tmp/key" -out "$tmp/crt" 2>/dev/null
+    install -m 600 "$tmp/key" "$P2P_KEY"
+    install -m 644 "$tmp/crt" "$P2P_CERT"
+    rm -rf "$tmp"
+    ok "Certificate made for $name (valid until $(openssl x509 -in "$P2P_CERT" -noout -enddate | cut -d= -f2))"
+  fi
+  # Only the relay's user can read its key (docker-compose.yml).
+  chown "$P2P_USER:$P2P_USER" "$P2P_KEY"
+  [[ -n "$(env_get P2P_RELAY_AUTH_TOKEN)" ]] || env_set P2P_RELAY_AUTH_TOKEN "$(openssl rand -hex 32)"
+  env_set P2P_PORT "$P2P_TCP"
+  env_set P2P_QUIC_PORT "$P2P_UDP"
+  # Uninstalling removes the image only if it wasn't on this server before.
+  docker image inspect "$image" >/dev/null 2>&1 || env_set P2P_IMAGE_PULLED 1
+  profile_add p2p
+  if ! compose up -d p2p || ! wait_p2p; then
+    p2p_disable
+    die "The relay for apps didn't start, so it was turned off again; the app works as before."
+  fi
+  fw_open "$P2P_TCP/tcp" "$P2P_UDP/udp"
+
+  # The app hands the relay and its certificate to apps, and lets the relay in
+  # (it asks the app which apps may use it).
+  env_set P2P_RELAY_CERT_B64 "$(openssl x509 -in "$P2P_CERT" -outform der | base64 -w0)"
+  env_set P2P_RELAY_URLS "https://$name:$P2P_TCP"
+  compose up -d app
+  wait_healthy "$port" 60 || die "The app didn't come back up. See: sudo ./yourfile logs"
+  local cfg; cfg=$(curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/api/config" 2>/dev/null || true)
+  if [[ "$cfg" == *'"p2pRelays"'* ]]; then
+    ok "The app tells apps about the relay"
+  else
+    warn "The app doesn't tell apps about the relay. See: sudo ./yourfile doctor"
+  fi
+  printf '\n%s✔ The relay for apps is on: https://%s:%s%s\n' "$GREEN" "$name" "$P2P_TCP" "$N"
+  info "If your hosting company has its own firewall in its control panel, open"
+  info "$P2P_TCP (TCP) and $P2P_UDP (UDP) there too. To turn the relay off: sudo ./yourfile p2p off"
+}
+
+cmd_p2p_off() {
+  need_root "$@"
+  [[ -f "$ENV_FILE" ]] || die "Not installed. Run: sudo ./yourfile install"
+  if ! p2p_on && ! service_up p2p; then
+    ok "The relay for apps is off."
+    return 0
+  fi
+  info "This stops the relay for apps and restarts the app without it (a few seconds' pause)."
+  info "Apps on different networks then connect the way browsers do."
+  ask_yes "Turn it off?" || die "Stopped. Nothing was changed."
+  step "Turning off the relay for apps"
+  p2p_disable
+  wait_healthy "$(env_get APP_PORT)" 60 || die "The app didn't come back up. See: sudo ./yourfile logs"
+  ok "Relay stopped, and the app no longer tells apps about it"
+  printf '\n%s✔ The relay for apps is off.%s\n' "$GREEN" "$N"
+  info "Its certificate and ports are kept for next time: sudo ./yourfile p2p"
 }
 
 # ------------------------------------------------------- status & doctor ----
@@ -1243,6 +1480,28 @@ cmd_doctor() {
       fi
     fi
   fi
+  if p2p_on; then
+    local p2p_port cfg
+    p2p_port=$(env_get P2P_PORT)
+    if ! service_up p2p; then
+      problem "The relay for apps isn't running (or keeps restarting)." "sudo ./yourfile logs   (then: sudo ./yourfile p2p, or turn it off: sudo ./yourfile p2p off)"
+    elif p2p_answers; then
+      ok "The relay for apps is running and answers on port $p2p_port"
+    else
+      problem "The relay for apps runs but doesn't answer on port $p2p_port." "sudo docker compose -f $ROOT/docker-compose.yml logs p2p"
+    fi
+    if p2p_cert_ok "$turn_domain" && p2p_pinned; then
+      ok "Its certificate is valid until $(openssl x509 -in "$P2P_CERT" -noout -enddate | cut -d= -f2)"
+    else
+      problem "The relay for apps' certificate is missing, expires within 30 days, isn't for $turn_domain, or isn't the one the app hands out." "sudo ./yourfile p2p"
+    fi
+    cfg=$(curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/api/config" 2>/dev/null || true)
+    if [[ "$cfg" == *'"p2pRelays"'* ]]; then
+      ok "The app tells apps about it"
+    else
+      problem "The app doesn't tell apps about the relay for apps." "sudo ./yourfile p2p"
+    fi
+  fi
   if guard_possible; then
     if guard_loaded && systemctl is-enabled --quiet "$GUARD_UNIT" 2>/dev/null; then
       ok "UDP guard is loaded and starts at boot ($(guard_dropped) oversized or fragmented packets dropped so far)"
@@ -1324,8 +1583,9 @@ cmd_doctor() {
 # ------------------------------------------------------------------ main ----
 
 main() {
-  local cmd=${1:-help}
+  local cmd=${1:-help} sub=""
   shift || true
+  if [[ $cmd == p2p && $# -gt 0 && $1 != -* ]]; then sub=$1; shift; fi
   for arg in "$@"; do
     case $arg in
       --yes | -y) ASSUME_YES=1 ;;
@@ -1341,8 +1601,15 @@ main() {
     logs) cmd_logs "$cmd" "$@" ;;
     doctor) cmd_doctor "$cmd" "$@" ;;
     https) cmd_https "$cmd" "$@" ;;
+    p2p)
+      case ${sub:-on} in
+        on) cmd_p2p "$cmd" "$@" ;;
+        off) cmd_p2p_off "$cmd" off "$@" ;;
+        *) die "Unknown option: $sub. Run: sudo ./yourfile p2p (on), or: sudo ./yourfile p2p off" ;;
+      esac
+      ;;
     version | --version) echo "yourfile.here $(cat "$ROOT/VERSION")" ;;
-    help | --help | -h) sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//' ;;
+    help | --help | -h) sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "Unknown command '$cmd'. Run: ./yourfile help" ;;
   esac
 }

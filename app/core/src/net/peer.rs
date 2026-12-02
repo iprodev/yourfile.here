@@ -55,6 +55,11 @@ pub fn set_relay_only(on: bool) {
     RELAY_ONLY.store(on, Ordering::Relaxed);
 }
 
+/// Whether every connection goes through a relay (set_relay_only).
+pub fn relay_only() -> bool {
+    RELAY_ONLY.load(Ordering::Relaxed)
+}
+
 fn policy() -> RTCIceTransportPolicy {
     if RELAY_ONLY.load(Ordering::Relaxed) || relay::always() {
         RTCIceTransportPolicy::Relay

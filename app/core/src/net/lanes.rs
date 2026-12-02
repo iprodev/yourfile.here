@@ -75,8 +75,9 @@ pub struct End {
     pub address: Option<String>,
 }
 
-/// The chosen pair's ends, local first. An end that isn't in the report (the
-/// other side's, found on the way: peer-reflexive) is left out.
+/// The chosen pair's ends, local first. The other side's end, when it was
+/// found on the way (peer-reflexive), isn't in the report: from a device that
+/// gave only relays it's one of those, and otherwise it's left out.
 pub fn chosen_pair(report: &RTCStatsReport) -> Option<Vec<End>> {
     let selected = report.iter().find_map(|entry| match entry {
         RTCStatsReportEntry::Transport(t) if !t.selected_candidate_pair_id.is_empty() => {
@@ -101,12 +102,20 @@ pub fn chosen_pair(report: &RTCStatsReport) -> Option<Vec<End>> {
             _ => None,
         })
     };
-    Some(
-        [end(&pair.local_candidate_id), end(&pair.remote_candidate_id)]
-            .into_iter()
-            .flatten()
-            .collect(),
-    )
+    let remote = end(&pair.remote_candidate_id).or_else(|| {
+        let given: Vec<RTCIceCandidateType> = report
+            .iter()
+            .filter_map(|entry| match entry {
+                RTCStatsReportEntry::RemoteCandidate(c) => Some(c.candidate_type),
+                _ => None,
+            })
+            .collect();
+        (!given.is_empty() && given.iter().all(|kind| *kind == RTCIceCandidateType::Relay)).then_some(End {
+            kind: RTCIceCandidateType::Relay,
+            address: None,
+        })
+    });
+    Some([end(&pair.local_candidate_id), remote].into_iter().flatten().collect())
 }
 
 /// The route of a pair's ends. `near`: the two devices are known to share a
@@ -128,6 +137,12 @@ pub fn route_of(ends: &[End], near: bool, own_hosts: &[String]) -> Route {
             .all(|e| e.kind != RTCIceCandidateType::Prflx || shown(e).is_none_or(not_public))
     {
         return Route::Local;
+    }
+    // Only this end is known (the other was found on the way): its own
+    // address, private behind a router either way, says nothing about the
+    // path.
+    if ends.len() < 2 {
+        return Route::Internet;
     }
     let addresses: Vec<&str> = ends.iter().filter_map(shown).collect();
     if addresses.iter().all(|a| private(a)) {
@@ -705,9 +720,25 @@ mod tests {
             route(&[end(Host, "192.168.1.4"), end(Relay, "203.0.113.9")], true),
             Route::Relay { own: false }
         );
-        // The other end's relay address, learned on the way, isn't in the
-        // report: from here it doesn't look like a relay.
+        // The other end, learned on the way, isn't in the report: not local
+        // unless the two are known to be near, whatever this end's address.
         assert_eq!(route(&[end(Host, "192.0.2.2")], false), Route::Internet);
+        assert_eq!(route(&[end(Host, "10.1.0.4")], false), Route::Internet);
+        assert_eq!(route(&[end(Host, "10.1.0.4")], true), Route::Local);
+        // From a device that gave only relays, it's one of them.
+        assert_eq!(
+            route(
+                &[
+                    end(Host, "10.1.0.4"),
+                    End {
+                        kind: Relay,
+                        address: None
+                    }
+                ],
+                true
+            ),
+            Route::Relay { own: false }
+        );
         let own = ["203.0.113.9".to_string()];
         assert_eq!(
             route_of(&[end(Relay, "203.0.113.9"), end(Host, "192.168.1.9")], false, &own),

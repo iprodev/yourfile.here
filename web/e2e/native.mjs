@@ -15,7 +15,8 @@ import assert from 'node:assert/strict'
 import { execSync, spawn } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
 import { createSocket } from 'node:dgram'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import {
@@ -347,6 +348,116 @@ async function directChecks(dir, big, small) {
   ok('and over WebRTC through the server when told not to')
 }
 
+// Two apps on different networks: through the site's relay for apps (an iroh
+// relay, with a certificate of its own that the site gives the apps), where
+// a direct path can't be had. One of them can only use the relay, like a
+// device behind a firewall that lets nothing in or out directly.
+async function p2pChecks(dir, file) {
+  const bin = resolve(import.meta.dirname, '../../bin/yourfile-here')
+  const relayBin = [process.env.IROH_RELAY, 'iroh-relay'].find((p) => p && found(p))
+  const docker = !relayBin && found('docker')
+  if (!existsSync(bin) || (!relayBin && !docker)) {
+    console.log(`  --  relay for apps skipped: ${existsSync(bin) ? 'no iroh-relay (IROH_RELAY, or docker)' : 'build the server first (make build)'}`)
+    return
+  }
+  const host =
+    Object.values(networkInterfaces())
+      .flat()
+      .find((a) => a?.family === 'IPv4' && !a.internal)?.address ?? '127.0.0.1'
+  const work = join(dir, 'p2p-relay')
+  mkdirSync(work, { recursive: true })
+  execSync(
+    `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj /CN=relay.e2e.local ` +
+      `-addext "subjectAltName=IP:${host}" -keyout relay.key -out relay.crt`,
+    { cwd: work, stdio: 'ignore' },
+  )
+  const token = randomBytes(16).toString('hex')
+  const addr = '127.0.0.1:18097'
+  const site = `http://${addr}`
+  writeFileSync(
+    join(work, 'relay.toml'),
+    [
+      'enable_relay = true',
+      'enable_metrics = false',
+      `http_bind_addr = "${host}:3343"`,
+      'enable_quic_addr_discovery = true',
+      `access.http.url = "${site}/api/p2p/relay-auth"`,
+      `access.http.bearer_token = "${token}"`,
+      '[tls]',
+      `https_bind_addr = "${host}:3342"`,
+      `quic_bind_addr = "${host}:7843"`,
+      'cert_mode = "Manual"',
+      `manual_cert_path = "${relayBin ? join(work, 'relay.crt') : '/relay/relay.crt'}"`,
+      `manual_key_path = "${relayBin ? join(work, 'relay.key') : '/relay/relay.key'}"`,
+      '',
+    ].join('\n'),
+  )
+  const relayLog = join(work, 'relay.log')
+  const relay = relayBin
+    ? spawn('sh', ['-c', `exec "$0" "$@" > "${relayLog}" 2>&1`, relayBin, '--config-path', join(work, 'relay.toml')])
+    : spawn('docker', ['run', '--rm', '--name', 'yourfile-e2e-relay', '--network', 'host', '-v', `${work}:/relay:ro`,
+        'n0computer/iroh-relay:v1.5.0', '--config-path', '/relay/relay.toml'], { stdio: 'ignore' })
+  const server = spawn(bin, [], {
+    env: {
+      ...process.env,
+      ADDR: addr,
+      ICE_SERVERS: '[]',
+      P2P_RELAY_URLS: `https://${host}:3342`,
+      P2P_RELAY_QUIC_PORT: '7843',
+      P2P_RELAY_CERT: join(work, 'relay.crt'),
+      P2P_RELAY_AUTH_TOKEN: token,
+    },
+    stdio: 'ignore',
+  })
+  try {
+    for (let i = 0; i < 300 && !((await healthy(site)) && (await tcpAnswers(host, 3342))); i++) {
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    const config = await (await fetch(`${site}/api/config`)).json()
+    assert.equal(config.p2pRelays?.[0]?.url, `https://${host}:3342`)
+
+    const into = join(dir, 'through-the-relay-for-apps')
+    const shelf = tool(['nearby', '--site', site, '--name', 'Far Shelf', '--yes', '--out', into])
+    await shelf.next((e) => e.event === 'status' && e.status === 'online')
+    const desk = tool(['--relay-only', 'nearby', '--site', site, '--name', 'Far Desk', '--to', 'Far Shelf', file.path])
+    const sent = await desk.next((e) => e.event === 'transfer' && e.outgoing && ['done', 'failed'].includes(e.phase), 90_000)
+    assert.equal(sent.phase, 'done', `the transfer failed: ${JSON.stringify(desk.events.filter((e) => e.event === 'transfer').at(-1))}`)
+    assert.ok(sent.direct && sent.relayed, 'it didn’t go over QUIC through the relay')
+    const got = await shelf.next((e) => e.event === 'transfer' && !e.outgoing && e.phase === 'done')
+    assert.equal(got.code, sent.code)
+    assert.equal(await desk.exited, 0)
+    await shelf.next((e) => e.event === 'done')
+    assert.deepEqual(tree(into), [[file.name, file.sha]])
+    shelf.kill()
+    ok(`an app that can only use the relay sent to another over QUIC through the relay for apps, both showing ${sent.code}`)
+  } finally {
+    server.kill()
+    relay.kill()
+    if (docker) spawn('docker', ['rm', '-f', 'yourfile-e2e-relay'], { stdio: 'ignore' })
+  }
+}
+
+/** Whether a program is on the PATH (or at that path). */
+function found(program) {
+  try {
+    execSync(`command -v "${program}"`, { shell: '/bin/sh', stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Whether something listens on a TCP port. */
+function tcpAnswers(host, port) {
+  return new Promise((resolve) => {
+    const socket = connect({ host, port })
+    socket.setTimeout(500)
+    socket.once('connect', () => (socket.destroy(), resolve(true)))
+    socket.once('error', () => resolve(false))
+    socket.once('timeout', () => (socket.destroy(), resolve(false)))
+  })
+}
+
 async function relayChecks(file, small) {
   const turnserver = (() => {
     try {
@@ -515,6 +626,23 @@ async function relayChecks(file, small) {
     assert.equal(await giver.exited, 0)
     assert.ok(allocations() > third, 'the app’s own relay gave out no session')
     ok('an app whose own relay takes everything sent through it, on a site with no relay')
+
+    // Nearby too, to another app on its network: QUIC there would show the
+    // other app its address, so not that either.
+    const fourth = allocations()
+    const nearInto = join(dir, 'nearby-through-its-own-relay')
+    const shelf = tool(['nearby', '--site', BASE, '--name', 'Own Shelf', '--yes', '--out', nearInto])
+    await shelf.next((e) => e.event === 'status' && e.status === 'online')
+    const desk = tool([...own(), '--relay-use', 'always', 'nearby', '--site', BASE, '--name', 'Own Desk', '--to', 'Own Shelf', small.path])
+    const nearSent = await desk.next((e) => e.event === 'transfer' && e.outgoing && ['done', 'failed'].includes(e.phase), 60_000)
+    assert.equal(nearSent.phase, 'done', `the transfer failed: ${JSON.stringify(nearSent)}`)
+    assert.equal(nearSent.direct, false, 'it went over QUIC, around its own relay')
+    assert.equal(await desk.exited, 0)
+    await shelf.next((e) => e.event === 'done')
+    shelf.kill()
+    assert.deepEqual(tree(nearInto), [[small.name, small.sha]])
+    assert.ok(allocations() > fourth, 'the app’s own relay gave out no session')
+    ok('and nearby, to another app on its network: through its own relay, not over QUIC')
   } finally {
     server.kill()
     turn.kill()
@@ -687,6 +815,8 @@ try {
   else await offlineChecks(browser, dir, big, inTrip[0])
 
   await relayChecks(big, inTrip[0])
+  if (process.env.FORCE_RELAY === '1') console.log('  --  relay for apps skipped: the site’s own is checked as it is')
+  else await p2pChecks(dir, big)
 
   // The app stopped sharing that link once it was delivered (--once): it's gone.
   const late = tool(['receive', appLink, '--yes', '--out', join(dir, 'late')])

@@ -4,12 +4,18 @@ import (
 	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/subtle"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -38,9 +44,12 @@ const (
 // places main connections need. It gets the same credentials, under
 // "laneServers".
 type iceConfig struct {
-	static     []json.RawMessage
-	turnURLs   []string
-	laneURLs   []string
+	static   []json.RawMessage
+	turnURLs []string
+	laneURLs []string
+	// p2pRelays are the relays for two apps' own connections (an iroh relay;
+	// docs/PROTOCOL.md, "Between two apps"), passed on as they are.
+	p2pRelays  []p2pRelay
 	turnSecret string
 	turnTTL    time.Duration
 	ipFor      func(*http.Request) string
@@ -105,6 +114,9 @@ func (c *iceConfig) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body := map[string]any{"iceServers": servers}
 	if lanes != nil {
 		body["laneServers"] = lanes
+	}
+	if len(c.p2pRelays) > 0 {
+		body["p2pRelays"] = c.p2pRelays
 	}
 	_ = json.NewEncoder(w).Encode(body)
 }
@@ -178,4 +190,80 @@ func signTURNUser(secret, user string) string {
 	mac := hmac.New(sha1.New, []byte(secret))
 	mac.Write([]byte(user))
 	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// p2pRelay is a relay for apps as /api/config gives it: its address, its
+// UDP port for QUIC address discovery, and its certificate (DER, base64)
+// when it has one of its own, which apps then trust for it alone.
+type p2pRelay struct {
+	URL      string `json:"url"`
+	QUICPort int    `json:"quicPort,omitempty"`
+	Cert     string `json:"cert,omitempty"`
+}
+
+// newP2PRelays makes the list from the configuration: addresses (https:// or
+// http://), the QUIC port (0: none) and the certificate, as a PEM file or as
+// DER in base64 (neither: none, as for one with a public certificate).
+func newP2PRelays(urls []string, quicPort int, certFile, certB64 string) ([]p2pRelay, error) {
+	if len(urls) == 0 {
+		return nil, nil
+	}
+	if quicPort < 0 || quicPort > 65535 {
+		return nil, fmt.Errorf("P2P_RELAY_QUIC_PORT %d isn't a port", quicPort)
+	}
+	cert := ""
+	if certB64 != "" {
+		der, err := base64.StdEncoding.DecodeString(strings.TrimSpace(certB64))
+		if err == nil {
+			_, err = x509.ParseCertificate(der)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("P2P_RELAY_CERT_B64 isn't a certificate: %w", err)
+		}
+		cert = base64.StdEncoding.EncodeToString(der)
+	} else if certFile != "" {
+		pemBytes, err := os.ReadFile(certFile)
+		if err != nil {
+			return nil, fmt.Errorf("P2P_RELAY_CERT: %w", err)
+		}
+		block, _ := pem.Decode(pemBytes)
+		if block == nil || block.Type != "CERTIFICATE" {
+			return nil, fmt.Errorf("P2P_RELAY_CERT %s holds no certificate", certFile)
+		}
+		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+			return nil, fmt.Errorf("P2P_RELAY_CERT: %w", err)
+		}
+		cert = base64.StdEncoding.EncodeToString(block.Bytes)
+	}
+	relays := make([]p2pRelay, 0, len(urls))
+	for _, u := range urls {
+		parsed, err := url.Parse(u)
+		if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
+			return nil, fmt.Errorf("P2P_RELAY_URL %q isn't an http(s) address", u)
+		}
+		relays = append(relays, p2pRelay{URL: u, QUICPort: quicPort, Cert: cert})
+	}
+	return relays, nil
+}
+
+// relayAuth answers the relay for apps when an app connects to it
+// (iroh-relay's "access.http" callout): "true" for an app the lobby knows,
+// that is one that's in nearby mode or was a moment ago, so the relay
+// carries the site's own traffic and no one else's. The relay says who it
+// is with the token they share.
+func relayAuth(token string, knows func(key string, now time.Time) bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if token == "" || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+			http.Error(w, "not the relay", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		w.Header().Set("Cache-Control", "no-store")
+		if knows(r.Header.Get("X-Iroh-Endpoint-Id"), time.Now()) {
+			_, _ = w.Write([]byte("true"))
+		} else {
+			_, _ = w.Write([]byte("false"))
+		}
+	})
 }

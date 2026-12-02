@@ -9,9 +9,10 @@ use serde_json::{Value, json};
 pub const VERSION: u32 = 1;
 
 /// What this core can do beyond the plain form: what two apps do between
-/// themselves. `quic`: it finds other apps on its network by itself and sends
-/// to them over QUIC (docs/PROTOCOL.md, "Between two apps"), unless that's
-/// turned off (nearby::set_direct).
+/// themselves. `quic`: it sends to other apps over QUIC and finds them on its
+/// network by itself (docs/PROTOCOL.md, "Between two apps"), unless that's
+/// turned off (nearby::set_direct) or everything goes through this device's
+/// own relay (nearby::quic).
 pub const CAPABILITIES: &[&str] = &["quic"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,7 +30,7 @@ impl Default for Speaks {
 
 impl Speaks {
     pub fn ours() -> Speaks {
-        let direct = crate::nearby::direct();
+        let direct = crate::nearby::quic();
         Speaks {
             v: VERSION,
             caps: CAPABILITIES

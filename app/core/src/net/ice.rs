@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use webrtc::peer_connection::RTCIceServer;
 
+use crate::net::p2p::P2pRelay;
+
 /// TURN credentials expire, so a list is fetched again when it's older than this.
 const FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -73,6 +75,8 @@ pub struct IceConfig {
     pub ice_servers: Vec<IceServer>,
     /// The relay only a transfer's extra lanes use.
     pub lane_servers: Vec<IceServer>,
+    /// The relays for two apps' own connections (net/p2p.rs).
+    pub p2p_relays: Vec<P2pRelay>,
     pub fetched: Option<Instant>,
 }
 
@@ -96,6 +100,8 @@ struct Response {
     ice_servers: Option<Vec<IceServer>>,
     #[serde(rename = "laneServers", default)]
     lane_servers: Vec<IceServer>,
+    #[serde(rename = "p2pRelays", default)]
+    p2p_relays: Vec<P2pRelay>,
 }
 
 /// The site's ICE servers. Its STUN server alone if the site can't be asked;
@@ -118,9 +124,11 @@ pub async fn fetch(origin: &str) -> IceConfig {
         Some(Response {
             ice_servers: Some(ice_servers),
             lane_servers,
+            p2p_relays,
         }) => IceConfig {
             ice_servers,
             lane_servers,
+            p2p_relays,
             fetched: Some(Instant::now()),
         },
         _ => IceConfig {
@@ -130,6 +138,7 @@ pub async fn fetch(origin: &str) -> IceConfig {
                 credential: String::new(),
             }],
             lane_servers: Vec::new(),
+            p2p_relays: Vec::new(),
             fetched: None,
         },
     }

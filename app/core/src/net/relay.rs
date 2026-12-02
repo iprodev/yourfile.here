@@ -14,13 +14,14 @@
 //! One for the whole process, set by whoever keeps the setting (the app).
 
 use std::net::SocketAddr;
-use std::sync::RwLock;
+use std::sync::{LazyLock, RwLock};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::BytesMut;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
 use crate::net::ice::IceServer;
 
@@ -61,10 +62,18 @@ const MAX_URLS: usize = 4;
 const SETUP: &str = "relay=";
 
 static OWN: RwLock<Option<OwnRelay>> = RwLock::new(None);
+static CHANGES: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
 
 /// Uses this relay for every connection made from now on, or none.
 pub fn set_own_relay(relay: Option<OwnRelay>) {
     *OWN.write().unwrap_or_else(|e| e.into_inner()) = relay;
+    CHANGES.send_modify(|n| *n = n.wrapping_add(1));
+}
+
+/// Changes each time the relay is set: what runs for a while (nearby mode's
+/// connections between apps) follows it.
+pub fn changes() -> watch::Receiver<u64> {
+    CHANGES.subscribe()
 }
 
 pub fn own_relay() -> Option<OwnRelay> {

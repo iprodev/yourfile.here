@@ -116,6 +116,13 @@ enum Command {
         once: bool,
         #[arg(long, default_value = "https://yourfile.here")]
         site: String,
+        /// The UDP port for other apps to reach this one on (QUIC), rather than any.
+        #[arg(long)]
+        p2p_port: Option<u16>,
+        /// With --to: reach the other app at this address (IP:port), rather
+        /// than where it says it is: one behind a port forward, or a simulated path.
+        #[arg(long)]
+        to_addr: Option<std::net::SocketAddr>,
     },
     /// Connect offline: two devices on one Wi-Fi or hotspot, without the
     /// server. Prints an invitation and reads the other device's answer on
@@ -211,7 +218,12 @@ async fn main() -> ExitCode {
             yes,
             once,
             site,
+            p2p_port,
+            to_addr,
         } => {
+            if let Some(port) = p2p_port {
+                yourfile_core::net::p2p::set_port(port);
+            }
             let sending = match to {
                 Some(to) => match offer_of(&out, paths, text) {
                     Ok((offer, files)) => Some((to, offer, files)),
@@ -219,7 +231,7 @@ async fn main() -> ExitCode {
                 },
                 None => None,
             };
-            be_nearby(&out, &site, name, room, sending, dir, yes, once).await
+            be_nearby(&out, &site, name, room, sending, to_addr, dir, yes, once).await
         }
         Command::Offline {
             paths,
@@ -303,6 +315,7 @@ async fn be_nearby(
     name: String,
     room: Option<String>,
     mut sending: Option<(String, Offer, Arc<DiskFiles>)>,
+    at: Option<std::net::SocketAddr>,
     dir: PathBuf,
     yes: bool,
     once: bool,
@@ -340,7 +353,7 @@ async fn be_nearby(
             if peer.direct || !other_app || seen_at.elapsed() >= FIND_DIRECT {
                 let id = peer.id.clone();
                 if let Some((_, offer, files)) = sending.take() {
-                    sent = Some(near.send(&id, offer, files));
+                    sent = Some(near.send_at(&id, at, offer, files));
                 }
             }
         }
@@ -473,7 +486,7 @@ fn show_transfer(out: &Out, t: &Transfer, shown: &mut Instant) {
         json!({
             "event": "transfer", "sid": t.sid, "peer": t.peer, "outgoing": t.outgoing, "phase": phase,
             "code": t.code, "moved": t.moved, "arrived": t.arrived, "total": t.total,
-            "reconnecting": t.reconnecting, "problem": problem, "direct": t.direct,
+            "reconnecting": t.reconnecting, "problem": problem, "direct": t.direct, "relayed": t.relayed, "lanes": t.lanes,
         }),
         &text,
     );
@@ -677,7 +690,7 @@ fn accept(
 fn peer_json(peer: &Peer) -> Value {
     json!({
         "id": peer.id, "name": peer.name, "device": peer.device, "platform": peer.platform,
-        "via": peer.via, "room": peer.room, "v": peer.speaks.v, "caps": peer.speaks.caps, "direct": peer.direct,
+        "via": peer.via, "room": peer.room, "v": peer.speaks.v, "caps": peer.speaks.caps, "direct": peer.direct, "p2p": peer.p2p,
     })
 }
 

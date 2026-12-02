@@ -11,7 +11,7 @@ Byte order is big-endian throughout. "base64url" is RFC 4648 §5 without padding
 - **Link**: a sender gets a short link, `https://yourfile.here/<code>#<key>`. Whoever opens it receives. `code` is 5 characters from `23456789abcdefghjkmnpqrstuvwxyz` (the server's `CODE_LENGTH`; a client accepts 3 to 12); `key` is 16 random bytes in base64url (22 characters). The key is after the `#`, so it never reaches the server; the file is encrypted with keys made from it (below), on top of the connection's own DTLS.
 - **Nearby**: devices on one network (or paired, or in a room) see each other, and one sends to another. Nothing on top of DTLS; instead both screens show a six-digit code made from both connections' certificates, which people compare (below).
 
-Both end up in the same place: a WebRTC connection between the two devices, one data channel carrying the transfer's frames, and up to 7 more connections ("lanes") on a slow path. Nearby mode also works with no server at all, between two devices that show each other a code (Offline mode, below). Two apps on one network find each other by themselves and use QUIC instead (Between two apps, below).
+Both end up in the same place: a WebRTC connection between the two devices, one data channel carrying the transfer's frames, and up to 7 more connections ("lanes") on a slow path. Nearby mode also works with no server at all, between two devices that show each other a code (Offline mode, below). Two apps use QUIC instead, and find each other by themselves on one network (Between two apps, below).
 
 ## The server
 
@@ -19,7 +19,7 @@ Everything goes to the site's own address (`https://yourfile.here`, or a copy's)
 
 ### ICE servers
 
-`GET /api/config` returns `{"iceServers": [...], "laneServers": [...]}`, both lists of `RTCIceServer` (`urls`, and `username`/`credential` for TURN). `iceServers` is STUN and the site's TURN relay; `laneServers` (absent when there is none) is the second relay that only lanes use, so lanes never take the places main connections need. TURN credentials expire (they are time-limited, signed by the server): fetch them again for a new connection when the last fetch is over 5 minutes old.
+`GET /api/config` returns `{"iceServers": [...], "laneServers": [...]}`, both lists of `RTCIceServer` (`urls`, and `username`/`credential` for TURN). `iceServers` is STUN and the site's TURN relay; `laneServers` (absent when there is none) is the second relay that only lanes use, so lanes never take the places main connections need. Apps also find their own relay there, `p2pRelays` (Between two apps, below). TURN credentials expire (they are time-limited, signed by the server): fetch them again for a new connection when the last fetch is over 5 minutes old.
 
 ### Link mode: `GET /ws?role=…`
 
@@ -167,15 +167,21 @@ A transfer between the two is nearby mode's, short code and all, set up over the
 
 ## Between two apps
 
-Two apps on one network find each other without the server, and send to each other over QUIC rather than WebRTC. Both say `quic` in `caps` (below). Browsers can do neither, and are none the wiser: with a browser at either end, everything is as above.
+Two apps send to each other over QUIC rather than WebRTC, with [iroh](https://iroh.computer): on one network they find each other without the server, and on different networks they meet through the site's relay for apps, then connect directly where their networks allow it (hole punching), or stay on the relay where they don't. Both say `quic` in `caps` (below). Browsers can do none of this, and are none the wiser: with a browser at either end, everything is as above.
 
-**Finding each other.** Each app in nearby mode announces itself with DNS-SD over mDNS (RFC 6762, 6763): service type `_yourfile._udp`, the instance named by its tag (the random one in its nearby hello), on its QUIC port, with TXT keys `v`, `caps` (the names joined with commas), `tag`, `name`, `device` and `platform` as in the hello. Another app that finds one shows it among the devices nearby, as on this network. One the server lists as well (the same tag) is shown once, as the server lists it, and reached over QUIC.
+**Keys.** Each app in nearby mode has an iroh endpoint with an Ed25519 key of its own, new at every start. Its public key, as 64 lower-case hex digits, is where other apps reach it. It goes in the nearby hello as `"p2p"`, and the server passes it on in `peers` (left out when the hello had none, or not 64 hex digits).
 
-**The connection.** QUIC (RFC 9000) to an address and port from the announcement, ALPN `yourfile/1`, TLS 1.3, and a self-signed certificate on each side, the client's too. Neither checks the other's against anything: the short code does that, made from both certificates' SHA-256 fingerprints, written as in SDP. The sender is the client, and opens one bidirectional stream; one connection per transfer. Frames go on the stream as `[u32 length][frame]`, big-endian, each at most 1 MiB.
+**Finding each other on a network.** Each app announces itself with DNS-SD over mDNS (RFC 6762, 6763): service type `_yourfile._udp`, the instance named by its tag (the random one in its nearby hello), on its endpoint's IPv4 port, with TXT keys `v`, `caps` (the names joined with commas), `tag`, `id` (its key), `name`, `device` and `platform` as in the hello, and `port6`, its IPv6 port, when it has one. Another app that finds one shows it among the devices nearby, as on this network. One the server lists as well (the same tag) is shown once, as the server lists it.
 
-**A transfer.** The sender's first frame is Hello (`0x00`) with its tag, in ASCII, so the receiver knows which device it is. Then it goes as in nearby mode: Commit and Reveal both ways and the short code (the sender in the offerer's place), the Offer, then Accept and the rest. Nothing is sealed on top of QUIC's own encryption, and the stream is in order, so the receiver's Accept doesn't set `0x01`: Chunk frames, and no lanes. After Done, the receiver finishes its side of the stream and the sender closes the connection.
+**The relay for apps.** When the site has one (an iroh relay), `GET /api/config` also returns `"p2pRelays":[{"url":"https://…","quicPort":7842,"cert":"…"}]`. `quicPort` is where the relay tells an app its public address (QUIC address discovery); `cert` is the relay's certificate (DER, base64), which an app trusts for that relay alone, checking anything else against the web's usual roots. The relay lets in only keys the server knows, from devices in nearby mode now or in the last 10 minutes. It asks the server with `POST /api/p2p/relay-auth`, the key in `X-Iroh-Endpoint-Id` and the relay's own token in `Authorization: Bearer …`, and the server answers `true` or `false`.
 
-A sender that can't reach the other app over QUIC sends through the server, over WebRTC, if the server lists it.
+**Which way.** An app sends to another over QUIC when it found it on the network, or, when the site has a relay for apps, when the server gives the other's key. It dials the key: iroh tries the addresses from the announcement, if any, and the relay, and moves to a direct path as soon as one works. An app told to use only relays, so that the other device never learns its address, has no direct path and makes no announcement: it reaches other apps through the relay for apps alone.
+
+**The connection.** QUIC (RFC 9000), TLS 1.3 with each side's key as a raw public key (RFC 7250), ALPN `yourfile/1`. So each side knows which key is at the other end: the sender dialed the receiver's, and the receiver looks the sender's up among the devices it knows. The sender opens one bidirectional stream; one connection per transfer. Frames go on the stream as `[u32 length][frame]`, big-endian, each at most 1 MiB.
+
+**A transfer.** As in nearby mode: Commit and Reveal both ways and the short code, made from the two keys (as hex) in place of the certificates' fingerprints, with the sender in the offerer's place; then the Offer, Accept and the rest. Nothing is sealed on top of QUIC's own encryption, and the stream is in order, so the receiver's Accept doesn't set `0x01`: Chunk frames, and no lanes. After Done, the receiver finishes its side of the stream and the sender closes the connection.
+
+A sender that hasn't reached the other app over QUIC in 5 seconds (12 when they aren't on one network) sends through the server, over WebRTC, if the server lists it.
 
 ## Not covered yet
 
@@ -188,7 +194,7 @@ The app's core speaks link mode, nearby mode (pairing and rooms included) and of
 This is version 1. Every client says what it speaks, so that each side can tell before a transfer starts:
 
 - `v`: the version of this document, a whole number. A client that says none speaks 1 (every one before 0.8.0 said none).
-- `caps`: what it can do beyond that version's plain form, as a list of names (lower-case letters, digits and `-`, at most 24 characters each and 16 of them). A client ignores the names it doesn't know. Defined so far: `quic`, an app that finds others on its network by itself and sends to them over QUIC (Between two apps, above).
+- `caps`: what it can do beyond that version's plain form, as a list of names (lower-case letters, digits and `-`, at most 24 characters each and 16 of them). A client ignores the names it doesn't know. Defined so far: `quic`, an app that sends to other apps over QUIC and finds them on its network by itself (Between two apps, above).
 
 In nearby mode both are in the hello, and the server passes them on in `peers`. In link mode, and again in nearby mode, both are beside every session description (`{"sdp":…,"v":1,"caps":[…]}`), so they also hold for a connection made without the server's list.
 

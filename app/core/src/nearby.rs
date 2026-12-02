@@ -28,8 +28,9 @@ use crate::net::ice::{self, IceConfig};
 use crate::net::lanes::{self, LaneEvent, Lanes};
 use crate::net::mdns::{Announce, Found, Mdns, MdnsEvent};
 use crate::net::origin_of;
+use crate::net::p2p::{Dial, P2p, Paths};
 use crate::net::peer::{self, LinkEvent, PeerLink};
-use crate::net::quic::Quic;
+use crate::net::relay::{self, RelayUse};
 use crate::net::sending::{ROOM_POLL, Sending, Step};
 use crate::net::socket::{self, Socket, SocketEvent};
 use crate::offer::Offer;
@@ -51,8 +52,10 @@ const LINGER: Duration = Duration::from_millis(1500);
 /// Transfers at once, both ways: more than that and a new one from outside isn't answered.
 const MAX_TRANSFERS: usize = 16;
 
-/// Whether nearby mode also finds other apps on the network by itself
-/// (mDNS) and sends to them over QUIC (direct.rs). On unless turned off.
+/// Whether nearby mode also has an endpoint of its own for other apps
+/// (net/p2p.rs): it finds them on the network by itself (mDNS), and sends to
+/// them over QUIC (direct.rs), on the network or through the site's relay
+/// for apps. On unless turned off.
 static DIRECT: AtomicBool = AtomicBool::new(true);
 
 /// Turns finding other apps without the server, and QUIC between them, on or off.
@@ -63,6 +66,29 @@ pub fn set_direct(on: bool) {
 /// Whether it's on.
 pub fn direct() -> bool {
     DIRECT.load(Ordering::Relaxed)
+}
+
+/// The paths QUIC between apps may take, as this device's own relay allows
+/// (net/relay.rs), or none. Everything through that relay: none, so the other
+/// device never learns this one's address. That relay instead of the site's:
+/// the network's, never the site's relay for apps. Only through relays
+/// (peer::set_relay_only): the site's relay for apps alone.
+fn paths(direct: bool, relay_only: bool, own: Option<RelayUse>) -> Option<Paths> {
+    match (direct, relay_only, own) {
+        (false, ..) | (_, _, Some(RelayUse::Always)) | (_, true, Some(RelayUse::Instead)) => None,
+        (_, false, Some(RelayUse::Instead)) => Some(Paths::Network),
+        (_, true, _) => Some(Paths::Relayed),
+        _ => Some(Paths::Everywhere),
+    }
+}
+
+fn paths_now() -> Option<Paths> {
+    paths(direct(), peer::relay_only(), relay::own_relay().map(|r| r.use_))
+}
+
+/// Whether this app sends to other apps over QUIC now.
+pub fn quic() -> bool {
+    paths_now().is_some()
 }
 
 /// What two apps say they speak to send over QUIC.
@@ -93,8 +119,11 @@ pub struct Peer {
     pub via: Vec<String>,
     pub room: String,
     pub speaks: Speaks,
-    /// Another app this one can reach by itself, over QUIC (found with mDNS).
+    /// Another app this one can reach over their own connection (QUIC),
+    /// found on the network or through the relay.
     pub direct: bool,
+    /// Its endpoint's key, if it's an app with one (net/p2p.rs).
+    pub p2p: Option<String>,
 }
 
 impl Peer {
@@ -119,6 +148,10 @@ impl Peer {
             room: text("room"),
             speaks: Speaks::of(value),
             direct: false,
+            p2p: value["p2p"]
+                .as_str()
+                .filter(|id| endpoint_id(id))
+                .map(str::to_ascii_lowercase),
         })
     }
 
@@ -134,8 +167,14 @@ impl Peer {
             room: String::new(),
             speaks: found.speaks.clone(),
             direct: true,
+            p2p: Some(found.id.clone()),
         }
     }
+}
+
+/// Whether it's an endpoint's key as the protocol writes one: 64 hex digits.
+fn endpoint_id(id: &str) -> bool {
+    id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// The id of a device found on the network rather than listed by the server.
@@ -145,14 +184,21 @@ fn direct_id(tag: &str) -> String {
 
 /// The devices to show: those the server lists, and those found on the
 /// network; one that's both (the same tag) is shown once, as the server
-/// lists it, and reached over QUIC when both are apps that speak it.
-fn merged(listed: &[Peer], found: &[Found]) -> Vec<Peer> {
+/// lists it. Another app is reached over QUIC when it's on the network, or,
+/// with `relay` (this side has the site's relay for apps), when the server
+/// gives its key.
+fn merged(listed: &[Peer], found: &[Found], relay: bool) -> Vec<Peer> {
     let quic = |f: &Found| f.speaks.can(QUIC);
     let mut peers: Vec<Peer> = listed
         .iter()
-        .map(|p| Peer {
-            direct: found.iter().any(|f| f.tag == p.tag && !p.tag.is_empty() && quic(f)),
-            ..p.clone()
+        .map(|p| {
+            let near = found.iter().find(|f| f.tag == p.tag && !p.tag.is_empty() && quic(f));
+            let far = relay && p.p2p.is_some() && p.speaks.can(QUIC);
+            Peer {
+                direct: near.is_some() || far,
+                p2p: p.p2p.clone().or_else(|| near.map(|f| f.id.clone())),
+                ..p.clone()
+            }
         })
         .collect();
     for f in found.iter().filter(|f| quic(f)) {
@@ -225,6 +271,10 @@ pub struct Transfer {
     pub problem: Option<Problem>,
     /// It goes over QUIC, between two apps (direct.rs), rather than WebRTC.
     pub direct: bool,
+    /// And through the relay now, rather than straight between the two.
+    pub relayed: bool,
+    /// Extra lanes carrying it now (WebRTC).
+    pub lanes: u8,
 }
 
 #[derive(Debug)]
@@ -269,9 +319,16 @@ pub struct Nearby {
 impl Nearby {
     /// Offers files (and a message) to a device; returns the transfer's id.
     pub fn send(&self, to: &str, offer: Offer, source: Arc<dyn Source>) -> String {
+        self.send_at(to, None, offer, source)
+    }
+
+    /// The same, to another app reached at `at` rather than where it says it
+    /// is (one behind a port forward, or a simulated path in a benchmark).
+    pub fn send_at(&self, to: &str, at: Option<SocketAddr>, offer: Offer, source: Arc<dyn Source>) -> String {
         let sid: String = crate::random::<8>().iter().map(|b| format!("{b:02x}")).collect();
         self.tell(Command::Send {
             to: to.to_string(),
+            at,
             sid: sid.clone(),
             offer,
             source,
@@ -366,6 +423,7 @@ pub fn nearby(site: &str, me: Me, events: mpsc::UnboundedSender<NearbyEvent>) ->
 enum Command {
     Send {
         to: String,
+        at: Option<SocketAddr>,
         sid: String,
         offer: Offer,
         source: Arc<dyn Source>,
@@ -390,19 +448,26 @@ enum In {
     Ended(String),
     Mdns(MdnsEvent),
     /// Another app connects over QUIC.
-    Incoming(Box<quinn::Incoming>),
+    Incoming(Box<iroh::endpoint::Incoming>),
+    /// The site's configuration, with its relay for apps.
+    Config(Box<IceConfig>),
     /// Another app couldn't be reached over QUIC for a transfer to it.
     Unreachable {
         sid: String,
         with: String,
         giving: (Offer, Arc<dyn Source>),
     },
+    /// This device's own relay changed.
+    RelayChanged,
 }
 
-/// Finding other apps by itself, and the endpoint they connect to.
+/// This app's own endpoint, and its announcement on the network.
 struct Direct {
-    quic: Arc<Quic>,
-    mdns: Mdns,
+    p2p: Arc<P2p>,
+    /// None when it uses only the relay (peer::set_relay_only).
+    mdns: Option<Mdns>,
+    /// The paths it takes.
+    paths: Paths,
 }
 
 /// The connection to the server and the transfers it carries signals for.
@@ -432,9 +497,8 @@ struct Lobby {
 impl Lobby {
     async fn run(mut self, mut rx: mpsc::UnboundedReceiver<In>) {
         self.tell(NearbyEvent::Status(Status::Connecting));
-        if DIRECT.load(Ordering::Relaxed) {
-            self.direct = self.start_direct().map_err(|e| log::info!("no direct: {e}")).ok();
-        }
+        self.follow_relay();
+        self.restart_direct().await;
         self.connect();
         while let Some(input) = rx.recv().await {
             match input {
@@ -471,6 +535,27 @@ impl Lobby {
                     self.show();
                 }
                 In::Incoming(incoming) => self.answer_direct(incoming),
+                In::RelayChanged => {
+                    if self.direct.as_ref().map(|d| d.paths) != paths_now() {
+                        self.restart_direct().await;
+                        self.show();
+                        // The server passes on what the hello said (this app's key).
+                        if let Some(socket) = self.socket.lock().unwrap().take() {
+                            socket.close();
+                        }
+                        self.connect();
+                    }
+                }
+                In::Config(config) => {
+                    if let Some(direct) = self.direct.as_ref().filter(|d| d.paths.relay()) {
+                        direct.p2p.add_relays(&config.p2p_relays).await;
+                        self.show();
+                    }
+                    let mut current = self.config.lock().await;
+                    if !current.fresh() {
+                        *current = *config;
+                    }
+                }
                 In::Unreachable { sid, with, giving } => {
                     self.transfers.remove(&sid);
                     // Through the server instead, if it lists the device.
@@ -489,6 +574,8 @@ impl Lobby {
                             reconnecting: false,
                             problem: Some(Problem::Failed),
                             direct: true,
+                            relayed: false,
+                            lanes: 0,
                         }));
                     }
                 }
@@ -503,28 +590,87 @@ impl Lobby {
         for transfer in self.transfers.values() {
             let _ = transfer.send(SessionIn::Cancel);
         }
-        if let Some(direct) = self.direct.take() {
-            direct.quic.close();
+        self.stop_direct().await;
+    }
+
+    /// Hears when this device's own relay changes, for as long as this runs.
+    fn follow_relay(&self) {
+        let inputs = self.inputs.clone();
+        let mut changes = relay::changes();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    changed = changes.changed() => {
+                        if changed.is_err() || inputs.send(In::RelayChanged).is_err() {
+                            return;
+                        }
+                    }
+                    _ = inputs.closed() => return,
+                }
+            }
+        });
+    }
+
+    /// This app's own endpoint, as it may be now: none, on the network only,
+    /// or with the site's relay for apps too. A new one has a new key.
+    async fn restart_direct(&mut self) {
+        self.stop_direct().await;
+        let Some(paths) = paths_now() else { return };
+        self.direct = self
+            .start_direct(paths)
+            .await
+            .map_err(|e| log::info!("no direct: {e}"))
+            .ok();
+        if paths.relay() {
+            self.fetch_relays();
         }
     }
 
-    /// The QUIC endpoint, its announcement, and the looking for others.
-    fn start_direct(&mut self) -> Result<Direct, String> {
-        let quic = Arc::new(Quic::bind()?);
-        let inputs = self.inputs.clone();
-        let mdns = Mdns::start(
-            Announce {
-                tag: self.tag.clone(),
-                name: self.me.name.clone(),
-                device: self.me.device.clone(),
-                platform: self.me.platform.clone(),
-                port: quic.port(),
-            },
-            move |event| {
-                let _ = inputs.send(In::Mdns(event));
-            },
-        )?;
-        let (endpoint, inputs) = (quic.clone(), self.inputs.clone());
+    async fn stop_direct(&mut self) {
+        self.found.clear();
+        if let Some(direct) = self.direct.take() {
+            drop(direct.mdns);
+            direct.p2p.close().await;
+        }
+    }
+
+    /// This app's endpoint, its announcement on the network, and the looking
+    /// for others. Without the relay for now: the site's configuration brings it.
+    async fn start_direct(&mut self, paths: Paths) -> Result<Direct, String> {
+        let relay_only = paths == Paths::Relayed;
+        // Only through the relay: it has to be there from the start.
+        let relays = if relay_only {
+            let config = ice::fetch(&self.origin).await;
+            let relays = config.p2p_relays.clone();
+            *self.config.lock().await = config;
+            relays
+        } else {
+            Vec::new()
+        };
+        let p2p = Arc::new(P2p::bind(&relays, paths).await?);
+        let mdns = if relay_only {
+            None
+        } else {
+            let inputs = self.inputs.clone();
+            let (port, port6) = p2p.ports();
+            let found = Mdns::start(
+                Announce {
+                    tag: self.tag.clone(),
+                    id: p2p.id(),
+                    name: self.me.name.clone(),
+                    device: self.me.device.clone(),
+                    platform: self.me.platform.clone(),
+                    port,
+                    port6,
+                },
+                move |event| {
+                    let _ = inputs.send(In::Mdns(event));
+                },
+            );
+            // Without it, the others are still reached through the relay.
+            found.map_err(|e| log::info!("no mDNS: {e}")).ok()
+        };
+        let (endpoint, inputs) = (p2p.clone(), self.inputs.clone());
         tokio::spawn(async move {
             while let Some(incoming) = endpoint.accept().await {
                 if inputs.send(In::Incoming(Box::new(incoming))).is_err() {
@@ -532,29 +678,60 @@ impl Lobby {
                 }
             }
         });
-        Ok(Direct { quic, mdns })
+        Ok(Direct { p2p, mdns, paths })
+    }
+
+    /// The site's configuration, for its relay for apps.
+    fn fetch_relays(&self) {
+        let (origin, inputs) = (self.origin.clone(), self.inputs.clone());
+        tokio::spawn(async move {
+            let config = ice::fetch(&origin).await;
+            if config.fresh() {
+                let _ = inputs.send(In::Config(Box::new(config)));
+            }
+        });
     }
 
     /// Shows the devices: the server's and the network's.
     fn show(&self) {
-        let peers = merged(&self.peers, &self.found);
+        let relay = self.direct.as_ref().is_some_and(|d| d.p2p.relay().is_some());
+        let peers = merged(&self.peers, &self.found, relay);
         *self.shown.lock().unwrap() = peers.clone();
         self.tell(NearbyEvent::Peers(peers));
     }
 
-    /// Where to reach a device over QUIC, if it's another app found on the network.
-    fn direct_to(&self, id: &str) -> Option<Vec<SocketAddr>> {
+    /// Where to reach a device over QUIC, if it's another app this one can
+    /// reach so: its key, and its addresses on the network, the relay or both.
+    fn direct_to(&self, id: &str) -> Option<Dial> {
+        let direct = self.direct.as_ref()?;
+        let peer = self
+            .shown
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|p| p.id == id && p.direct)
+            .cloned()?;
+        let near = self.found.iter().find(|f| f.tag == peer.tag && f.speaks.can(QUIC));
+        Some(Dial {
+            id: peer.p2p?,
+            relay: direct.p2p.relay(),
+            addrs: near.map(|f| f.addrs.clone()).unwrap_or_default(),
+        })
+    }
+
+    /// Where to reach another app that's said where: its key, at that address only.
+    fn dial_at(&self, id: &str, at: SocketAddr) -> Option<Dial> {
         self.direct.as_ref()?;
-        let tag = match id.strip_prefix("direct-") {
-            Some(tag) => tag,
-            None => self.peers.iter().find(|p| p.id == id).map(|p| p.tag.as_str())?,
-        };
-        let found = self.found.iter().find(|f| f.tag == tag && f.speaks.can(QUIC))?;
-        Some(found.addrs.clone())
+        let peer = self.shown.lock().unwrap().iter().find(|p| p.id == id).cloned()?;
+        Some(Dial {
+            id: peer.p2p?,
+            relay: None,
+            addrs: vec![at],
+        })
     }
 
     /// Another app connects to send something.
-    fn answer_direct(&mut self, incoming: Box<quinn::Incoming>) {
+    fn answer_direct(&mut self, incoming: Box<iroh::endpoint::Incoming>) {
         let Some(direct) = &self.direct else { return };
         if self.transfers.len() >= MAX_TRANSFERS {
             incoming.refuse();
@@ -562,11 +739,11 @@ impl Lobby {
         }
         let sid: String = crate::random::<8>().iter().map(|b| format!("{b:02x}")).collect();
         let shown = self.shown.clone();
-        let who: direct::Who = Arc::new(move |tag: &str| {
+        let who: direct::Who = Arc::new(move |id: &str| {
             let shown = shown.lock().unwrap();
-            match shown.iter().find(|p| p.tag == tag) {
+            match shown.iter().find(|p| p.p2p.as_deref() == Some(id)) {
                 Some(p) => (p.id.clone(), p.name.clone()),
-                None => (direct_id(tag), String::new()),
+                None => (format!("direct-{}", &id[..id.len().min(16)]), String::new()),
             }
         });
         let transfer = direct::start(DirectStart {
@@ -575,8 +752,7 @@ impl Lobby {
             name: String::new(),
             giving: None,
             way: Way::Accepted(incoming),
-            quic: direct.quic.clone(),
-            tag: self.tag.clone(),
+            p2p: direct.p2p.clone(),
             who,
             tell: self.teller(),
         });
@@ -671,6 +847,11 @@ impl Lobby {
             hello["platform"] = json!(self.me.platform);
         }
         Speaks::ours().add_to(&mut hello);
+        // Its key, for other apps to reach it through the site's relay for
+        // apps; on the network alone, they find it there.
+        if let Some(direct) = self.direct.as_ref().filter(|d| d.paths.relay()) {
+            hello["p2p"] = json!(direct.p2p.id());
+        }
         if let Some((id, token)) = &self.kept {
             hello["id"] = json!(id);
             hello["token"] = json!(token);
@@ -735,8 +916,14 @@ impl Lobby {
 
     fn on_command(&mut self, command: Command) {
         match command {
-            Command::Send { to, sid, offer, source } => match self.direct_to(&to) {
-                Some(addrs) => self.send_direct(to, sid, (offer, source), addrs),
+            Command::Send {
+                to,
+                at,
+                sid,
+                offer,
+                source,
+            } => match at.and_then(|at| self.dial_at(&to, at)).or_else(|| self.direct_to(&to)) {
+                Some(dial) => self.send_direct(to, sid, (offer, source), dial),
                 None => self.start(to, sid, Some((offer, source)), None),
             },
             Command::Accept(sid, sink) => self.to(&sid, SessionIn::Accept(sink)),
@@ -745,8 +932,8 @@ impl Lobby {
             Command::Rename(name) => {
                 self.me.name = name;
                 self.say(&json!({ "type": "rename", "name": self.me.name }));
-                if let Some(direct) = self.direct.as_mut() {
-                    direct.mdns.rename(&self.me.name);
+                if let Some(mdns) = self.direct.as_mut().and_then(|d| d.mdns.as_mut()) {
+                    mdns.rename(&self.me.name);
                 }
             }
             Command::PairKeys(keys) => {
@@ -802,7 +989,7 @@ impl Lobby {
     }
 
     /// A transfer to another app over QUIC.
-    fn send_direct(&mut self, with: String, sid: String, giving: (Offer, Arc<dyn Source>), addrs: Vec<SocketAddr>) {
+    fn send_direct(&mut self, with: String, sid: String, giving: (Offer, Arc<dyn Source>), dial: Dial) {
         let Some(direct) = &self.direct else { return };
         let name = self
             .shown
@@ -817,10 +1004,9 @@ impl Lobby {
             with,
             name,
             giving: Some(giving),
-            way: Way::Dial(addrs),
-            quic: direct.quic.clone(),
-            tag: self.tag.clone(),
-            who: Arc::new(|tag: &str| (direct_id(tag), String::new())),
+            way: Way::Dial(dial),
+            p2p: direct.p2p.clone(),
+            who: Arc::new(|_: &str| (String::new(), String::new())),
             tell: self.teller(),
         });
         self.transfers.insert(sid, transfer);
@@ -890,6 +1076,8 @@ pub(crate) fn start(start: Start, first: Option<Value>) -> mpsc::UnboundedSender
             reconnecting: false,
             problem: None,
             direct: false,
+            relayed: false,
+            lanes: 0,
         },
         giving: start.giving,
         name: start.name,
@@ -1305,15 +1493,33 @@ impl Session {
                 }
             }
             LaneEvent::Open(id, dc) => {
-                if let (Some(outgoing), Some(sending)) = (self.outgoing.as_mut(), self.sending.as_mut()) {
-                    sending.add_lane(id, dc, Box::new(Plain), outgoing).await;
-                }
+                let lanes = match (self.outgoing.as_mut(), self.sending.as_mut()) {
+                    (Some(outgoing), Some(sending)) => {
+                        sending.add_lane(id, dc, Box::new(Plain), outgoing).await;
+                        sending.lanes() as u8
+                    }
+                    // The receiving side: one more that carries parts to it.
+                    _ => self.state.lanes.saturating_add(1),
+                };
+                self.lanes_changed(lanes);
             }
             LaneEvent::Gone(id) => {
-                if let (Some(outgoing), Some(sending)) = (self.outgoing.as_mut(), self.sending.as_mut()) {
-                    sending.remove_lane(id, outgoing);
-                }
+                let lanes = match (self.outgoing.as_mut(), self.sending.as_mut()) {
+                    (Some(outgoing), Some(sending)) => {
+                        sending.remove_lane(id, outgoing);
+                        sending.lanes() as u8
+                    }
+                    _ => self.state.lanes.saturating_sub(1),
+                };
+                self.lanes_changed(lanes);
             }
+        }
+    }
+
+    fn lanes_changed(&mut self, lanes: u8) {
+        if lanes != self.state.lanes {
+            self.state.lanes = lanes;
+            self.tell();
         }
     }
 
@@ -1409,12 +1615,14 @@ mod tests {
             room: String::new(),
             speaks: Speaks::default(),
             direct: false,
+            p2p: None,
         }
     }
 
     fn found(tag: &str, caps: &[&str]) -> Found {
         Found {
             tag: tag.into(),
+            id: format!("{tag:0>64}"),
             name: format!("Found {tag}"),
             device: "desktop".into(),
             platform: "linux".into(),
@@ -1436,6 +1644,7 @@ mod tests {
                 found("t2", &[]),
                 found("t5", &[]),
             ],
+            false,
         );
         let shown: Vec<(&str, bool)> = peers.iter().map(|p| (p.id.as_str(), p.direct)).collect();
         // Listed and found: as listed, reached directly. Found alone: by its
@@ -1445,5 +1654,54 @@ mod tests {
         assert_eq!(peers[3].via, ["network"]);
         assert_eq!(peers[3].name, "Found t4");
         assert!(peers[3].near());
+        assert_eq!(peers[0].p2p.as_deref(), Some(format!("{:0>64}", "t1").as_str()));
+        assert_eq!(peers[3].p2p.as_deref(), Some(format!("{:0>64}", "t4").as_str()));
+    }
+
+    #[test]
+    fn apps_far_away_through_the_relay() {
+        let id = "ab".repeat(32);
+        let mut app = listed("p1", "t1");
+        (app.p2p, app.speaks) = (Some(id.clone()), Speaks::ours());
+        let mut old = listed("p2", "t2");
+        old.p2p = Some(id);
+        let browser = listed("p3", "t3");
+        let both = [app, old, browser];
+        // Only an app that says it speaks QUIC, and only with the relay at this end.
+        let direct = |relay| merged(&both, &[], relay).iter().map(|p| p.direct).collect::<Vec<_>>();
+        assert_eq!(direct(true), [true, false, false]);
+        assert_eq!(direct(false), [false, false, false]);
+    }
+
+    #[test]
+    fn keys_in_the_list() {
+        let peer = |p2p: Value| Peer::of(&json!({ "id": "p", "p2p": p2p })).unwrap().p2p;
+        assert_eq!(peer(json!("AB".repeat(32))), Some("ab".repeat(32)));
+        assert_eq!(peer(json!("ab".repeat(31))), None);
+        assert_eq!(peer(json!(7)), None);
+    }
+
+    #[test]
+    fn quic_as_the_own_relay_allows() {
+        use RelayUse::*;
+        // (turned on, only through relays, own relay) → the paths it may take
+        let cases = [
+            ((true, false, None), Some(Paths::Everywhere)),
+            ((true, false, Some(Alongside)), Some(Paths::Everywhere)),
+            // The own relay instead of the site's: never the site's relay for apps.
+            ((true, false, Some(Instead)), Some(Paths::Network)),
+            // Everything through the own relay: no QUIC, so no address given away.
+            ((true, false, Some(Always)), None),
+            ((true, true, None), Some(Paths::Relayed)),
+            ((true, true, Some(Alongside)), Some(Paths::Relayed)),
+            ((true, true, Some(Instead)), None),
+            ((true, true, Some(Always)), None),
+            ((false, false, None), None),
+            ((false, true, None), None),
+        ];
+        for ((direct, relay_only, own), want) in cases {
+            assert_eq!(paths(direct, relay_only, own), want, "{direct} {relay_only} {own:?}");
+        }
+        assert!(Paths::Everywhere.relay() && Paths::Relayed.relay() && !Paths::Network.relay());
     }
 }

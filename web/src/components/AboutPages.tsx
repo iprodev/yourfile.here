@@ -258,8 +258,21 @@ function PrivacyPage({ onOpen }: PageProps) {
         </li>
         <li>
           In Nearby it also announces itself on your local network (mDNS), with your device’s name and kind, so that
-          other copies of the app on that network find it without our server. Between two apps, files then go straight
-          from one to the other over an encrypted QUIC connection, not through our server or the relay.
+          other copies of the app on that network find it without our server. Between two apps, files go over an
+          encrypted QUIC connection instead of through our server: straight from one to the other on your network, and
+          between networks through our relay for apps (below) until the two can connect directly, or all the way when
+          they can’t.
+        </li>
+        <li>
+          To be reached by other apps between networks it has a key of its own, made afresh each time it starts, which
+          our server passes on to the devices that see yours in Nearby, as it does your device’s name. To make direct
+          connections between networks likelier, it may ask your router to forward a port to it while it’s in Nearby
+          (with UPnP, NAT-PMP or PCP, where the router offers them).
+        </li>
+        <li>
+          With your own relay set to Instead of ours, it uses QUIC only on your network: not our relay for apps, and
+          nothing asked of the router. Set to Always, it does none of the above: no announcement, no key, nothing asked
+          of the router, and files between apps go through your relay like everything else.
         </li>
         <li>
           It uses the camera only while a scanner is open, to read a QR code: a download link, a Connect offline code,
@@ -278,10 +291,16 @@ function PrivacyPage({ onOpen }: PageProps) {
           can’t read. Uninstalling the app removes all of it.
         </li>
         <li>
-          It contains no analytics or advertising code, and connects only to our server, the relay (ours or yours),
-          Cloudflare’s STUN server and the other device.
+          It contains no analytics or advertising code, and connects only to our server, the relay (ours or yours), our
+          relay for apps, Cloudflare’s STUN server and the other device.
         </li>
       </ul>
+      <p>
+        Our relay for apps sees the IP address and key of each app that uses it, and lets in only apps that are in
+        Nearby or were in the last ten minutes, which it asks our server about. It can’t read what it carries, and keeps
+        no record of the connections: its log holds only error messages, with no IP addresses, is limited in size, and
+        old entries are overwritten automatically.
+      </p>
 
       <h3>No tracking</h3>
       <p>

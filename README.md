@@ -189,6 +189,7 @@ Some hosting companies (Hetzner, AWS, Google Cloud, Oracle, Azure, DigitalOcean 
 | `3478` | TCP and UDP | The relay server |
 | the relay range the installer printed (for example `49160-49200`) | UDP | Relayed transfers |
 | the lanes' port and range the installer printed (for example `3479` and `49300-49499`) | UDP | Extra connections that make relayed transfers on slow paths faster |
+| only if you turned on the relay for apps: the two ports `sudo ./yourfile p2p` printed (for example `3340` and `7842`) | `3340` TCP, `7842` UDP | The relay for apps (see [Everyday commands](#everyday-commands)) |
 
 If you're not sure, it's safe to skip this: the app works for most people without the relay. If transfers between some networks fail, come back to this step.
 
@@ -203,6 +204,7 @@ Run these from the app's folder: `cd /opt/yourfile.here`
 | `sudo ./yourfile https` | Switches an install that uses Flexible to Full (strict). Asks for the API token from Step 1b. |
 | `sudo ./yourfile update` | Gets the newest version and restarts only this app. Links that are open at that moment stop working, so update when nobody is sending. Open and installed apps then switch to the new version by themselves (see [Updates](#updates)). |
 | `sudo ./yourfile logs` | Shows what the app is doing. Press **Ctrl+C** to stop watching. |
+| `sudo ./yourfile p2p` | Turns on the relay for apps. The phone and desktop apps send to each other over a connection of their own, faster than a browser's on long or lossy paths; when two of them are on different networks, this relay introduces them so they can connect directly, and carries their connection when they can't (encrypted end to end, like everything else). Shows its plan and asks first. `sudo ./yourfile p2p off` turns it off again. |
 | `sudo ./yourfile uninstall` | Removes the app, its nginx site, its UDP guard and its firewall rules. Your settings are kept in case you reinstall. |
 | `sudo ./yourfile uninstall --purge` | The same, and also deletes the settings |
 | `./yourfile version` | Shows the installed version |

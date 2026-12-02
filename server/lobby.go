@@ -36,6 +36,8 @@ type Lobby struct {
 	groups   map[string]map[string]*device
 	pairings map[string]*pairing
 	failures *failures
+	// The endpoint keys of apps that left nearby mode, and when.
+	left map[string]time.Time
 }
 
 // LobbyConfig holds the lobby limits.
@@ -70,6 +72,9 @@ type device struct {
 	tag      string
 	version  int
 	caps     []string
+	// The key of the app's own endpoint (docs/PROTOCOL.md, "Between two
+	// apps"), for the others to reach it through the relay for apps.
+	p2p      string
 	groups   map[string]bool
 	room     string
 	pairCode string
@@ -97,6 +102,8 @@ type PeerView struct {
 	// "Versions"): passed on as it said them, for the other device to read.
 	V    int      `json:"v,omitempty"`
 	Caps []string `json:"caps,omitempty"`
+	// An app's endpoint key, as its hello gave it.
+	P2P string `json:"p2p,omitempty"`
 }
 
 type lobbyMessage struct {
@@ -107,6 +114,7 @@ type lobbyMessage struct {
 	Tag      string          `json:"tag,omitempty"`
 	V        int             `json:"v,omitempty"`
 	Caps     []string        `json:"caps,omitempty"`
+	P2P      string          `json:"p2p,omitempty"`
 	PairKeys []string        `json:"pairKeys,omitempty"`
 	Code     string          `json:"code,omitempty"`
 	To       string          `json:"to,omitempty"`
@@ -182,6 +190,7 @@ func NewLobby(cfg LobbyConfig, ipFor func(*http.Request) string, log *slog.Logge
 		devices:  make(map[string]*device),
 		groups:   make(map[string]map[string]*device),
 		pairings: make(map[string]*pairing),
+		left:     make(map[string]time.Time),
 		failures: newFailures(cfg.MaxFailures, cfg.FailureWindow),
 	}
 }
@@ -315,6 +324,7 @@ func (l *Lobby) join(c *client, network string, hello *lobbyMessage) (*device, b
 		tag:      cleanTag(hello.Tag),
 		version:  cleanVersion(hello.V),
 		caps:     cleanCaps(hello.Caps),
+		p2p:      cleanKey(hello.P2P),
 		groups:   make(map[string]bool),
 		limits:   newMessageLimits(),
 	}
@@ -351,7 +361,40 @@ func (l *Lobby) leaveLocked(d *device) {
 		delete(l.pairings, d.pairCode)
 	}
 	delete(l.devices, d.id)
+	if d.p2p != "" {
+		l.left[d.p2p] = time.Now()
+	}
 	l.refreshLocked(affected...)
+}
+
+// p2pGrace is how long the relay for apps still lets in an app after its
+// connection to nearby mode closes: a transfer under way finishes, and one
+// that comes back in the meantime carries on.
+const p2pGrace = 10 * time.Minute
+
+// KnowsKey says whether an app with this endpoint key is in nearby mode now,
+// or was in the last p2pGrace: whom the relay for apps lets in.
+func (l *Lobby) KnowsKey(key string, now time.Time) bool {
+	key = cleanKey(key)
+	if key == "" {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for id, at := range l.left {
+		if now.Sub(at) > p2pGrace {
+			delete(l.left, id)
+		}
+	}
+	if _, ok := l.left[key]; ok {
+		return true
+	}
+	for _, d := range l.devices {
+		if d.p2p == key {
+			return true
+		}
+	}
+	return false
 }
 
 // handle acts on one message. It returns false when the device sends more
@@ -571,7 +614,7 @@ func (l *Lobby) refreshLocked(devs ...*device) {
 				}
 				v := views[m.id]
 				if v == nil {
-					v = &PeerView{ID: m.id, Name: m.name, Device: m.kind, Platform: m.platform, Tag: m.tag, V: m.version, Caps: m.caps}
+					v = &PeerView{ID: m.id, Name: m.name, Device: m.kind, Platform: m.platform, Tag: m.tag, V: m.version, Caps: m.caps, P2P: m.p2p}
 					views[m.id] = v
 				}
 				if !contains(v.Via, via) {
@@ -659,6 +702,18 @@ func cleanPlatform(s string) string {
 
 func cleanTag(s string) string {
 	if len(s) != 16 {
+		return ""
+	}
+	if _, err := hex.DecodeString(s); err != nil {
+		return ""
+	}
+	return strings.ToLower(s)
+}
+
+// cleanKey is an endpoint key as the protocol writes one (64 hex digits, in
+// lower case), or "" for anything else.
+func cleanKey(s string) string {
+	if len(s) != 64 {
 		return ""
 	}
 	if _, err := hex.DecodeString(s); err != nil {

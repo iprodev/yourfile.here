@@ -354,3 +354,35 @@ func TestNetworkKey(t *testing.T) {
 		}
 	}
 }
+
+func TestAppKeysArePassedOnAndKnownToTheRelay(t *testing.T) {
+	srv := newTestLobby(t)
+	lobby := srv.Config.Handler.(*Lobby)
+	key := strings.Repeat("Ab", 32)
+	a := connectDevice(t, srv, "203.0.113.10", "Quiet Otter")
+	b := connectWith(t, srv, "203.0.113.10", map[string]any{
+		"type": "hello", "name": "App", "device": "mobile", "platform": "android", "v": 1, "caps": []string{"quic"}, "p2p": key,
+	})
+	peers := a.waitPeers(hasPeer(b.id, "network"))
+	if peers[0].P2P != strings.ToLower(key) {
+		t.Fatalf("unexpected view %+v", peers[0])
+	}
+	if peers = b.waitPeers(hasPeer(a.id, "network")); peers[0].P2P != "" {
+		t.Fatalf("a page has no key: %+v", peers[0])
+	}
+	now := time.Now()
+	if !lobby.KnowsKey(key, now) || lobby.KnowsKey(strings.Repeat("cd", 32), now) || lobby.KnowsKey("", now) {
+		t.Fatal("the relay should let in the apps in nearby mode, and only them")
+	}
+	// After it leaves: for a while, then no more.
+	b.ws.Close(websocket.StatusNormalClosure, "")
+	a.waitPeers(func(peers []PeerView) bool { return len(peers) == 0 })
+	if !lobby.KnowsKey(key, time.Now()) || lobby.KnowsKey(key, time.Now().Add(p2pGrace+time.Minute)) {
+		t.Fatal("an app that left is let in for p2pGrace")
+	}
+	// A key that isn't one is left out.
+	c := connectWith(t, srv, "203.0.113.10", map[string]any{"type": "hello", "name": "Odd", "device": "mobile", "p2p": "not-a-key"})
+	if peers = a.waitPeers(hasPeer(c.id, "network")); peers[0].P2P != "" {
+		t.Fatalf("unexpected view %+v", peers[0])
+	}
+}

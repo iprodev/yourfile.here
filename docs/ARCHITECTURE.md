@@ -13,6 +13,7 @@ This page is for people who want to know what happens under the hood, change the
 - **The app** is a single Go binary. It serves the web app (Vite + React + TypeScript, embedded at build time) and two WebSocket endpoints that only introduce browsers to each other and relay WebRTC signaling. It never sees file contents, file names, messages or link keys.
 - **coturn** relays encrypted traffic for the minority of people whose networks block direct connections.
 - **nginx** on the host is the only way in to the app, which listens on localhost.
+- **The relay for apps** (optional, off until `sudo ./yourfile p2p` turns it on) is an [iroh](https://iroh.computer) relay, on `turn.<domain>` too: two of the native apps on different networks meet through it, connect directly over QUIC where their networks allow it, and stay on it where they don't (docs/PROTOCOL.md, "Between two apps"). It asks the app which apps may use it.
 
 ## Link mode
 
@@ -230,6 +231,10 @@ The installer writes these into `.env`. Flags or environment variables:
 | `TURN_SECRET` | `-turn-secret` | none | Secret shared with coturn (`static-auth-secret`) |
 | `TURN_TTL` | `-turn-ttl` | `1h` | How long an issued TURN credential can start relay sessions |
 | `TURN_LANE_URLS` | `-turn-lane-urls` | none | Comma-separated TURN URLs of the relay for transfers' lanes; sent as `laneServers` with the same credentials |
+| `P2P_RELAY_URLS` | `-p2p-relay-urls` | none | Comma-separated addresses of the relay for apps (an iroh relay, `https://…`); sent as `p2pRelays` (docs/PROTOCOL.md, "Between two apps"). `sudo ./yourfile p2p` sets these four |
+| `P2P_RELAY_QUIC_PORT` | `-p2p-relay-quic-port` | none | Its UDP port for QUIC address discovery, sent as `quicPort` |
+| `P2P_RELAY_CERT` / `P2P_RELAY_CERT_B64` | `-p2p-relay-cert` / `-p2p-relay-cert-b64` | none | Its certificate when it has one of its own (a PEM file, or DER in base64), sent as `cert`: apps trust it for that relay alone |
+| `P2P_RELAY_AUTH_TOKEN` | none | none | The token the relay asks `POST /api/p2p/relay-auth` with (`Authorization: Bearer …`) whether to let an app in: yes for keys of devices in nearby mode now or in the last 10 minutes. Without it, the server answers no one |
 | `CLIENT_IP_HEADER` | `-ip-header` | none | Trusted header with the client IP, e.g. `X-Real-IP` |
 | `ALLOWED_ORIGINS` | `-origins` | same host only | Extra WebSocket origin patterns, comma-separated |
 | `PUBLIC_URL` | `-public-url` | the address each request came to | The site's public address, like `https://yourfile.here`, for link previews (the containers set it from `DOMAIN`) |
@@ -246,10 +251,11 @@ Built-in limits, where a network is an IPv4 address or an IPv6 /64 (one househol
 
 ## Containers
 
-`docker-compose.yml` runs two services, each read-only, without Linux capabilities, with memory and process limits, on its own network:
+`docker-compose.yml` runs two services (three with the relay for apps), each read-only, without Linux capabilities, with memory and process limits, on its own network:
 
 - `app`: published only on `127.0.0.1:${APP_PORT}`.
 - `turn`: `yourfile-here-turn:latest`, which is `coturn/coturn:4.19` plus `tc` and without the file capability on `turnserver` (`deploy/turn.Dockerfile`), with `deploy/turnserver.conf`; the secret (through the environment, see above), public IP, realm, relay ports and bandwidth (`TURN_BANDWIDTH` in Mbit/s, `TURN_MAX_BPS` in bytes per second) come from `.env`. It starts as root with `NET_ADMIN`, `SETUID` and `SETGID` only to set up its bandwidth queue, then drops to `nobody`. It runs two coturns: the main one on 3478 and the lanes' one on `TURN_LANE_PORT` (3479, UDP only) with its own relay ports; its log lines start with `lanes:`. The container stops (and Docker starts it again) if the main one stops; the lanes' one is started again by itself.
+- `p2p` (only with `COMPOSE_PROFILES=p2p` in `.env`, which `sudo ./yourfile p2p` sets): the relay for apps, the public image `n0computer/iroh-relay` at a pinned build, with `deploy/iroh-relay.toml`, as an unprivileged user that owns only its key. It serves the relay over TLS on `P2P_PORT` (3340, TCP) with a self-signed certificate for `TURN_DOMAIN` from `/etc/ssl/yourfile-here/` (the app hands it to the apps, which trust it for that relay alone), and QUIC address discovery on `P2P_QUIC_PORT` (7842, UDP). It shares the app's network to ask it which apps may come in (`access.http`, with `P2P_RELAY_AUTH_TOKEN`), takes at most 25 MB/s from each, and logs warnings and errors only, which carry no addresses.
 
 ## Installing without the installer
 
@@ -332,6 +338,6 @@ It then builds the app for Android and adds to the same release four APKs, `arm6
 
 ## Roadmap
 
-- The native app (`app/`): a Rust core and a Flutter interface, speaking `docs/PROTOCOL.md` with browsers, and QUIC between apps. The core does links, nearby mode and Connect offline with browsers and between apps, and the Android app has all three, with what a phone adds (shared content, links that open in it, transfers in the background, files read in place); next are a direct path between two apps on one network (QUIC, found by mDNS), lanes in the core, then iOS
+- The native app (`app/`): a Rust core and a Flutter interface, speaking `docs/PROTOCOL.md` with browsers, and QUIC between apps. The core does links, nearby mode and Connect offline with browsers and between apps, with lanes, and QUIC between two apps on one network (found by mDNS) and over the internet (through the relay for apps, with hole punching); the Android app has all of it, with what a phone adds (shared content, links that open in it, transfers in the background, files read in place). Next are trying it on phones and real home and mobile networks, then iOS
 - QR codes for pairing codes and rooms (share links and Connect offline already have them)
 - Streaming downloads in Firefox and Safari through a service worker

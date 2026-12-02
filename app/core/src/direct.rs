@@ -1,24 +1,23 @@
-//! A transfer between two apps over QUIC (docs/PROTOCOL.md, "Between two
-//! apps"): nearby mode's, short code and all, on one stream of a QUIC
-//! connection rather than a WebRTC data channel. QUIC's own encryption
-//! carries it, as DTLS does in nearby mode; the code made from both
-//! certificates is what the people compare.
+//! A transfer between two apps over their own connection (docs/PROTOCOL.md,
+//! "Between two apps"; net/p2p.rs): nearby mode's, short code and all, on
+//! one stream of a QUIC connection rather than a WebRTC data channel. QUIC's
+//! own encryption carries it, as DTLS does in nearby mode; the code made from
+//! both endpoints' keys is what the people compare.
 //!
-//! The sender dials the address the other app announces (net/mdns.rs) and
-//! opens the stream; the receiver learns who it is from the first frame,
-//! a Hello with the sender's tag.
+//! The sender dials the other app by its key, at the addresses it announces
+//! on the network or through the relay, and opens the stream; the receiver
+//! knows who it is by its key, which the handshake checked.
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use quinn::{Connection, RecvStream, SendStream, VarInt};
+use iroh::endpoint::{Connection, RecvStream, SendStream, VarInt};
 use tokio::sync::mpsc;
 
 use crate::codec::Plain;
-use crate::frame::{COMMIT, HELLO, REVEAL, frame};
+use crate::frame::{COMMIT, REVEAL, frame};
 use crate::nearby::{Phase, Problem, SessionEvent, SessionIn, Tell, Transfer};
-use crate::net::quic::{self, Quic};
+use crate::net::p2p::{self, Dial, P2p};
 use crate::offer::Offer;
 use crate::sas::{self, NONCE_BYTES};
 use crate::transfer::incoming::{Incoming, Output};
@@ -34,27 +33,25 @@ const LINGER: Duration = Duration::from_millis(1500);
 /// The one channel there is, never full: the stream's own flow control holds the writes back.
 const STREAM: [Room; 1] = [Room { id: 0, queued: 0 }];
 
-/// Who a tag is: the device's id among those listed, and its name.
+/// Who an endpoint's key is: the device's id among those listed, and its name.
 pub(crate) type Who = Arc<dyn Fn(&str) -> (String, String) + Send + Sync>;
 
 pub(crate) enum Way {
-    /// The sending side: the other app's addresses.
-    Dial(Vec<SocketAddr>),
+    /// The sending side: where to reach the other app.
+    Dial(Dial),
     /// The receiving side: the connection the other app made.
-    Accepted(Box<quinn::Incoming>),
+    Accepted(Box<iroh::endpoint::Incoming>),
 }
 
 pub(crate) struct DirectStart {
     pub sid: String,
     /// The other device's id, and its name (the sending side; the receiving
-    /// side learns them from the Hello).
+    /// side learns them from the other's key).
     pub with: String,
     pub name: String,
     pub giving: Option<(Offer, Arc<dyn Source>)>,
     pub way: Way,
-    pub quic: Arc<Quic>,
-    /// This app's tag, for the Hello.
-    pub tag: String,
+    pub p2p: Arc<P2p>,
     pub who: Who,
     pub tell: Tell,
 }
@@ -75,11 +72,12 @@ pub(crate) fn start(start: DirectStart) -> mpsc::UnboundedSender<SessionIn> {
             reconnecting: false,
             problem: None,
             direct: true,
+            relayed: false,
+            lanes: 0,
         },
         name: start.name,
         giving: start.giving,
-        quic: start.quic,
-        tag: start.tag,
+        p2p: start.p2p,
         who: start.who,
         out: start.tell,
         connection: None,
@@ -91,7 +89,6 @@ pub(crate) fn start(start: DirectStart) -> mpsc::UnboundedSender<SessionIn> {
         incoming: None,
         told: None,
         started: Instant::now(),
-        hello: false,
     };
     tokio::spawn(session.run(rx, start.way));
     tx
@@ -107,8 +104,7 @@ struct Session {
     state: Transfer,
     name: String,
     giving: Option<(Offer, Arc<dyn Source>)>,
-    quic: Arc<Quic>,
-    tag: String,
+    p2p: Arc<P2p>,
     who: Who,
     out: Tell,
     connection: Option<Connection>,
@@ -120,8 +116,6 @@ struct Session {
     incoming: Option<Incoming>,
     told: Option<Instant>,
     started: Instant,
-    /// The receiving side has had the sender's Hello.
-    hello: bool,
 }
 
 impl Session {
@@ -129,7 +123,7 @@ impl Session {
         self.tell();
         let (reads, mut read) = mpsc::unbounded_channel();
         let opened = match way {
-            Way::Dial(addrs) => self.dial(&addrs, reads).await,
+            Way::Dial(to) => self.dial(&to, reads).await,
             Way::Accepted(incoming) => self.answer(*incoming, reads).await,
         };
         if let Err(e) = opened {
@@ -168,6 +162,7 @@ impl Session {
                 },
                 got = read.recv() => self.on_read(got.unwrap_or(Read::Closed)).await,
                 _ = tick.tick() => {
+                    self.watch_path();
                     self.progress(true);
                     if self.state.code.is_empty() && self.started.elapsed() > VERIFY_TIMEOUT {
                         self.fail(Problem::Failed);
@@ -179,32 +174,50 @@ impl Session {
         (self.out)(SessionEvent::Ended(self.state.sid.clone()));
     }
 
-    /// The sending side: the connection, the stream, the Hello and the Commit.
-    async fn dial(&mut self, addrs: &[SocketAddr], reads: mpsc::UnboundedSender<Read>) -> Result<(), String> {
-        let connection = self.quic.connect(addrs).await?;
+    /// The sending side: the connection, the stream and the Commit.
+    async fn dial(&mut self, to: &Dial, reads: mpsc::UnboundedSender<Read>) -> Result<(), String> {
+        let connection = self.p2p.connect(to).await?;
         let (send, recv) = connection.open_bi().await.map_err(|e| e.to_string())?;
         self.connection = Some(connection);
         self.send = Some(send);
+        self.watch_path();
         read_all(recv, reads);
-        self.write(frame(HELLO, self.tag.as_bytes())).await;
         self.send_commit().await;
         Ok(())
     }
 
-    /// The receiving side: the connection and the stream the sender opens.
-    async fn answer(&mut self, incoming: quinn::Incoming, reads: mpsc::UnboundedSender<Read>) -> Result<(), String> {
-        let connection = tokio::time::timeout(quic::CONNECT_TIMEOUT, incoming)
+    /// The receiving side: the connection, who it's from, and the stream the
+    /// sender opens with its Commit.
+    async fn answer(
+        &mut self,
+        incoming: iroh::endpoint::Incoming,
+        reads: mpsc::UnboundedSender<Read>,
+    ) -> Result<(), String> {
+        let connection = tokio::time::timeout(p2p::FAR_TIMEOUT, incoming)
             .await
             .map_err(|_| "the other app went quiet".to_string())?
             .map_err(|e| e.to_string())?;
-        let accepted = tokio::time::timeout(quic::CONNECT_TIMEOUT, connection.accept_bi())
+        (self.state.peer, self.name) = (self.who)(&p2p::their_id(&connection));
+        let accepted = tokio::time::timeout(p2p::FAR_TIMEOUT, connection.accept_bi())
             .await
             .map_err(|_| "no stream".to_string())?;
         let (send, recv) = accepted.map_err(|e| e.to_string())?;
         self.connection = Some(connection);
         self.send = Some(send);
+        self.watch_path();
         read_all(recv, reads);
+        self.tell();
         Ok(())
+    }
+
+    /// Whether it goes through the relay now: told when that changes.
+    fn watch_path(&mut self) {
+        let Some(connection) = &self.connection else { return };
+        let relayed = p2p::relayed(connection);
+        if relayed != self.state.relayed {
+            self.state.relayed = relayed;
+            self.tell();
+        }
     }
 
     async fn on_input(&mut self, input: SessionIn) {
@@ -253,16 +266,6 @@ impl Session {
         if self.state.phase.finished() {
             return;
         }
-        if self.giving.is_none() && !self.hello {
-            // The receiving side: who it is, first.
-            let tag = data.strip_prefix(&[HELLO]).and_then(|t| std::str::from_utf8(t).ok());
-            let Some(tag) = tag.filter(|t| !t.is_empty() && t.len() <= 64) else {
-                return self.fail(Problem::Failed);
-            };
-            (self.state.peer, self.name) = (self.who)(tag);
-            self.hello = true;
-            return self.tell();
-        }
         if self.state.code.is_empty() {
             // The code first, as in nearby mode.
             let nonce: Option<[u8; NONCE_BYTES]> = data.get(1..).and_then(|n| n.try_into().ok());
@@ -294,21 +297,21 @@ impl Session {
 
     /// Both nonces are known: the code, then the offer (sending) or the wait for it.
     async fn verified(&mut self, theirs: &[u8; NONCE_BYTES]) {
-        let Some(their_print) = self.connection.as_ref().and_then(quic::their_fingerprint) else {
+        let Some(their_id) = self.connection.as_ref().map(p2p::their_id) else {
             return self.fail(Problem::Failed);
         };
-        let ours = self.quic.fingerprint().to_string();
-        // The sender is the offerer, as in nearby mode.
+        let ours = self.p2p.id();
+        // The sender is the offerer, as in nearby mode; keys in place of fingerprints.
         self.state.code = if self.giving.is_some() {
-            sas::short_code(&ours, &their_print, &self.nonce, theirs)
+            sas::short_code(&ours, &their_id, &self.nonce, theirs)
         } else {
-            sas::short_code(&their_print, &ours, theirs, &self.nonce)
+            sas::short_code(&their_id, &ours, theirs, &self.nonce)
         };
         let Some((offer, _)) = &self.giving else {
             self.incoming = Some(Incoming::new(Box::new(Plain)));
             return self.tell();
         };
-        let mut outgoing = Outgoing::new(Box::new(Plain), offer.clone(), quic::MAX_MESSAGE);
+        let mut outgoing = Outgoing::new(Box::new(Plain), offer.clone(), p2p::MAX_MESSAGE);
         match outgoing.start() {
             Ok(offer) => {
                 self.write(offer).await;
@@ -366,7 +369,7 @@ impl Session {
 
     async fn write(&mut self, frame: Vec<u8>) {
         let Some(send) = self.send.as_mut() else { return };
-        if let Err(e) = quic::write_frame(send, frame).await {
+        if let Err(e) = p2p::write_frame(send, frame).await {
             log::info!("send: {e}");
             self.abort();
             self.fail(Problem::Failed);
@@ -476,7 +479,7 @@ impl Session {
 /// Reads frames off the stream as they come.
 fn read_all(mut recv: RecvStream, reads: mpsc::UnboundedSender<Read>) {
     tokio::spawn(async move {
-        while let Ok(Some(frame)) = quic::read_frame(&mut recv).await {
+        while let Ok(Some(frame)) = p2p::read_frame(&mut recv).await {
             if reads.send(Read::Frame(frame)).is_err() {
                 return;
             }

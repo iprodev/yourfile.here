@@ -46,6 +46,10 @@ func main() {
 	laneURLs := flag.String("turn-lane-urls", env("TURN_LANE_URLS", ""), "comma-separated TURN URLs of the relay for transfers' extra lanes (same credentials as -turn-urls)")
 	turnSecret := flag.String("turn-secret", env("TURN_SECRET", ""), "shared secret with coturn (static-auth-secret); prefer the env var")
 	turnTTL := flag.Duration("turn-ttl", envDuration("TURN_TTL", time.Hour), "lifetime of issued TURN credentials")
+	p2pURLs := flag.String("p2p-relay-urls", env("P2P_RELAY_URLS", ""), "comma-separated addresses of the relay for apps' own connections (an iroh relay), like https://turn.yourfile.here:3340")
+	p2pQUICPort := flag.Int("p2p-relay-quic-port", envInt("P2P_RELAY_QUIC_PORT", 0), "its UDP port for QUIC address discovery (0: none)")
+	p2pCert := flag.String("p2p-relay-cert", env("P2P_RELAY_CERT", ""), "its certificate (PEM file), when it's one of its own rather than a public one")
+	p2pCertB64 := flag.String("p2p-relay-cert-b64", env("P2P_RELAY_CERT_B64", ""), "or that certificate as DER in base64")
 	linkGrace := flag.Duration("link-grace", envDuration("LINK_GRACE", 2*time.Minute), "how long a link waits for its sender after the sender's connection drops (negative: not at all)")
 	publicURL := flag.String("public-url", env("PUBLIC_URL", ""), "the site's public address, like https://yourfile.here, for link previews (empty: the address each request came to)")
 	maxConns := flag.Int("max-connections", envInt("MAX_CONNECTIONS", defaultMaxConnections), "open WebSocket connections at most (about 45 KB each)")
@@ -78,6 +82,13 @@ func main() {
 	ice.laneURLs = splitList(*laneURLs)
 	if len(ice.turnURLs) > 0 {
 		log.Info("TURN enabled", "urls", ice.turnURLs, "lane_urls", ice.laneURLs, "credential_ttl", ice.turnTTL)
+	}
+	if ice.p2pRelays, err = newP2PRelays(splitList(*p2pURLs), *p2pQUICPort, *p2pCert, *p2pCertB64); err != nil {
+		log.Error("bad relay for apps", "err", err)
+		os.Exit(1)
+	}
+	if len(ice.p2pRelays) > 0 {
+		log.Info("relay for apps", "urls", splitList(*p2pURLs), "quic_port", *p2pQUICPort)
 	}
 
 	limits := newConnLimits(*maxConns, *maxConnsPerNet)
@@ -144,6 +155,9 @@ func newMux(hub *Hub, lobby *Lobby, static fs.FS, ice *iceConfig, previews *prev
 	mux.HandleFunc("POST /api/link/end", hub.EndLink)
 	mux.Handle("GET /ws/nearby", lobby)
 	mux.Handle("GET /api/config", ice)
+	// The relay for apps asks whether to let an app in (P2P_RELAY_AUTH_TOKEN:
+	// the token it says who it is with; without one, it's never asked).
+	mux.Handle("POST /api/p2p/relay-auth", relayAuth(os.Getenv("P2P_RELAY_AUTH_TOKEN"), lobby.KnowsKey))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		rooms, peers := hub.Stats()
 		w.Header().Set("Content-Type", "application/json")
