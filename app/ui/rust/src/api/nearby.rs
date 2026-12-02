@@ -318,6 +318,8 @@ impl Nearby {
                         request: Some(request_of(sid, from, name, code, offer)),
                         ..NearbyUpdate::of(NearbyEvent::Request)
                     },
+                    // For checking the relay for apps (the command-line tool); nothing to show.
+                    core::NearbyEvent::RelayForApps(_) => continue,
                     core::NearbyEvent::Transfer(transfer) => {
                         after = saved(&sinks, &transfer).map(|paths| NearbyUpdate {
                             saved: paths,

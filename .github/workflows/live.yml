@@ -1,0 +1,49 @@
+name: Live check
+
+# The relay for apps on the live site, from outside the server's network: two
+# copies of the app's command-line tool on a GitHub runner send a file to
+# each other in nearby mode through the site, once only through the relay for
+# apps and once free to connect directly (web/e2e/live-p2p.mjs). It changes
+# nothing on the server. Run it by hand: Actions → Live check → Run workflow,
+# or gh workflow run live.yml.
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: The site to check
+        default: https://yourfile.here
+        required: true
+      mb:
+        description: The file's size, in MB
+        default: '16'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  relay-for-apps:
+    name: The relay for apps, from outside
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+          key: live
+
+      - name: Build the app's command-line tool
+        working-directory: app
+        run: cargo build --locked --release -p yourfile-cli
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Send through the site
+        run: node web/e2e/live-p2p.mjs
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+          LIVE_MB: ${{ inputs.mb }}

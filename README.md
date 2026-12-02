@@ -131,6 +131,8 @@ sudo apt update && sudo apt install -y git
 
 ### Step 3. Run the installer
 
+From the folder you cloned the repository into (`/opt/yourfile.here` if you followed Step 2 as written):
+
 ```sh
 cd /opt/yourfile.here
 sudo ./yourfile install
@@ -195,7 +197,7 @@ If you're not sure, it's safe to skip this: the app works for most people withou
 
 ## Everyday commands
 
-Run these from the app's folder: `cd /opt/yourfile.here`
+Run these from the folder you cloned the repository into: `cd /opt/yourfile.here` if you followed Step 2 as written, or wherever you cloned it (`./yourfile` is in that folder).
 
 | Command | What it does |
 | --- | --- |
@@ -204,7 +206,7 @@ Run these from the app's folder: `cd /opt/yourfile.here`
 | `sudo ./yourfile https` | Switches an install that uses Flexible to Full (strict). Asks for the API token from Step 1b. |
 | `sudo ./yourfile update` | Gets the newest version and restarts only this app. Links that are open at that moment stop working, so update when nobody is sending. Open and installed apps then switch to the new version by themselves (see [Updates](#updates)). |
 | `sudo ./yourfile logs` | Shows what the app is doing. Press **Ctrl+C** to stop watching. |
-| `sudo ./yourfile p2p` | Turns on the relay for apps. The phone and desktop apps send to each other over a connection of their own, faster than a browser's on long or lossy paths; when two of them are on different networks, this relay introduces them so they can connect directly, and carries their connection when they can't (encrypted end to end, like everything else). Shows its plan and asks first. `sudo ./yourfile p2p off` turns it off again. |
+| `sudo ./yourfile p2p` | Turns on the relay for apps. The phone and desktop apps send to each other over a connection of their own, faster than a browser's on long or lossy paths; when two of them are on different networks, this relay introduces them so they can connect directly, and carries their connection when they can't (encrypted end to end, like everything else). Shows its plan and asks first. `sudo ./yourfile p2p off` turns it off again. To check it from outside your server, run the **Live check** workflow on GitHub (Actions → Live check). |
 | `sudo ./yourfile uninstall` | Removes the app, its nginx site, its UDP guard and its firewall rules. Your settings are kept in case you reinstall. |
 | `sudo ./yourfile uninstall --purge` | The same, and also deletes the settings |
 | `./yourfile version` | Shows the installed version |
@@ -231,7 +233,7 @@ Start with `sudo ./yourfile doctor`. If that doesn't solve it, find what you see
 | ✘ **Another nginx site already uses yourfile.here** | Your server already has an nginx site for this domain. Remove that site yourself (or pick another domain), then run the installer again. |
 | ✘ **nginx's current configuration already has an error** | Something else in nginx is broken. Run `sudo nginx -t`: it shows the file and line. Fix it, then run the installer again. |
 | **Only … MB of memory is free** or the build stops halfway | Add 2 GB of swap and run the installer again: `sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile` |
-| ✘ **Files in /opt/yourfile.here were edited by hand** during `update` | Run `sudo git -C /opt/yourfile.here stash`, then `sudo ./yourfile update` again. |
+| ✘ **Files in … were edited by hand** during `update` | Run `sudo git -C <that folder> stash` with the folder the message names (for example `sudo git -C /opt/yourfile.here stash`), then `sudo ./yourfile update` again. |
 | Anything else | Run `sudo ./yourfile logs`, copy the last lines, and [open an issue](https://github.com/iprodev/yourfile.here/issues). |
 
 ## Using the app

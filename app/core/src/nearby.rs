@@ -28,7 +28,7 @@ use crate::net::ice::{self, IceConfig};
 use crate::net::lanes::{self, LaneEvent, Lanes};
 use crate::net::mdns::{Announce, Found, Mdns, MdnsEvent};
 use crate::net::origin_of;
-use crate::net::p2p::{Dial, P2p, Paths};
+use crate::net::p2p::{Dial, P2p, Paths, RelayState};
 use crate::net::peer::{self, LinkEvent, PeerLink};
 use crate::net::relay::{self, RelayUse};
 use crate::net::sending::{ROOM_POLL, Sending, Step};
@@ -66,6 +66,15 @@ pub fn set_direct(on: bool) {
 /// Whether it's on.
 pub fn direct() -> bool {
     DIRECT.load(Ordering::Relaxed)
+}
+
+/// Whether nearby mode finds other apps on the network by itself (mDNS).
+/// Without it, they're reached through the site's relay for apps, which
+/// still lets two apps connect directly where it can: for checking that way.
+static MDNS: AtomicBool = AtomicBool::new(true);
+
+pub fn set_mdns(on: bool) {
+    MDNS.store(on, Ordering::Relaxed);
 }
 
 /// The paths QUIC between apps may take, as this device's own relay allows
@@ -309,6 +318,8 @@ pub enum NearbyEvent {
         offer: Offer,
     },
     Transfer(Transfer),
+    /// How this app stands with the site's relay for apps: told when it changes.
+    RelayForApps(Vec<RelayState>),
 }
 
 /// Nearby mode, running. Dropping it leaves.
@@ -648,7 +659,7 @@ impl Lobby {
             Vec::new()
         };
         let p2p = Arc::new(P2p::bind(&relays, paths).await?);
-        let mdns = if relay_only {
+        let mdns = if relay_only || !MDNS.load(Ordering::Relaxed) {
             None
         } else {
             let inputs = self.inputs.clone();
@@ -670,6 +681,14 @@ impl Lobby {
             // Without it, the others are still reached through the relay.
             found.map_err(|e| log::info!("no mDNS: {e}")).ok()
         };
+        let (endpoint, events) = (p2p.clone(), self.events.clone());
+        tokio::spawn(async move {
+            endpoint
+                .follow_relays(|states| {
+                    let _ = events.send(NearbyEvent::RelayForApps(states));
+                })
+                .await;
+        });
         let (endpoint, inputs) = (p2p.clone(), self.inputs.clone());
         tokio::spawn(async move {
             while let Some(incoming) = endpoint.accept().await {

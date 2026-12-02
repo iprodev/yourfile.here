@@ -145,6 +145,14 @@ sudo ufw delete allow 3340/tcp; sudo ufw delete allow 7842/udp     # only if the
 
 Off until the owner asks for it. The phone and desktop apps send to each other over QUIC; the relay for apps (an iroh relay, the `p2p` service, `deploy/iroh-relay.toml`) introduces two apps on different networks so they can connect directly, and carries their connection when they can't. `sudo ./yourfile p2p` picks free ports, makes the relay a self-signed certificate for `TURN_DOMAIN` (the app hands it to the apps, which trust it for that relay alone), starts the relay, checks it answers, and only then restarts the app so it tells apps about it; if the relay doesn't come up, it turns it off again and the app is left as it was. As with `install`, run it once without `--yes` to get the plan (with no terminal it answers "no" and changes nothing), show it to the owner, and run it with `--yes` only after they approve. The relay lets in only apps the site knows, at most 25 MB/s each; `sudo ./yourfile doctor` checks it while it's on.
 
+`sudo ./yourfile doctor` checks the relay from the server: that it answers on 127.0.0.1 and at `TURN_DOMAIN`'s public address with its own certificate, and that its UDP port answers QUIC. Whether the hosting company's firewall lets the internet in can only be seen from outside: the **Live check** workflow does that from a GitHub runner (Actions → Live check → Run workflow, or `gh workflow run live.yml`). It runs `web/e2e/live-p2p.mjs`, which needs only Node 22 and the app's command-line tool (`cargo build --release --manifest-path app/Cargo.toml -p yourfile-cli`), starts no server or relay of its own, needs no root and changes nothing (no iptables, no sysctl): it checks the relay's TCP port, certificate and UDP port the way an app does, then sends a file between two copies of the tool through the site, once only through the relay for apps and once free to connect directly, and says which way each went, how fast, and what failed (DNS, a blocked port, the certificate, or the relay turning the apps away). On the server itself it works too, without Node or Rust installed, through Docker, but building the tool takes about 10 minutes and up to 2 GB of memory, so do it when the server is quiet, and remember that from there it can't see the hosting company's firewall:
+
+```sh
+sudo docker run --rm -v "$PWD/app":/app -w /app rust:1-bookworm cargo build --locked --release -p yourfile-cli
+sudo docker run --rm --network host -v "$PWD":/w -w /w node:22-bookworm-slim node web/e2e/live-p2p.mjs
+sudo rm -rf app/target    # the build, when done (and: sudo docker image rm rust:1-bookworm node:22-bookworm-slim)
+```
+
 `sudo ./yourfile p2p off` stops it, restarts the app without it and closes the ports it opened in the firewall; the certificate, ports and token stay in `.env` and `/etc/ssl/yourfile-here/` for the next time. By hand:
 
 ```sh

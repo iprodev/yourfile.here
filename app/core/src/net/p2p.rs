@@ -23,7 +23,9 @@ use iroh::endpoint::{
     VarInt, presets,
 };
 use iroh::tls::CaTlsConfig;
-use iroh::{Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey, TransportAddr};
+use iroh::{
+    Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey, TransportAddr, Watcher,
+};
 use iroh_relay::RelayQuicConfig;
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -249,6 +251,45 @@ impl P2p {
 
     pub async fn close(&self) {
         self.endpoint.close().await;
+    }
+
+    /// Calls `each` with how it stands with its relays, now and at every
+    /// change, until it's closed.
+    pub async fn follow_relays(&self, mut each: impl FnMut(Vec<RelayState>)) {
+        let mut watcher = self.endpoint.home_relay_status();
+        let mut now = watcher.get();
+        loop {
+            each(now.iter().map(RelayState::of).collect());
+            tokio::select! {
+                next = watcher.updated() => match next {
+                    Ok(next) => now = next,
+                    Err(_) => return,
+                },
+                _ = self.endpoint.closed() => return,
+            }
+        }
+    }
+}
+
+/// How an endpoint stands with one of its relays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelayState {
+    pub url: String,
+    pub online: bool,
+    /// Why the relay turned this app away (not one the site knows, say).
+    pub denied: Option<String>,
+    /// Why it couldn't reach the relay, the last time it tried.
+    pub error: Option<String>,
+}
+
+impl RelayState {
+    fn of(status: &iroh::endpoint::RelayStatus) -> RelayState {
+        RelayState {
+            url: status.url().to_string(),
+            online: status.is_connected(),
+            denied: status.auth_denied_reason().map(str::to_string),
+            error: status.last_error().map(|e| e.to_string()),
+        }
     }
 }
 

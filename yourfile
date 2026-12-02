@@ -47,6 +47,7 @@ fi
 step() { printf '\n%s==>%s %s%s%s\n' "$BLUE" "$N" "$B" "$*" "$N"; }
 ok()   { printf '  %s✔%s %s\n' "$GREEN" "$N" "$*"; }
 info() { printf '  %s\n' "$*"; }
+note() { printf '  %s–%s %s\n' "$DIM" "$N" "$*"; }
 warn() { printf '  %s!%s %s\n' "$YELLOW" "$N" "$*"; }
 die()  { printf '\n%s✘ %s%s\n' "$RED" "$*" "$N" >&2; exit 1; }
 
@@ -794,6 +795,35 @@ p2p_answers() { # the relay answers HTTPS on 127.0.0.1, as TURN_DOMAIN, with its
     "https://$name:$port/ping" >/dev/null 2>&1
 }
 
+quic_answers() { # quic_answers HOST PORT: a QUIC server there answers (2: can't check)
+  command -v python3 >/dev/null || return 2
+  # A packet of a version no one speaks gets a version negotiation back
+  # (RFC 9000, 6.1): the relay's QUIC address discovery, without credentials.
+  QUIC_HOST=$1 QUIC_PORT=$2 python3 - 2>/dev/null <<'PY'
+import os, socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.settimeout(1.5)
+p = bytearray(1200)
+p[0] = 0xC0
+p[1:5] = (0x1A2A3A4A).to_bytes(4, "big")
+p[5], p[6:14], p[14], p[15:23] = 8, os.urandom(8), 8, os.urandom(8)
+for _ in range(3):
+    s.sendto(bytes(p), (os.environ["QUIC_HOST"], int(os.environ["QUIC_PORT"])))
+    try:
+        d, _ = s.recvfrom(2048)
+    except OSError:
+        continue
+    sys.exit(0 if len(d) >= 7 and d[0] & 0x80 and d[1:5] == bytes(4) else 1)
+sys.exit(1)
+PY
+}
+
+p2p_answers_public() { # the relay answers at TURN_DOMAIN's public address too (from here)
+  local name port
+  name=$(env_get TURN_DOMAIN) port=$(env_get P2P_PORT)
+  curl --noproxy '*' -fsS --max-time 5 --cacert "$P2P_CERT" "https://$name:$port/ping" >/dev/null 2>&1
+}
+
 # A container that keeps crashing still "exists", so this watches the relay for
 # a few seconds and asks it for an answer. Says what's wrong and returns 1 if
 # it isn't working.
@@ -1487,6 +1517,20 @@ cmd_doctor() {
       problem "The relay for apps isn't running (or keeps restarting)." "sudo ./yourfile logs   (then: sudo ./yourfile p2p, or turn it off: sudo ./yourfile p2p off)"
     elif p2p_answers; then
       ok "The relay for apps is running and answers on port $p2p_port"
+      if p2p_answers_public; then
+        ok "It answers at $turn_domain:$p2p_port too (from this server: only a check from outside shows that the hosting company's firewall lets others in, see the Live check workflow)"
+      else
+        problem "The relay for apps doesn't answer at $turn_domain:$p2p_port from this server, only on 127.0.0.1." \
+          "$turn_domain must point to this server (DNS only); then: sudo docker compose -f $ROOT/docker-compose.yml ps p2p   (the port is published on every address)"
+      fi
+      local qrc=0 quic_port
+      quic_port=$(env_get P2P_QUIC_PORT)
+      quic_answers 127.0.0.1 "$quic_port" || qrc=$?
+      case $qrc in
+        0) ok "Its QUIC address discovery answers on UDP $quic_port" ;;
+        2) ;;
+        *) problem "The relay for apps doesn't answer QUIC on UDP $quic_port, so apps can't learn their public address from it." "sudo docker compose -f $ROOT/docker-compose.yml logs p2p" ;;
+      esac
     else
       problem "The relay for apps runs but doesn't answer on port $p2p_port." "sudo docker compose -f $ROOT/docker-compose.yml logs p2p"
     fi
@@ -1501,6 +1545,8 @@ cmd_doctor() {
     else
       problem "The app doesn't tell apps about the relay for apps." "sudo ./yourfile p2p"
     fi
+  else
+    note "The relay for apps is off (sudo ./yourfile p2p turns it on)."
   fi
   if guard_possible; then
     if guard_loaded && systemctl is-enabled --quiet "$GUARD_UNIT" 2>/dev/null; then

@@ -45,6 +45,11 @@ struct Cli {
     /// them over QUIC: only through the server, over WebRTC.
     #[arg(long, global = true)]
     no_direct: bool,
+    /// Nearby, don't look for other apps on the network by itself (mDNS): reach
+    /// them over QUIC through the site's relay for apps, connecting directly
+    /// where that works. With --relay-only, through the relay all the way.
+    #[arg(long, global = true)]
+    no_mdns: bool,
     /// This device's own relay (a TURN server): its address, or a setup link
     /// (from YourTURN, say), which carries the rest.
     #[arg(long, global = true)]
@@ -164,6 +169,7 @@ async fn main() -> ExitCode {
     let out = Out { json: cli.json };
     yourfile_core::net::peer::set_relay_only(cli.relay_only);
     yourfile_core::nearby::set_direct(!cli.no_direct);
+    yourfile_core::nearby::set_mdns(!cli.no_mdns);
     let own = match own_relay(&cli) {
         Ok(own) => own,
         Err(code) => {
@@ -344,12 +350,14 @@ async fn be_nearby(
     let mut sighted: Option<Instant> = None;
     let mut look = tokio::time::interval(Duration::from_millis(250));
     let mut in_sight: Vec<Peer> = Vec::new();
+    // Which way each transfer went, told when it ends.
+    let mut ways: std::collections::HashMap<String, Way> = Default::default();
     loop {
         if let Some((to, ..)) = &sending
             && let Some(peer) = in_sight.iter().find(|p| p.name.eq_ignore_ascii_case(to))
         {
             let seen_at = *sighted.get_or_insert_with(Instant::now);
-            let other_app = yourfile_core::nearby::direct() && peer.speaks.can(yourfile_core::nearby::QUIC);
+            let other_app = yourfile_core::nearby::quic() && peer.speaks.can(yourfile_core::nearby::QUIC);
             if peer.direct || !other_app || seen_at.elapsed() >= FIND_DIRECT {
                 let id = peer.id.clone();
                 if let Some((_, offer, files)) = sending.take() {
@@ -396,10 +404,17 @@ async fn be_nearby(
                         near.decline(&sid);
                     }
                 }
+                Some(NearbyEvent::RelayForApps(states)) => show_relays(out, &states),
                 Some(NearbyEvent::Transfer(t)) => {
                     show_transfer(out, &t, &mut shown);
+                    let way = ways.entry(t.sid.clone()).or_default();
+                    way.saw(&t);
                     if !t.phase.finished() {
                         continue;
+                    }
+                    if t.phase == Phase::Done {
+                        let way = ways.remove(&t.sid).unwrap_or_default();
+                        out.event(way.json(&t), &way.text(&t));
                     }
                     if t.phase == Phase::Done && let Some(sink) = sinks.remove(&t.sid) {
                         show_saved(out, &t.sid, &sink);
@@ -490,6 +505,76 @@ fn show_transfer(out: &Out, t: &Transfer, shown: &mut Instant) {
         }),
         &text,
     );
+}
+
+/// How this app stands with the site's relay for apps.
+fn show_relays(out: &Out, states: &[yourfile_core::net::p2p::RelayState]) {
+    for state in states {
+        let text = if state.online {
+            format!("Relay for apps: connected ({}).", state.url)
+        } else if let Some(reason) = &state.denied {
+            format!("Relay for apps: it turned this app away ({reason}).")
+        } else if let Some(error) = &state.error {
+            format!("Relay for apps: can't reach it yet ({error}).")
+        } else {
+            continue;
+        };
+        out.event(
+            json!({"event": "relay-for-apps", "url": state.url, "online": state.online, "denied": state.denied, "error": state.error}),
+            &text,
+        );
+    }
+}
+
+/// Which way a transfer went: over QUIC or WebRTC, and for QUIC, whether
+/// through the relay for apps at any point, and at the end.
+#[derive(Debug, Default, Clone)]
+struct Way {
+    relayed_ever: bool,
+    relayed_last: bool,
+    moving_since: Option<Instant>,
+}
+
+impl Way {
+    fn saw(&mut self, t: &Transfer) {
+        self.relayed_ever |= t.relayed;
+        self.relayed_last = t.relayed;
+        if t.phase == Phase::Moving && self.moving_since.is_none() {
+            self.moving_since = Some(Instant::now());
+        }
+    }
+
+    fn seconds(&self) -> f64 {
+        self.moving_since.map_or(0.0, |since| since.elapsed().as_secs_f64())
+    }
+
+    fn json(&self, t: &Transfer) -> Value {
+        let mut way = json!({
+            "event": "way", "sid": t.sid, "over": if t.direct { "quic" } else { "webrtc" },
+            "bytes": t.total, "seconds": (self.seconds() * 100.0).round() / 100.0,
+        });
+        if t.direct {
+            way["relayed_ever"] = json!(self.relayed_ever);
+            way["relayed_last"] = json!(self.relayed_last);
+        }
+        way
+    }
+
+    fn text(&self, t: &Transfer) -> String {
+        let how = match (t.direct, self.relayed_ever, self.relayed_last) {
+            (false, ..) => "Over WebRTC",
+            (true, false, _) => "Over QUIC, directly",
+            (true, true, true) => "Over QUIC, through the relay for apps",
+            (true, true, false) => "Over QUIC, through the relay for apps at first, then directly",
+        };
+        let seconds = self.seconds();
+        if seconds > 0.0 {
+            let rate = (t.total as f64 / seconds) as u64;
+            format!("{how}: {} in {seconds:.1} s ({}/s).", size(t.total), size(rate))
+        } else {
+            format!("{how}.")
+        }
+    }
 }
 
 /// What's saved of a transfer that arrived whole.
@@ -954,4 +1039,85 @@ impl Out {
 fn line(text: &str) {
     let mut stdout = std::io::stdout().lock();
     let _ = writeln!(stdout, "{text}").and_then(|_| stdout.flush());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn transfer(phase: Phase, direct: bool, relayed: bool) -> Transfer {
+        Transfer {
+            sid: "s".into(),
+            peer: "p".into(),
+            outgoing: true,
+            phase,
+            code: String::new(),
+            moved: 0,
+            arrived: 0,
+            total: 1000,
+            reconnecting: false,
+            problem: None,
+            direct,
+            relayed,
+            lanes: 0,
+        }
+    }
+
+    fn way_of(steps: &[(Phase, bool, bool)]) -> (Way, Transfer) {
+        let mut way = Way::default();
+        for (phase, direct, relayed) in steps {
+            way.saw(&transfer(*phase, *direct, *relayed));
+        }
+        let last = steps.last().unwrap();
+        (way, transfer(last.0, last.1, last.2))
+    }
+
+    #[test]
+    fn which_way_it_went() {
+        use Phase::*;
+        let said = |steps: &[(Phase, bool, bool)]| {
+            let (way, t) = way_of(steps);
+            (
+                way.text(&t)
+                    .split(':')
+                    .next()
+                    .unwrap()
+                    .trim_end_matches('.')
+                    .to_string(),
+                way.json(&t),
+            )
+        };
+        let (text, json) = said(&[
+            (Connecting, true, false),
+            (Connecting, true, true),
+            (Moving, true, true),
+            (Done, true, true),
+        ]);
+        assert_eq!(text, "Over QUIC, through the relay for apps");
+        assert_eq!(
+            (
+                json["over"].as_str(),
+                json["relayed_ever"].as_bool(),
+                json["relayed_last"].as_bool()
+            ),
+            (Some("quic"), Some(true), Some(true))
+        );
+        let (text, json) = said(&[
+            (Connecting, true, true),
+            (Moving, true, true),
+            (Moving, true, false),
+            (Done, true, false),
+        ]);
+        assert_eq!(text, "Over QUIC, through the relay for apps at first, then directly");
+        assert_eq!(
+            (json["relayed_ever"].as_bool(), json["relayed_last"].as_bool()),
+            (Some(true), Some(false))
+        );
+        let (text, _) = said(&[(Connecting, true, false), (Moving, true, false), (Done, true, false)]);
+        assert_eq!(text, "Over QUIC, directly");
+        let (text, json) = said(&[(Connecting, false, false), (Moving, false, false), (Done, false, false)]);
+        assert_eq!(text, "Over WebRTC");
+        assert_eq!(json["over"].as_str(), Some("webrtc"));
+        assert!(json.get("relayed_ever").is_none());
+    }
 }

@@ -429,7 +429,30 @@ async function p2pChecks(dir, file) {
     await shelf.next((e) => e.event === 'done')
     assert.deepEqual(tree(into), [[file.name, file.sha]])
     shelf.kill()
+    // Both say they reached the relay, and the sender which way it went.
+    for (const app of [desk, shelf]) {
+      assert.ok(app.events.some((e) => e.event === 'relay-for-apps' && e.online), 'an app never said it reached the relay')
+    }
+    const way = desk.events.find((e) => e.event === 'way')
+    assert.deepEqual([way?.over, way?.relayed_last, way?.bytes], ['quic', true, file.size])
     ok(`an app that can only use the relay sent to another over QUIC through the relay for apps, both showing ${sent.code}`)
+
+    // Two that don't look for each other on the network meet through the
+    // relay, free to connect directly from there.
+    const into2 = join(dir, 'met-through-the-relay-for-apps')
+    const shelf2 = tool(['--no-mdns', 'nearby', '--site', site, '--name', 'Met Shelf', '--yes', '--out', into2])
+    await shelf2.next((e) => e.event === 'status' && e.status === 'online')
+    const desk2 = tool(['--no-mdns', 'nearby', '--site', site, '--name', 'Met Desk', '--to', 'Met Shelf', file.path])
+    const sent2 = await desk2.next((e) => e.event === 'transfer' && e.outgoing && ['done', 'failed'].includes(e.phase), 90_000)
+    assert.equal(sent2.phase, 'done', `the transfer failed: ${JSON.stringify(sent2)}`)
+    const way2 = desk2.events.find((e) => e.event === 'way')
+    assert.equal(way2?.over, 'quic', 'it didn’t go over QUIC')
+    assert.equal(await desk2.exited, 0)
+    await shelf2.next((e) => e.event === 'done')
+    shelf2.kill()
+    assert.deepEqual(tree(into2), [[file.name, file.sha]])
+    const went = way2.relayed_ever ? (way2.relayed_last ? 'through the relay' : 'through the relay, then directly') : 'directly'
+    ok(`two apps that don’t look on the network met through the relay for apps and sent over QUIC, ${went}`)
   } finally {
     server.kill()
     relay.kill()
