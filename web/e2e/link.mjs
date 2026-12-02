@@ -65,8 +65,9 @@ try {
   // Each keeps it in its history. The two pages here are one browser's, so
   // they share one list, and add to it in the same moment: both entries are
   // there, in whichever order they came.
-  await sender.waitForFunction(() => JSON.parse(localStorage.getItem('yourfile.history') ?? '[]').length === 2)
-  const kept = await sender.evaluate(() => JSON.parse(localStorage.getItem('yourfile.history') ?? '[]'))
+  const stored = () => sender.evaluate(() => JSON.parse(localStorage.getItem('yourfile.history') ?? '[]'))
+  for (let tries = 0; (await stored()).length < 2 && tries < 100; tries++) await new Promise((r) => setTimeout(r, 100))
+  const kept = await stored()
   assert.deepEqual(
     kept.map((e) => [e.sent, e.names, e.files, e.bytes, e.peer]).sort((a, b) => Number(a[0]) - Number(b[0])),
     [

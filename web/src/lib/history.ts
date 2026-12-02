@@ -9,6 +9,8 @@ import type { Offer } from './transfer/protocol'
  * which also clears it.
  */
 export interface HistoryEntry {
+  /** Its own, so two windows can tell their entries apart. */
+  id: string
   /** When it finished, in milliseconds since 1970. */
   at: number
   sent: boolean
@@ -43,6 +45,7 @@ function read(): HistoryEntry[] {
       e && typeof e.at === 'number' && typeof e.sent === 'boolean' && Array.isArray(e.names)
         ? [
             {
+              id: typeof e.id === 'string' ? e.id : String(e.at),
               at: e.at,
               sent: e.sent,
               peer: typeof e.peer === 'string' ? e.peer : undefined,
@@ -75,6 +78,7 @@ export function historyOn(): boolean {
 
 /** Turning it off also clears it. */
 export function setHistoryOn(on: boolean): void {
+  if (!on) mine.length = 0
   try {
     if (on) localStorage.removeItem(OFF_KEY)
     else {
@@ -93,6 +97,7 @@ export function loadHistory(): HistoryEntry[] {
 }
 
 export function clearHistory(): void {
+  mine.length = 0
   try {
     localStorage.removeItem(KEY)
   } catch {
@@ -102,32 +107,53 @@ export function clearHistory(): void {
 }
 
 /**
- * Something was sent or received in full. Two windows of the app can finish
- * something in the same moment (one sending to the other, for one), and each
- * adds to the list the other is adding to: they take turns (a lock the
- * browser keeps for the site), so neither writes over the other's entry.
+ * What this window added in the last few seconds. Two windows of the app can
+ * finish something in the same moment (one sending to the other, for one):
+ * each reads the list, adds its entry and writes it back, and the one that
+ * writes last leaves the other's out. So a window looks again when another
+ * has written, and a moment after its own write, and puts back what's missing.
  */
-export function record(entry: Omit<HistoryEntry, 'at'>): void {
-  if (!historyOn()) return
-  const at = Date.now()
-  const add = () => {
-    try {
-      // Turned off, or cleared, while this waited its turn.
-      if (!historyOn()) return
-      const next = [{ ...entry, at }, ...read()].slice(0, MOST_ENTRIES)
-      localStorage.setItem(KEY, JSON.stringify(next))
-    } catch {
-      // No room, or private mode: the transfer itself is none the worse.
-    }
-    changed()
+const mine: HistoryEntry[] = []
+const MINE_MS = 10_000
+
+function write(list: HistoryEntry[]): void {
+  localStorage.setItem(KEY, JSON.stringify(list.slice(0, MOST_ENTRIES)))
+}
+
+function mend(): void {
+  const since = Date.now() - MINE_MS
+  while (mine.length && mine[0].at < since) mine.shift()
+  if (mine.length === 0) return
+  try {
+    if (!historyOn()) return
+    const kept = read()
+    const missing = mine.filter((own) => !kept.some((entry) => entry.id === own.id))
+    if (missing.length === 0) return
+    write([...missing, ...kept].sort((a, b) => b.at - a.at))
+  } catch {
+    return
   }
-  const locks: LockManager | undefined = navigator.locks
-  if (locks?.request) void locks.request(KEY, add).catch(add)
-  else add()
+  changed()
+}
+
+/** Something was sent or received in full. */
+export function record(what: Omit<HistoryEntry, 'at' | 'id'>): void {
+  if (!historyOn()) return
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(36)).join('')
+  const entry: HistoryEntry = { ...what, id, at: Date.now() }
+  try {
+    write([entry, ...read()])
+    mine.push(entry)
+    window.setTimeout(mend, 300)
+    window.setTimeout(mend, 1500)
+  } catch {
+    // No room, or private mode: the transfer itself is none the worse.
+  }
+  changed()
 }
 
 /** What an offer was, as the history keeps it. */
-export function offered(offer: Offer): Pick<HistoryEntry, 'names' | 'files' | 'bytes' | 'text'> {
+export function offered(offer: Offer): Omit<HistoryEntry, 'id' | 'at' | 'sent' | 'peer'> {
   return {
     names: offer.files.slice(0, MOST_NAMES).map((f) => f.name),
     files: offer.files.length,
@@ -150,6 +176,16 @@ function subscribe(listener: () => void): () => void {
     listeners.delete(listener)
     window.removeEventListener('storage', onStorage)
   }
+}
+
+// Another window wrote: cleared or turned off there, this one lets go of what
+// it added too; otherwise it puts back what that write left out.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key !== null && e.key !== KEY && e.key !== OFF_KEY) return
+    if (e.key !== KEY || e.newValue === null) mine.length = 0
+    else mend()
+  })
 }
 
 export function useHistory(): { entries: HistoryEntry[]; on: boolean } {
