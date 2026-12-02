@@ -671,6 +671,12 @@ pub struct PairsUnderWay {
     pub relay_trying: bool,
 }
 
+/// Whether a candidate's entry in the statistics (`RTCLocalIceCandidate_…`)
+/// is the one a candidate pair names by its own id (`candidate:…`).
+pub fn is_candidate(entry_id: &str, id: &str) -> bool {
+    !id.is_empty() && (entry_id == id || entry_id.strip_suffix(id).is_some_and(|rest| rest.ends_with('_')))
+}
+
 pub fn pairs_under_way(report: &RTCStatsReport) -> PairsUnderWay {
     let relay_ids: Vec<&str> = report
         .iter()
@@ -692,8 +698,9 @@ pub fn pairs_under_way(report: &RTCStatsReport) -> PairsUnderWay {
         if pair.requests_received > 0 || pair.responses_received > 0 {
             under.forming = true;
         }
-        if relay_ids.contains(&pair.local_candidate_id.as_str())
-            || relay_ids.contains(&pair.remote_candidate_id.as_str())
+        if relay_ids
+            .iter()
+            .any(|e| is_candidate(e, &pair.local_candidate_id) || is_candidate(e, &pair.remote_candidate_id))
         {
             under.relay_trying = true;
         }
@@ -730,6 +737,17 @@ pub fn max_message(remote_sdp: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn candidates_in_the_statistics() {
+        assert!(is_candidate(
+            "RTCLocalIceCandidate_candidate:Gf+W/4",
+            "candidate:Gf+W/4"
+        ));
+        assert!(is_candidate("candidate:Gf", "candidate:Gf"));
+        assert!(!is_candidate("RTCLocalIceCandidate_candidate:XGf", "candidate:Gf"));
+        assert!(!is_candidate("RTCLocalIceCandidate_candidate:Gf", ""));
+    }
 
     #[test]
     fn waiting_for_the_relay() {

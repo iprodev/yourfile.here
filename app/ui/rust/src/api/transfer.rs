@@ -480,6 +480,7 @@ impl Receive {
                     },
                     receive::ReceiveEvent::Reconnecting(true) => ReceiveUpdate::of(ReceiveEvent::Reconnecting),
                     receive::ReceiveEvent::Reconnecting(false) => ReceiveUpdate::of(ReceiveEvent::Reconnected),
+                    receive::ReceiveEvent::Lanes(_) => continue,
                     receive::ReceiveEvent::Done => ReceiveUpdate {
                         saved: sink
                             .lock()

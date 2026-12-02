@@ -167,9 +167,9 @@ A transfer between the two is nearby mode's, short code and all, set up over the
 
 ## Not covered yet
 
-Resuming a transfer after a page reloads, and the relay of one's own (`docs/ARCHITECTURE.md`, its setup links included) are the web app's; the app's core doesn't speak them yet, and this document will describe them when it does.
+Resuming a transfer after a page reloads is the web app's; the app's core doesn't speak it yet, and this document will describe it when it does. The relay of one's own isn't between devices: its setup links are in `docs/ARCHITECTURE.md`, and the app reads the same ones.
 
-The app's core speaks link mode, nearby mode (pairing and rooms included) and offline mode, both ends, without lanes and without transfers on an offline connection's own channels (its hello doesn't say `channels`): its Accept doesn't set `0x01`, so a browser sends it Chunk frames on the one connection and opens no lanes, and when it sends, it opens none. A lane offered to it anyway is refused.
+The app's core speaks link mode, nearby mode (pairing and rooms included) and offline mode, both ends, lanes included, but not transfers on an offline connection's own channels (its hello doesn't say `channels`).
 
 ## Versions
 

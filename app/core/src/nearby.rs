@@ -10,6 +10,7 @@
 //! transfer's id (`sid`).
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -19,17 +20,19 @@ use tokio::sync::mpsc;
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
 
 use crate::codec::Plain;
-use crate::frame::{COMMIT, REVEAL, frame};
+use crate::frame::{ACCEPT_PARTS, COMMIT, REVEAL, frame};
 use crate::net::addresses::{fingerprint_of, without_own_addresses};
 use crate::net::ice::{self, IceConfig};
+use crate::net::lanes::{self, LaneEvent, Lanes};
 use crate::net::origin_of;
 use crate::net::peer::{self, LinkEvent, PeerLink};
+use crate::net::sending::{ROOM_POLL, Sending, Step};
 use crate::net::socket::{self, Socket, SocketEvent};
 use crate::offer::Offer;
 use crate::sas::{self, NONCE_BYTES};
 use crate::speaks::Speaks;
 use crate::transfer::incoming::{Incoming, Output};
-use crate::transfer::outgoing::{Outgoing, Phase as Sent};
+use crate::transfer::outgoing::{self, Outgoing, Phase as Sent};
 use crate::transfer::{Sink, Source};
 
 /// The code has to be there this long after a transfer starts, or it has failed.
@@ -654,6 +657,9 @@ pub(crate) fn start(start: Start, first: Option<Value>) -> mpsc::UnboundedSender
         their_commit: None,
         outgoing: None,
         incoming: None,
+        lanes: None,
+        accepting: Arc::new(AtomicBool::new(false)),
+        sending: None,
         told: None,
         linger: false,
     };
@@ -665,6 +671,9 @@ pub(crate) enum SessionIn {
     Signal(Value),
     Link(LinkEvent),
     Channel(DataChannelEvent),
+    Lane(LaneEvent),
+    /// Time to see whether lanes would help (the sending side).
+    OpenLanes,
     Accept(Box<dyn Sink>),
     Decline,
     Cancel,
@@ -692,6 +701,11 @@ struct Session {
     their_commit: Option<[u8; 32]>,
     outgoing: Option<Outgoing>,
     incoming: Option<Incoming>,
+    /// The transfer's extra lanes (net/lanes.rs): the sending side opens
+    /// them on a slow path, the receiving side takes them once it accepts.
+    lanes: Option<Lanes>,
+    accepting: Arc<AtomicBool>,
+    sending: Option<Sending>,
     told: Option<Instant>,
     linger: bool,
 }
@@ -724,20 +738,25 @@ impl Session {
             if self.state.phase.finished() {
                 break;
             }
-            if self.send_next().await {
+            if self.send_next().await == Step::Sent {
                 continue;
             }
+            let full = self.outgoing.as_ref().is_some_and(|o| o.waiting_for_room());
+            let watching = self.outgoing.as_ref().is_some_and(|o| o.phase() == Sent::Sending);
             tokio::select! {
                 input = rx.recv() => match input {
                     Some(input) => self.on_input(input).await,
                     None => self.finish(Phase::Stopped),
                 },
                 _ = tick.tick() => self.progress(true),
+                _ = tokio::time::sleep(ROOM_POLL), if full => {}
+                _ = tokio::time::sleep(outgoing::WATCH_EVERY), if watching && !full => {}
             }
         }
         if self.linger {
             tokio::time::sleep(LINGER).await;
         }
+        self.lanes = None;
         if let Some(dc) = self.dc.take() {
             let _ = dc.close().await;
         }
@@ -792,9 +811,9 @@ impl Session {
         match input {
             SessionIn::Signal(data) => {
                 if let Some(lane) = data.get("lane") {
-                    // No lanes here yet (this side's Accept doesn't ask for
-                    // them): one that's offered anyway is refused.
-                    if data.get("sdp").is_some() {
+                    if let Some(lanes) = &self.lanes {
+                        lanes.handle(data);
+                    } else if data.get("sdp").is_some() {
                         (self.signal)(json!({ "lane": lane, "refuse": true }));
                     }
                 } else if let Some(peer) = &self.peer {
@@ -820,12 +839,14 @@ impl Session {
             SessionIn::Channel(DataChannelEvent::OnMessage(message)) => self.on_frame(&message.data).await,
             SessionIn::Channel(DataChannelEvent::OnClose) => self.fail(Problem::Failed),
             SessionIn::Channel(_) => {}
+            SessionIn::Lane(event) => self.on_lane(event).await,
+            SessionIn::OpenLanes => self.open_lanes().await,
             SessionIn::Accept(sink) => {
                 if self.state.phase == Phase::Asking
                     && let Some(incoming) = self.incoming.as_mut()
                 {
-                    // No parts (0x01) until this side takes lanes too.
-                    let out = incoming.accept(sink, 0);
+                    let out = incoming.accept(sink, ACCEPT_PARTS);
+                    self.accepting.store(true, Ordering::Relaxed);
                     self.state.phase = Phase::Moving;
                     self.tell();
                     self.handle(out).await;
@@ -889,7 +910,16 @@ impl Session {
             };
         }
         if let Some(outgoing) = self.outgoing.as_mut() {
+            let offered = outgoing.phase() == Sent::Offered;
             if outgoing.receive(data) {
+                // Accepted, and the receiver takes parts: lanes may help, once the path has settled.
+                if offered && outgoing.phase() == Sent::Sending && outgoing.takes_parts() {
+                    let inputs = self.inputs.clone();
+                    tokio::spawn(async move {
+                        tokio::time::sleep(lanes::LANE_DELAY).await;
+                        let _ = inputs.send(SessionIn::OpenLanes);
+                    });
+                }
                 self.follow();
             }
         } else if let Some(incoming) = self.incoming.as_mut() {
@@ -914,12 +944,27 @@ impl Session {
         };
         let Some((offer, _)) = &self.giving else {
             self.incoming = Some(Incoming::new(Box::new(Plain)));
+            let config = self.config.lock().await.clone();
+            let inputs = self.inputs.clone();
+            self.lanes = Some(Lanes::answerer(
+                peer.pc(),
+                self.origin.clone(),
+                config,
+                self.signal.clone(),
+                self.accepting.clone(),
+                Arc::new(move |event| {
+                    let _ = inputs.send(SessionIn::Lane(event));
+                }),
+            ));
             return self.tell();
         };
         let mut outgoing = Outgoing::new(Box::new(Plain), offer.clone(), peer::max_message(&remote));
         match outgoing.start() {
             Ok(offer) => {
                 self.send(offer).await;
+                if let Some(dc) = &self.dc {
+                    self.sending = Some(Sending::new(dc.clone(), peer::max_message(&remote)));
+                }
                 self.outgoing = Some(outgoing);
                 self.state.phase = Phase::Waiting;
                 self.tell();
@@ -952,27 +997,72 @@ impl Session {
         }
     }
 
-    /// Sends the next frame, if one may go: whether one went.
-    async fn send_next(&mut self) -> bool {
-        let (Some(outgoing), Some(dc), Some((_, source))) = (self.outgoing.as_mut(), &self.dc, &self.giving) else {
-            return false;
+    /// Sends the next frame, if one may go.
+    async fn send_next(&mut self) -> Step {
+        let (Some(outgoing), Some(sending), Some((_, source))) =
+            (self.outgoing.as_mut(), self.sending.as_mut(), &self.giving)
+        else {
+            return Step::Waiting;
         };
-        match outgoing.next_frame(&**source) {
-            Ok(Some(frame)) => {
-                // Waits while the channel holds as much as it may (peer::SEND_BUFFER).
-                if let Err(e) = dc.send(BytesMut::from(&frame[..])).await {
-                    log::info!("send: {e}");
-                    outgoing.fail();
-                    self.follow();
+        if outgoing.phase() == Sent::Sending {
+            sending.watch(outgoing).await;
+        }
+        let step = sending.step(outgoing, &**source).await;
+        if step == Step::Failed {
+            self.follow();
+        }
+        step
+    }
+
+    /// The sending side, on a path that isn't local: more lanes for the rest.
+    async fn open_lanes(&mut self) {
+        let (Some(outgoing), Some(peer)) = (&self.outgoing, &self.peer) else {
+            return;
+        };
+        if self.lanes.is_some() || outgoing.phase() != Sent::Sending {
+            return;
+        }
+        let left = outgoing.progress().total.saturating_sub(outgoing.progress().confirmed);
+        let pc = peer.pc();
+        if !lanes::wants_lanes(&pc, left, self.near).await {
+            return;
+        }
+        let config = self.config.lock().await.clone();
+        let inputs = self.inputs.clone();
+        let dialer = Lanes::dialer(
+            pc,
+            self.origin.clone(),
+            config,
+            self.signal.clone(),
+            Arc::new(move |event| {
+                let _ = inputs.send(SessionIn::Lane(event));
+            }),
+        );
+        dialer.open(lanes::MAX_LANES);
+        self.lanes = Some(dialer);
+    }
+
+    async fn on_lane(&mut self, event: LaneEvent) {
+        match event {
+            // Parts on a lane come as they are, as on the main connection: each
+            // lane's certificate is checked against the main one's.
+            LaneEvent::Message(id, raw) => {
+                if !self.state.phase.finished()
+                    && let Some(incoming) = self.incoming.as_mut()
+                {
+                    let out = incoming.receive_lane(&raw, id);
+                    self.handle(out).await;
                 }
-                true
             }
-            Ok(None) => false,
-            Err(e) => {
-                log::warn!("reading the files: {e}");
-                outgoing.fail();
-                self.follow();
-                false
+            LaneEvent::Open(id, dc) => {
+                if let (Some(outgoing), Some(sending)) = (self.outgoing.as_mut(), self.sending.as_mut()) {
+                    sending.add_lane(id, dc, Box::new(Plain), outgoing).await;
+                }
+            }
+            LaneEvent::Gone(id) => {
+                if let (Some(outgoing), Some(sending)) = (self.outgoing.as_mut(), self.sending.as_mut()) {
+                    sending.remove_lane(id, outgoing);
+                }
             }
         }
     }
@@ -1038,6 +1128,7 @@ impl Session {
         if self.state.phase.finished() {
             return;
         }
+        self.accepting.store(false, Ordering::Relaxed);
         self.state.phase = phase;
         if phase == Phase::Done {
             self.state.moved = self.state.total;

@@ -2,7 +2,8 @@
 //! with lib/link/sender.ts): the server gives the link a code, and everyone
 //! who opens it gets their own connection and session key, and the files.
 //!
-//! Lanes aren't opened yet: everything goes in order on the one connection.
+//! On a slow path or through a relay, a transfer also opens lanes
+//! (net/lanes.rs) and sends on all of them at once.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -13,16 +14,21 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
 
-use crate::crypto::{LINK_KEY_BYTES, RECEIVER_TO_SENDER, SALT_BYTES, SENDER_TO_RECEIVER, SecureChannel, session_key};
+use crate::crypto::{
+    LINK_KEY_BYTES, RECEIVER_TO_SENDER, SALT_BYTES, SENDER_TO_RECEIVER, SecureChannel, lane_receiver_to_sender,
+    lane_sender_to_receiver, session_key,
+};
 use crate::frame::{HELLO, frame};
 use crate::link::encode_link_key;
 use crate::net::ice::{self, IceConfig};
+use crate::net::lanes::{self, LaneEvent, Lanes};
 use crate::net::origin_of;
 use crate::net::peer::{self, LinkEvent, PeerLink};
+use crate::net::sending::{ROOM_POLL, Sending, Step};
 use crate::net::socket::{self, Socket, SocketEvent};
 use crate::offer::Offer;
 use crate::transfer::Source;
-use crate::transfer::outgoing::{Outgoing, Phase};
+use crate::transfer::outgoing::{self, Outgoing, Phase};
 
 // While the connection to the server is down, try again this often (doubling
 // up to the most), and give up after this long. The server keeps a link for
@@ -66,6 +72,8 @@ pub struct PeerState {
     pub total: u64,
     /// The connection dropped and is being brought back; the transfer waits.
     pub reconnecting: bool,
+    /// Extra lanes carrying chunks now.
+    pub lanes: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -361,6 +369,7 @@ impl Sharer {
                 arrived: 0,
                 total,
                 reconnecting: false,
+                lanes: 0,
             },
             shared: self.shared.clone(),
             origin: self.origin.clone(),
@@ -369,6 +378,11 @@ impl Sharer {
             peer: None,
             dc: None,
             outgoing: None,
+            sending: None,
+            key: None,
+            config: IceConfig::default(),
+            signal: signal.clone(),
+            lanes: None,
             told: None,
         };
         self.tasks.retain(|task| !task.is_finished());
@@ -382,6 +396,9 @@ enum PeerIn {
     Left,
     Link(LinkEvent),
     Channel(DataChannelEvent),
+    Lane(LaneEvent),
+    /// Time to see whether lanes would help.
+    OpenLanes,
     /// The link is ending.
     Stop,
 }
@@ -396,6 +413,12 @@ struct Transfer {
     peer: Option<PeerLink>,
     dc: Option<Arc<dyn DataChannel>>,
     outgoing: Option<Outgoing>,
+    sending: Option<Sending>,
+    /// This connection's session key, for the lanes' channels.
+    key: Option<[u8; 16]>,
+    config: IceConfig,
+    signal: peer::Signal,
+    lanes: Option<Lanes>,
     told: Option<Instant>,
 }
 
@@ -415,17 +438,23 @@ impl Transfer {
             if self.state.phase.finished() {
                 break;
             }
-            if self.send_next().await {
+            let step = self.send_next().await;
+            if step == Step::Sent {
                 continue;
             }
+            let full = self.outgoing.as_ref().is_some_and(|o| o.waiting_for_room());
+            let watching = self.state.phase == PeerPhase::Sending;
             tokio::select! {
                 input = rx.recv() => match input {
                     Some(input) => self.on_input(input).await,
                     None => self.finish(PeerPhase::Left),
                 },
                 _ = tick.tick() => self.progress(true),
+                _ = tokio::time::sleep(ROOM_POLL), if full => {}
+                _ = tokio::time::sleep(outgoing::WATCH_EVERY), if watching && !full => {}
             }
         }
+        self.lanes = None;
         if self.state.phase == PeerPhase::Delivered {
             tokio::time::sleep(LINGER).await;
         }
@@ -446,6 +475,7 @@ impl Transfer {
             }
             config.clone()
         };
+        self.config = config.clone();
         let inputs = self.inputs.clone();
         let events = Arc::new(move |event| {
             let _ = inputs.send(PeerIn::Link(event));
@@ -475,13 +505,16 @@ impl Transfer {
     async fn on_input(&mut self, input: PeerIn) {
         match input {
             PeerIn::Signal(data) => {
-                // Lanes aren't opened from here yet, so no lane signal is for us.
-                if data.get("lane").is_none()
-                    && let Some(peer) = &self.peer
-                {
+                if data.get("lane").is_some() {
+                    if let Some(lanes) = &self.lanes {
+                        lanes.handle(data);
+                    }
+                } else if let Some(peer) = &self.peer {
                     peer.handle(data);
                 }
             }
+            PeerIn::Lane(event) => self.on_lane(event).await,
+            PeerIn::OpenLanes => self.open_lanes().await,
             PeerIn::Left => {
                 // A recipient that's done leaves before its Done is read: the
                 // data channel says what happened once it's open.
@@ -503,7 +536,16 @@ impl Transfer {
             }
             PeerIn::Channel(DataChannelEvent::OnMessage(message)) => {
                 let Some(outgoing) = self.outgoing.as_mut() else { return };
+                let offered = outgoing.phase() == Phase::Offered;
                 if outgoing.receive(&message.data) {
+                    // Accepted, and the receiver takes parts: lanes may help, once the path has settled.
+                    if offered && outgoing.phase() == Phase::Sending && outgoing.takes_parts() {
+                        let inputs = self.inputs.clone();
+                        tokio::spawn(async move {
+                            tokio::time::sleep(lanes::LANE_DELAY).await;
+                            let _ = inputs.send(PeerIn::OpenLanes);
+                        });
+                    }
                     self.follow();
                 }
             }
@@ -539,34 +581,78 @@ impl Transfer {
             .await
             .map_err(|e| e.to_string())?;
         dc.send(BytesMut::from(&offer[..])).await.map_err(|e| e.to_string())?;
+        self.sending = Some(Sending::new(dc.clone(), peer::max_message(&remote)));
+        self.key = Some(key);
         self.outgoing = Some(outgoing);
         self.state.phase = PeerPhase::Waiting;
         self.tell();
         Ok(())
     }
 
-    /// Sends the next frame, if one may go: whether one went.
-    async fn send_next(&mut self) -> bool {
-        let (Some(outgoing), Some(dc)) = (self.outgoing.as_mut(), &self.dc) else {
-            return false;
+    /// Sends the next frame, if one may go.
+    async fn send_next(&mut self) -> Step {
+        let (Some(outgoing), Some(sending)) = (self.outgoing.as_mut(), self.sending.as_mut()) else {
+            return Step::Waiting;
         };
-        match outgoing.next_frame(&*self.shared.source) {
-            Ok(Some(frame)) => {
-                // Waits while the channel holds as much as it may (peer::SEND_BUFFER).
-                if let Err(e) = dc.send(BytesMut::from(&frame[..])).await {
-                    log::info!("send: {e}");
-                    outgoing.fail();
-                    self.follow();
-                }
-                true
+        if outgoing.phase() == Phase::Sending {
+            sending.watch(outgoing).await;
+        }
+        let step = sending.step(outgoing, &*self.shared.source).await;
+        if step == Step::Failed {
+            self.follow();
+        }
+        step
+    }
+
+    /// On a slow path or through a relay, more lanes for the rest of the
+    /// files, each sealed with its own nonces.
+    async fn open_lanes(&mut self) {
+        let (Some(outgoing), Some(peer)) = (&self.outgoing, &self.peer) else {
+            return;
+        };
+        if self.lanes.is_some() || outgoing.phase() != Phase::Sending {
+            return;
+        }
+        let left = outgoing.progress().total.saturating_sub(outgoing.progress().confirmed);
+        let pc = peer.pc();
+        if !lanes::wants_lanes(&pc, left, false).await {
+            return;
+        }
+        let inputs = self.inputs.clone();
+        let dialer = Lanes::dialer(
+            pc,
+            self.origin.clone(),
+            self.config.clone(),
+            self.signal.clone(),
+            Arc::new(move |event| {
+                let _ = inputs.send(PeerIn::Lane(event));
+            }),
+        );
+        dialer.open(lanes::MAX_LANES);
+        self.lanes = Some(dialer);
+    }
+
+    async fn on_lane(&mut self, event: LaneEvent) {
+        let (Some(outgoing), Some(sending), Some(key)) = (self.outgoing.as_mut(), self.sending.as_mut(), &self.key)
+        else {
+            return;
+        };
+        match event {
+            LaneEvent::Open(id, dc) => {
+                let codec = SecureChannel::new(
+                    key,
+                    lane_sender_to_receiver(id as u32),
+                    lane_receiver_to_sender(id as u32),
+                );
+                sending.add_lane(id, dc, Box::new(codec), outgoing).await;
             }
-            Ok(None) => false,
-            Err(e) => {
-                log::warn!("reading the files: {e}");
-                outgoing.fail();
-                self.follow();
-                false
-            }
+            LaneEvent::Gone(id) => sending.remove_lane(id, outgoing),
+            LaneEvent::Message(..) => return,
+        }
+        let lanes = sending.lanes() as u8;
+        if lanes != self.state.lanes {
+            self.state.lanes = lanes;
+            self.tell();
         }
     }
 

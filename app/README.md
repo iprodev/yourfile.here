@@ -10,6 +10,7 @@ The native app: a Rust core that speaks the same protocol as the web app (`docs/
 - the transfer, both ends, with no I/O of its own (`transfer/`), files on disk to send and a folder to receive into (`files.rs`);
 - the connection (`net/`): the server's signaling, its ICE servers, and WebRTC with [webrtc-rs](https://github.com/webrtc-rs/webrtc), which brings in the site's relay only when a direct path doesn't work, and brings a dropped connection back, as the web app does;
 - link mode, both ends (`share.rs`, `receive.rs`);
+- lanes, both ends (`net/lanes.rs`; `transfer/outgoing.rs` decides what goes on which, `net/sending.rs` hands it over): on a path that isn't local, up to seven more connections, opened and answered as the web app does it, with what a lane that goes away carried sent again on the others;
 - nearby mode (`nearby.rs`): this device among the others on its network, paired with it or in its room, sending to one and taking what one sends, with the six-digit code both screens show;
 - Connect offline (`offline.rs`): two devices on one Wi-Fi or hotspot, with no server, by the codes they show each other; transfers between them are nearby mode's;
 - this device's own relay (`net/relay.rs`), as the web app has it: alongside the site's relays, instead of them, or for everything; setup links; and a check that asks it for a session (and tells a wrong password from no answer);
@@ -45,4 +46,4 @@ make -C .. app-check        # the interface and the bridge; needs Flutter
 
 ## Not yet
 
-Lanes (the extra connections on a slow path), and the interface for iOS and the desktops. In link mode the core tells the other side this device's own addresses, which a browser keeps behind `.local` names (in nearby mode it tells only devices on its network, as the web app does). See the roadmap whiteboard for the order, and `ui/README.md` for what the Android app doesn't do yet. Between two apps whose only way is through the relay at both ends, webrtc-rs's SCTP gets far less through than a browser's would (try it with `--relay-only` on both); two apps will talk over QUIC instead.
+The interface for iOS and the desktops. In link mode the core tells the other side this device's own addresses, which a browser keeps behind `.local` names (in nearby mode it tells only devices on its network, as the web app does). See the roadmap whiteboard for the order, and `ui/README.md` for what the Android app doesn't do yet. Between two apps whose only way is through the relay at both ends, webrtc-rs's SCTP gets less through on one connection than a browser's would (try it with `--relay-only` on both); lanes make up for much of that, and two apps will talk over QUIC instead.

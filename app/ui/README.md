@@ -69,4 +69,4 @@ A release has `yourfile.here-<version>-android.aab` beside the APKs: the bundle 
 
 ## Not yet
 
-Making a hotspot or a Wi-Fi Direct group from inside the app (Connect offline works on a hotspot turned on in the phone's settings), lanes, a notification when something is offered while the app is in the background, and iOS and the desktops.
+Making a hotspot or a Wi-Fi Direct group from inside the app (Connect offline works on a hotspot turned on in the phone's settings), a notification when something is offered while the app is in the background, and iOS and the desktops.

@@ -332,7 +332,34 @@ async function relayChecks(file, small) {
       `--static-auth-secret=${secret}`,
       '--min-port=49600',
       '--max-port=49640',
+      // A relay's per-session limit, as in relay.mjs: what lanes are for.
+      '--max-bps=3125000',
       `--pidfile=${join(dir, 'turn.pid')}`,
+      '--verbose',
+    ],
+    { stdio: 'ignore' },
+  )
+  // The relay for transfers' extra lanes, a second coturn as in production.
+  const laneLog = join(dir, 'lanes.log')
+  const laneTurn = spawn(
+    'sh',
+    [
+      '-c',
+      `exec "$0" "$@" > "${laneLog}" 2>&1`,
+      turnserver,
+      '-c',
+      join(root, 'deploy/turnserver.conf'),
+      '--listening-port=3489',
+      `--listening-ip=${host}`,
+      `--relay-ip=${host}`,
+      `--allowed-peer-ip=${host}`,
+      '--no-tcp',
+      '--realm=e2e.local',
+      `--static-auth-secret=${secret}`,
+      '--min-port=49650',
+      '--max-port=49720',
+      '--max-bps=3125000',
+      `--pidfile=${join(dir, 'lanes.pid')}`,
       '--verbose',
     ],
     { stdio: 'ignore' },
@@ -345,17 +372,23 @@ async function relayChecks(file, small) {
       ADDR: addr,
       ICE_SERVERS: '[]',
       TURN_URLS: `turn:${host}:3488?transport=udp`,
+      TURN_LANE_URLS: `turn:${host}:3489?transport=udp`,
       TURN_SECRET: secret,
     },
     stdio: 'ignore',
   })
-  const allocations = () => (readFileSync(log, 'utf8').match(/ALLOCATE processed, success/g) ?? []).length
+  const allocations = (from = log) => (readFileSync(from, 'utf8').match(/ALLOCATE processed, success/g) ?? []).length
   try {
-    for (let i = 0; i < 50 && !((await healthy(site)) && (await turnAnswers(host, 3488))); i++) {
+    for (
+      let i = 0;
+      i < 50 && !((await healthy(site)) && (await turnAnswers(host, 3488)) && (await turnAnswers(host, 3489)));
+      i++
+    ) {
       await new Promise((r) => setTimeout(r, 100))
     }
 
     const before = allocations()
+    const lanesBefore = allocations(laneLog)
     const relaySender = await newPage(browser, { relay: true })
     await relaySender.goto(site)
     await (await relaySender.$('.dropzone input[type=file]')).uploadFile(file.path)
@@ -366,9 +399,14 @@ async function relayChecks(file, small) {
     assert.equal(await receiver.exited, 0)
     assert.deepEqual(tree(into), [[file.name, file.sha]])
     assert.ok(allocations() > before, 'the relay gave out no session')
-    ok('a browser that can only use the relay sent to the app through it')
+    // Lanes: the sender opened more connections, and the app took them.
+    const lanes = Math.max(0, ...receiver.events.filter((e) => e.event === 'lanes').map((e) => e.open))
+    assert.ok(lanes >= 1, `no lane opened: ${JSON.stringify(receiver.events.filter((e) => e.event === 'lanes'))}`)
+    assert.ok(allocations(laneLog) > lanesBefore, 'the lanes’ relay gave out no session')
+    ok(`a browser that can only use the relay sent to the app through it, on ${lanes + 1} connections at once`)
 
     const middle = allocations()
+    const lanesMiddle = allocations(laneLog)
     const sender = tool(['send', '--site', site, '--once', file.path])
     const url = (await sender.next((e) => e.event === 'link')).url
     const relayReceiver = await newPage(browser, { relay: true })
@@ -378,7 +416,25 @@ async function relayChecks(file, small) {
     assert.equal(sha256(await downloadReceived(relayReceiver)), file.sha)
     assert.equal(await sender.exited, 0)
     assert.ok(allocations() > middle, 'the relay gave out no session')
-    ok('and received from the app through it')
+    const sent = Math.max(0, ...sender.events.filter((e) => e.event === 'peer').map((e) => e.lanes ?? 0))
+    assert.ok(sent >= 1, 'the app opened no lane')
+    assert.ok(allocations(laneLog) > lanesMiddle, 'the lanes’ relay gave out no session')
+    ok(`and received from the app through it, on ${sent + 1} connections at once`)
+
+    // Two apps, one that can only use the relay: lanes between them too.
+    const lanesBetween = allocations(laneLog)
+    const appSender = tool(['--relay-only', 'send', '--site', site, '--once', file.path])
+    const appUrl = (await appSender.next((e) => e.event === 'link')).url
+    const appInto = join(dir, 'app-to-app-through-the-relay')
+    const appReceiver = tool(['receive', appUrl, '--yes', '--out', appInto])
+    assert.equal(await appReceiver.exited, 0)
+    assert.equal(await appSender.exited, 0)
+    assert.deepEqual(tree(appInto), [[file.name, file.sha]])
+    const dialed = Math.max(0, ...appSender.events.filter((e) => e.event === 'peer').map((e) => e.lanes ?? 0))
+    const answered = Math.max(0, ...appReceiver.events.filter((e) => e.event === 'lanes').map((e) => e.open))
+    assert.ok(dialed >= 1 && answered >= 1, `lanes: sent on ${dialed}, received on ${answered}`)
+    assert.ok(allocations(laneLog) > lanesBetween, 'the lanes’ relay gave out no session')
+    ok(`an app that can only use the relay sent to another app on ${dialed + 1} connections at once`)
 
     // The app's own relay, with credentials as coturn's shared secret makes them.
     const user = `${Math.floor(Date.now() / 1000) + 3600}:app`
@@ -405,10 +461,13 @@ async function relayChecks(file, small) {
   } finally {
     server.kill()
     turn.kill()
-    try {
-      process.kill(Number(readFileSync(join(dir, 'turn.pid'), 'utf8')))
-    } catch {
-      // Gone already.
+    laneTurn.kill()
+    for (const pid of ['turn.pid', 'lanes.pid']) {
+      try {
+        process.kill(Number(readFileSync(join(dir, pid), 'utf8')))
+      } catch {
+        // Gone already.
+      }
     }
   }
 }

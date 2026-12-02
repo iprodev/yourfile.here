@@ -724,7 +724,8 @@ async fn send(out: &Out, paths: Vec<PathBuf>, text: Option<String>, site: String
                         shown = Instant::now();
                         out.event(
                             json!({"event": "peer", "id": peer.id, "phase": phase, "confirmed": peer.confirmed,
-                                   "arrived": peer.arrived, "total": peer.total, "reconnecting": peer.reconnecting}),
+                                   "arrived": peer.arrived, "total": peer.total, "reconnecting": peer.reconnecting,
+                                   "lanes": peer.lanes}),
                             &format!("[{}] {text}", peer.id),
                         );
                     }
@@ -811,6 +812,7 @@ async fn receive_link(out: &Out, link: &str, dir: PathBuf, yes: bool) -> ExitCod
                     json!({"event": "reconnecting", "on": on}),
                     if on { "The connection dropped; bringing it back." } else { "Connected again." },
                 ),
+                Some(ReceiveEvent::Lanes(open)) => out.event(json!({"event": "lanes", "open": open}), ""),
                 Some(ReceiveEvent::Done) => {
                     code = ExitCode::SUCCESS;
                     let saved: Vec<String> = sink.saved().iter().map(|p| p.display().to_string()).collect();

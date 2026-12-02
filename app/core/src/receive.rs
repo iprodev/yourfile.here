@@ -3,9 +3,11 @@
 //! the server, answer the sender's connection, open its Hello and offer, and
 //! once the person accepts, write the files into a sink.
 //!
-//! Lanes aren't taken yet: the Accept frame doesn't ask for parts, so the
-//! sender sends everything in order on the one connection.
+//! It takes lanes (net/lanes.rs): the Accept frame asks for numbered parts,
+//! and the sender may send them on extra connections as well.
 
+use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,10 +16,14 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
 
-use crate::crypto::{RECEIVER_TO_SENDER, SALT_BYTES, SENDER_TO_RECEIVER, SecureChannel, session_key};
-use crate::frame::HELLO;
+use crate::crypto::{
+    RECEIVER_TO_SENDER, SALT_BYTES, SENDER_TO_RECEIVER, SecureChannel, lane_receiver_to_sender,
+    lane_sender_to_receiver, session_key,
+};
+use crate::frame::{ACCEPT_PARTS, HELLO};
 use crate::link::Link;
 use crate::net::ice::{self, IceConfig};
+use crate::net::lanes::{LaneEvent, Lanes};
 use crate::net::peer::{LinkEvent, PeerLink};
 use crate::net::socket::{self, Socket, SocketEvent};
 use crate::offer::Offer;
@@ -78,6 +84,8 @@ pub enum ReceiveEvent {
     },
     /// The connection to the sender dropped and is being brought back (true), or it's back.
     Reconnecting(bool),
+    /// How many extra lanes are open now.
+    Lanes(u8),
     /// Everything has arrived (a message, at once, with its offer).
     Done,
     Failed(ReceiveError),
@@ -124,6 +132,11 @@ pub fn receive(link: Link, events: mpsc::UnboundedSender<ReceiveEvent>) -> Recei
         peer: None,
         dc: None,
         incoming: None,
+        key: None,
+        lanes: None,
+        accepting: Arc::new(AtomicBool::new(false)),
+        lane_codecs: HashMap::new(),
+        lanes_open: BTreeSet::new(),
         total: 0,
         told: None,
         linger: false,
@@ -147,6 +160,7 @@ enum In {
     Socket(u64, SocketEvent),
     Link(LinkEvent),
     Channel(DataChannelEvent),
+    Lane(LaneEvent),
     Accept(Box<dyn Sink>),
     Decline,
     Cancel,
@@ -175,6 +189,13 @@ struct Receiver {
     peer: Option<PeerLink>,
     dc: Option<Arc<dyn DataChannel>>,
     incoming: Option<Incoming>,
+    /// This connection's session key, for the lanes' channels.
+    key: Option<[u8; 16]>,
+    lanes: Option<Lanes>,
+    /// Whether lanes are taken: the transfer is under way.
+    accepting: Arc<AtomicBool>,
+    lane_codecs: HashMap<u8, SecureChannel>,
+    lanes_open: BTreeSet<u8>,
     total: u64,
     told: Option<Instant>,
     linger: bool,
@@ -202,6 +223,7 @@ impl Receiver {
         if self.linger {
             tokio::time::sleep(LINGER).await;
         }
+        self.lanes = None;
         if let Some(dc) = self.dc.take() {
             let _ = dc.close().await;
         }
@@ -245,13 +267,14 @@ impl Receiver {
             In::Channel(DataChannelEvent::OnMessage(message)) => self.on_frame(&message.data).await,
             In::Channel(DataChannelEvent::OnClose) => self.fail(ReceiveError::Failed),
             In::Channel(_) => {}
+            In::Lane(event) => self.on_lane(event).await,
             In::Accept(sink) => {
                 if self.phase == Phase::Ready
                     && let Some(incoming) = self.incoming.as_mut()
                 {
-                    // No parts (0x01) until this side takes lanes too.
-                    let out = incoming.accept(sink, 0);
+                    let out = incoming.accept(sink, ACCEPT_PARTS);
                     self.phase = Phase::Saving;
+                    self.accepting.store(true, Ordering::Relaxed);
                     self.handle(out).await;
                 }
             }
@@ -378,8 +401,9 @@ impl Receiver {
             "signal" => {
                 let data = message["data"].clone();
                 if let Some(lane) = data.get("lane") {
-                    // Lanes aren't taken yet: the sender carries on without them.
-                    if data.get("sdp").is_some() {
+                    if let Some(lanes) = &self.lanes {
+                        lanes.handle(data);
+                    } else if data.get("sdp").is_some() {
                         self.signal(json!({ "lane": lane, "refuse": true }));
                     }
                 } else if let Some(peer) = &self.peer {
@@ -401,6 +425,7 @@ impl Receiver {
         self.peer = None;
         self.dc = None;
         self.incoming = None;
+        self.lanes = None;
         if !self.config.fresh() {
             self.config = ice::fetch(&self.origin).await;
         }
@@ -492,10 +517,66 @@ impl Receiver {
             let key = session_key(&self.link.key, &data[1..]);
             let codec = SecureChannel::new(&key, RECEIVER_TO_SENDER, SENDER_TO_RECEIVER);
             self.incoming = Some(Incoming::new(Box::new(codec)));
+            self.key = Some(key);
+            if let Some(peer) = &self.peer {
+                let socket = self.socket.clone();
+                let signal = Arc::new(move |data: Value| {
+                    if let Some(socket) = socket.lock().unwrap().as_ref() {
+                        socket.send(&json!({ "type": "signal", "data": data }));
+                    }
+                });
+                let inputs = self.inputs.clone();
+                self.lanes = Some(Lanes::answerer(
+                    peer.pc(),
+                    self.origin.clone(),
+                    self.config.clone(),
+                    signal,
+                    self.accepting.clone(),
+                    Arc::new(move |event| {
+                        let _ = inputs.send(In::Lane(event));
+                    }),
+                ));
+            }
             return;
         };
         let out = incoming.receive(data);
         self.handle(out).await;
+    }
+
+    async fn on_lane(&mut self, event: LaneEvent) {
+        if self.phase == Phase::Ended {
+            return;
+        }
+        match event {
+            LaneEvent::Open(id, _) => {
+                // A lane's connection seals from the start: a new one for the same number too.
+                let Some(key) = &self.key else { return };
+                let codec = SecureChannel::new(
+                    key,
+                    lane_receiver_to_sender(id as u32),
+                    lane_sender_to_receiver(id as u32),
+                );
+                self.lane_codecs.insert(id, codec);
+                self.lanes_open.insert(id);
+                self.tell(ReceiveEvent::Lanes(self.lanes_open.len() as u8));
+            }
+            LaneEvent::Gone(id) => {
+                self.lane_codecs.remove(&id);
+                if self.lanes_open.remove(&id) {
+                    self.tell(ReceiveEvent::Lanes(self.lanes_open.len() as u8));
+                }
+            }
+            LaneEvent::Message(id, raw) => {
+                let (Some(codec), Some(incoming)) = (self.lane_codecs.get_mut(&id), self.incoming.as_mut()) else {
+                    return;
+                };
+                let out = match codec.open(&raw) {
+                    Ok(plain) => incoming.receive_lane(&plain, id),
+                    Err(_) => return self.fail(ReceiveError::Failed),
+                };
+                self.handle(out).await;
+            }
+        }
     }
 
     async fn handle(&mut self, outputs: Vec<Output>) {
@@ -560,6 +641,7 @@ impl Receiver {
     /// moment if `linger`, so a last frame (Done, Decline) gets out.
     fn end(&mut self, linger: bool) {
         self.phase = Phase::Ended;
+        self.accepting.store(false, Ordering::Relaxed);
         self.linger = linger;
         self.timer_gen += 1;
         self.connect_gen += 1;

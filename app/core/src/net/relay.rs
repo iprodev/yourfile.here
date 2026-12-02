@@ -239,6 +239,25 @@ pub fn lane_relays(site: &[IceServer]) -> Vec<IceServer> {
     }
 }
 
+/// The addresses this device's own relay answers on (its hosts and what they
+/// resolve to, lower case): to tell whether a connection's relay end is it.
+pub async fn own_relay_hosts() -> Vec<String> {
+    let Some(relay) = own_relay() else { return Vec::new() };
+    let mut hosts = Vec::new();
+    for (_, host, port, _) in relay.urls.iter().filter_map(|u| turn_url(u)) {
+        let bare = host.trim_start_matches('[').trim_end_matches(']').to_string();
+        if let Ok(Ok(found)) =
+            tokio::time::timeout(Duration::from_secs(2), tokio::net::lookup_host((bare.as_str(), port))).await
+        {
+            hosts.extend(found.map(|a| a.ip().to_string()));
+        }
+        hosts.push(bare);
+    }
+    hosts.sort();
+    hosts.dedup();
+    hosts
+}
+
 /// Everything goes through this device's own relay, never directly.
 pub fn always() -> bool {
     own_relay().is_some_and(|r| r.use_ == RelayUse::Always)
