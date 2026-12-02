@@ -410,5 +410,6 @@
  "orombz": "Lass die App offen, bis es fertig ist.",
  "ptugy5": "In {folder} gespeichert.",
  "g6377l": "Diese Dateien konnten nicht gelesen werden.",
- "7ob0sa": "Eine Übertragung läuft."
+ "7ob0sa": "Eine Übertragung läuft.",
+ "8g79sv": "Die App erreicht ein Relay nur über UDP. Füge seine turn:-Adresse ohne ?transport=tcp hinzu."
 }

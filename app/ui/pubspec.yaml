@@ -18,8 +18,8 @@ dependencies:
   share_plus: ^13.3.1
   path_provider: ^2.1.6
   qr: ^4.0.1
-  mobile_scanner: ^7.5.0
-
+  camera: ^0.12.2
+  url_launcher: ^6.3.3
 dev_dependencies:
   flutter_test:
     sdk: flutter

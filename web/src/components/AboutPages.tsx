@@ -16,7 +16,7 @@ export function isAboutPage(value: string | undefined): value is AboutPage {
 
 /** The email address for questions, data requests and notices (also the EU DSA point of contact). */
 export const CONTACT = 'info@yourfile.here'
-const UPDATED = '30 November 2026'
+const UPDATED = '2 December 2026'
 
 interface SheetProps {
   page: AboutPage | null
@@ -244,6 +244,39 @@ function PrivacyPage({ onOpen }: PageProps) {
         choice and the language you picked, the devices you paired with, and the app’s own files for offline use. There are no cookies. Clearing this
         site’s data in your browser removes all of it.
       </p>
+
+      <h3>The Android app</h3>
+      <p>
+        The yourfile.here app for Android works like the website: it uses the same server and relay, and the same
+        setup messages pass through the server, as described above. What it does differently:
+      </p>
+      <ul>
+        <li>
+          For a link, the app tells the recipient its device’s network addresses, on your local network and the public
+          one, since a direct connection needs them. In Nearby it gives its local addresses only to devices on the same
+          network as yours.
+        </li>
+        <li>
+          It uses the camera only while a scanner is open, to read a QR code: a download link, a Connect offline code,
+          or the setup code of your own relay. The picture is read on your device and never recorded or sent anywhere.
+        </li>
+        <li>
+          It reads only the files you choose or share to it, and saves the files you accept in Download/yourfile.here
+          (or, on Android 10 and earlier, in the app’s own folder).
+        </li>
+        <li>
+          While a transfer is under way it shows a notification, so that Android lets it carry on in the background.
+        </li>
+        <li>
+          It keeps your device’s name, your light or dark choice, the language you picked, the devices you paired with
+          and your own relay’s address, username and password in its own storage on your device, which other apps
+          can’t read. Uninstalling the app removes all of it.
+        </li>
+        <li>
+          It contains no analytics or advertising code, and connects only to our server, the relay (ours or yours),
+          Cloudflare’s STUN server and the other device.
+        </li>
+      </ul>
 
       <h3>No tracking</h3>
       <p>

@@ -410,5 +410,6 @@
  "orombz": "Mantén la app abierta hasta que termine.",
  "ptugy5": "Guardado en {folder}.",
  "g6377l": "No se pudieron leer esos archivos.",
- "7ob0sa": "Hay una transferencia en curso."
+ "7ob0sa": "Hay una transferencia en curso.",
+ "8g79sv": "La app solo llega a un servidor de retransmisión por UDP. Añade su dirección turn: sin ?transport=tcp."
 }

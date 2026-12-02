@@ -8,12 +8,16 @@ What it does, with a browser or another app on the other end:
 - **Around you**: the devices on this network, paired with this one or in its room; tap one to send it files or a message; what one sends shows the code to compare before it's accepted. Pairing and rooms are there too.
 - **Connect offline**: two devices on one Wi-Fi or hotspot with no internet find each other by scanning each other's code once, and then send as above.
 - Files are read where they are (nothing is copied before it's sent), other apps can share to it, and a transfer goes on while the app is in the background.
+- **This device**: its name, language, light or dark, its own relay (a TURN server, typed in or from a setup link or code such as YourTURN makes; alongside the site's relays, instead of them, or for everything), and About, with the site's Privacy and Terms of use.
+
+QR codes are read on the device by the core (`yourfile_core::qr`, rqrr) from the camera's frames (the `camera` plugin): no scanning library that reports anything to anyone. The app's own relay is reached over UDP only (`turn:`, not `?transport=tcp` or `turns:`), which is what the WebRTC library under the core supports.
 
 ```
 lib/main.dart            starts the core and the interface
 lib/src/app.dart         the app's frame: theme, language, direction, what the pages reach (Services)
 lib/src/pages/           shell (the two sections, and what the app is handed from outside), home, share,
-                         receive, nearby (Around you), offline (Connect offline), scan (the camera)
+                         receive, nearby (Around you), offline (Connect offline), scan (the camera),
+                         device (This device), relay (its own relay), about
 lib/src/nearby.dart      nearby mode as the pages see it: devices, what's being sent, what's been offered
 lib/src/names.dart       a name for this device, as the web app makes one
 lib/src/widgets.dart     Pip, the cards, pills, tiles, sheets and the QR code
@@ -56,6 +60,8 @@ tool/build-apks.sh                            # the four release APKs and the Pl
 - **Links**: `https://yourfile.here/<code>#<key>` opens in the app. Android does that without asking only when the site vouches for the app: set `ANDROID_APP_FINGERPRINTS` in the server's `.env` to the signing certificate's SHA-256 fingerprint (`keytool -list -v -keystore … | grep SHA256`; with Play App Signing, Google's fingerprint for the app as well, from the Play Console), and the server answers `/.well-known/assetlinks.json` with it.
 - **Received files** go to `Download/yourfile.here` (Android 11 and later); on Android 10 and older, to the app's own folder, from where Share hands them on.
 - **Permissions**: the camera (scanning a code), notifications (the one that says a transfer is running), and nothing for files: the picker and Downloads need none.
+- **Settings** (name, language, appearance, pairings, its own relay) are in a file in the app's private storage, which other apps can't read.
+- **The version** About shows comes from the build (`--dart-define=APP_VERSION=…`, which `tool/build-apks.sh` and the workflows pass); a build for working on it shows none.
 
 ## Google Play
 

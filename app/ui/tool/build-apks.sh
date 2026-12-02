@@ -18,7 +18,7 @@ rm -rf "$out"
 mkdir -p "$out"
 
 build() {
-  flutter build apk --release --build-name="$version" --build-number="$code" \
+  flutter build apk --release --build-name="$version" --build-number="$code" --dart-define=APP_VERSION="$version" \
     --android-project-arg=force-version-code-ignoring-abi=true "$@"
 }
 
@@ -28,7 +28,7 @@ for abi in arm64-v8a armeabi-v7a x86_64; do
 done
 build --target-platform android-arm,android-arm64,android-x64
 cp build/app/outputs/flutter-apk/app-release.apk "$out/yourfile.here-$version-android-universal.apk"
-flutter build appbundle --release --build-name="$version" --build-number="$code" \
+flutter build appbundle --release --build-name="$version" --build-number="$code" --dart-define=APP_VERSION="$version" \
   --target-platform android-arm,android-arm64,android-x64
 cp build/app/outputs/bundle/release/app-release.aab "$out/yourfile.here-$version-android.aab"
 ls -l "$out"

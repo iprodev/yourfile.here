@@ -410,5 +410,6 @@
  "orombz": "Gardez l’app ouverte jusqu’à la fin.",
  "ptugy5": "Enregistré dans {folder}.",
  "g6377l": "Impossible de lire ces fichiers.",
- "7ob0sa": "Un transfert est en cours."
+ "7ob0sa": "Un transfert est en cours.",
+ "8g79sv": "L’application ne joint un relais qu’en UDP. Ajoutez son adresse turn: sans ?transport=tcp."
 }

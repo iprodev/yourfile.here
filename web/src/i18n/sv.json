@@ -410,5 +410,6 @@
  "orombz": "Låt appen vara öppen tills det är klart.",
  "ptugy5": "Sparat i {folder}.",
  "g6377l": "Kunde inte läsa de filerna.",
- "7ob0sa": "En överföring pågår."
+ "7ob0sa": "En överföring pågår.",
+ "8g79sv": "Appen når ett relä bara över UDP. Lägg till dess turn:-adress utan ?transport=tcp."
 }

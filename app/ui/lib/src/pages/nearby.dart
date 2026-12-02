@@ -10,6 +10,7 @@ import '../i18n.dart';
 import '../nearby.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'device.dart';
 import 'offline.dart';
 
 /// Around you: the devices this one can send to, what they've offered it, and
@@ -53,6 +54,7 @@ class NearbyPage extends StatelessWidget {
       final offline = nearby.status == NearbyStatus.offline;
       return Screen(
         bottomBar: bottomBar,
+        actions: const [DeviceButton()],
         children: [
           Row(
             children: [
@@ -109,7 +111,7 @@ class NearbyPage extends StatelessWidget {
             icon: Icons.badge_outlined,
             title: t('This device: {name}', {'name': isolate(nearby.name)}),
             onTap: () async {
-              final name = await showSheet<String>(context, _NameSheet(name: nearby.name));
+              final name = await showSheet<String>(context, NameSheet(name: nearby.name));
               if (name != null) await nearby.rename(name);
             },
           ),
@@ -532,51 +534,6 @@ class _MessageSheetState extends State<_MessageSheet> {
   }
 }
 
-/// This device's name among the others.
-class _NameSheet extends StatefulWidget {
-  const _NameSheet({required this.name});
-
-  final String name;
-
-  @override
-  State<_NameSheet> createState() => _NameSheetState();
-}
-
-class _NameSheetState extends State<_NameSheet> {
-  late final _name = TextEditingController(text: widget.name);
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    return Sheet(
-      title: t('Other devices see this device as'),
-      children: [
-        TextField(
-          controller: _name,
-          autofocus: true,
-          maxLength: 40,
-          buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
-          style: type(16, 450, color: p.ink),
-          decoration: fieldDecoration(context, hint: t('Name')),
-          onChanged: (_) => setState(() {}),
-          onSubmitted: (value) => Navigator.of(context).pop(value),
-        ),
-        const SizedBox(height: 16),
-        Pill(
-          t('Save'),
-          kind: PillKind.green,
-          onPressed: _name.text.trim().isEmpty ? null : () => Navigator.of(context).pop(_name.text),
-        ),
-      ],
-    );
-  }
-}
 
 /// Pairing: show a code for another device to enter, or enter the one it shows.
 class _PairSheet extends StatefulWidget {

@@ -15,6 +15,7 @@ import 'dart:math';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qr/qr.dart' as qr;
 import 'package:yourfile/src/backend.dart';
 import 'package:yourfile/src/rust/frb_generated.dart';
 
@@ -71,6 +72,39 @@ void main() {
     await big.writeAsBytes(List.generate(6 * 1024 * 1024 + 123, (_) => random.nextInt(256)));
   });
   tearDownAll(() => scratch.delete(recursive: true));
+
+  test('reading a QR code from a camera frame, on the device', () async {
+    const text = 'YF1|o|AbCd|0123456789abcdefABCDEF+/|AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHv8|p|0|192.168.1.20 5003';
+    final image = qr.QrImage(qr.QrCode(payload: qr.QrPayload.fromString(text)));
+    const scale = 5, margin = 30, pad = 12;
+    final side = image.moduleCount * scale + 2 * margin;
+    final stride = side + pad;
+    // A grey frame, the code on a white page in it, rows padded as a camera's are.
+    final luma = Uint8List(stride * side)..fillRange(0, stride * side, 128);
+    for (var y = margin - 4 * scale; y < side - margin + 4 * scale; y++) {
+      for (var x = margin - 4 * scale; x < side - margin + 4 * scale; x++) {
+        final (row, col) = ((y - margin) ~/ scale, (x - margin) ~/ scale);
+        final inside = y >= margin && x >= margin && row < image.moduleCount && col < image.moduleCount;
+        luma[y * stride + x] = inside && image.isDark(row, col) ? 25 : 230;
+      }
+    }
+    expect(await backend.readQr(side, side, stride, luma), text);
+    expect(await backend.readQr(side, side, stride, Uint8List(stride * side)), isNull);
+  });
+
+  test('this device’s own relay: what was typed, a setup link, and what the app can use', () {
+    final relay = backend.relayOf('192.168.1.10:3478', 'me', 'pw', RelayMode.always)!;
+    expect(relay.urls, ['turn:192.168.1.10:3478']);
+    expect(backend.relayUsable(relay), isTrue);
+    expect(backend.relayOf('stun:x', 'me', 'pw', RelayMode.always), isNull);
+    expect(backend.relayOf('turn:x', '', 'pw', RelayMode.always), isNull);
+    final link = backend.relayLink(relay);
+    expect(link, startsWith('$site/#device/relay='));
+    final back = backend.relayFromLink(link)!;
+    expect([back.urls, back.username, back.password, back.mode], [relay.urls, 'me', 'pw', RelayMode.always]);
+    final tcp = backend.relayOf('turn:x?transport=tcp', 'me', 'pw', RelayMode.alongside)!;
+    expect(backend.relayUsable(tcp), isFalse);
+  });
 
   test('a text that should be a link', () {
     expect(backend.linkProblem('$site/a8d6w#EBESExQVFhcYGRobHB0eHw'), isNull);

@@ -410,5 +410,6 @@
  "orombz": "Bitene kadar uygulamayı açık tutun.",
  "ptugy5": "{folder} klasörüne kaydedildi.",
  "g6377l": "Bu dosyalar okunamadı.",
- "7ob0sa": "Bir aktarım sürüyor."
+ "7ob0sa": "Bir aktarım sürüyor.",
+ "8g79sv": "Uygulama aktarma sunucusuna yalnızca UDP üzerinden ulaşır. turn: adresini ?transport=tcp olmadan ekleyin."
 }

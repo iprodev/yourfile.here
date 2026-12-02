@@ -264,7 +264,10 @@ void main() {
   testWidgets('the language sheet switches the app and remembers the choice', (tester) async {
     final device = FakeDevice();
     await pumpApp(tester, backend: FakeBackend(), device: device);
-    await tester.tap(find.byIcon(Icons.language));
+    // In This device, from the first screen.
+    await tester.tap(find.byTooltip('This device'));
+    await settle(tester);
+    await tester.tap(find.text('Language'));
     await settle(tester);
     expect(find.text('Automatic (English)'), findsOneWidget);
     await shot(tester, 'languages');
@@ -275,7 +278,7 @@ void main() {
     });
     await settle(tester);
     expect(device.language, 'fr');
-    expect(find.text('Langue'), findsOneWidget);
+    expect(find.text('Langue'), findsWidgets);
     expect(find.text('Automatic (English)'), findsNothing);
   });
 }

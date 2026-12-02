@@ -4,7 +4,11 @@
 /// own.
 library;
 
+import 'dart:typed_data';
+
 import 'rust/api/nearby.dart' as near;
+import 'rust/api/relay.dart' as relay;
+import 'rust/api/scan.dart' as scan;
 import 'rust/api/transfer.dart' as core;
 
 export 'rust/api/nearby.dart'
@@ -21,6 +25,7 @@ export 'rust/api/nearby.dart'
         TransferProblem,
         TransferRequest,
         TransferState;
+export 'rust/api/relay.dart' show RelayCheck, RelayMode, RelaySetting;
 export 'rust/api/transfer.dart'
     show
         LinkProblem,
@@ -97,6 +102,33 @@ abstract class OfflineSession {
 }
 
 abstract class Backend {
+  /// The site this app works with: its server, and where its pages are.
+  String get site;
+
+  /// What the QR code in a camera frame says (its Y plane), if one reads.
+  Future<String?> readQr(int width, int height, int stride, Uint8List luma);
+
+  /// This device's own relay from what was typed; null if something is missing or wrong.
+  relay.RelaySetting? relayOf(String urls, String username, String password, relay.RelayMode mode);
+
+  /// The relay a setup link carries, if it's one.
+  relay.RelaySetting? relayFromLink(String text);
+
+  /// Whether the text is a list of relay addresses (turn: or turns:).
+  bool relayAddresses(String text);
+
+  /// A link that sets the relay up on another device.
+  String relayLink(relay.RelaySetting setting);
+
+  /// Whether the app can use any of its addresses (turn: over UDP).
+  bool relayUsable(relay.RelaySetting setting);
+
+  /// Every connection from now on uses this relay, or none.
+  void useRelay(relay.RelaySetting? setting);
+
+  /// Asks the relay for a session, as a connection would.
+  Future<relay.RelayCheck> checkRelay(relay.RelaySetting setting);
+
   /// Reads what's to be sent. Throws a [core.ShareProblem].
   Future<ShareSession> share({required List<core.SendItem> items, String? text});
 
@@ -123,10 +155,37 @@ abstract class Backend {
 class CoreBackend implements Backend {
   const CoreBackend({this.site = 'https://yourfile.here'});
 
+  @override
   final String site;
 
   /// What this is to other devices: the protocol's name for what it runs on.
   static const platform = 'android';
+
+  @override
+  Future<String?> readQr(int width, int height, int stride, Uint8List luma) =>
+      scan.readQr(width: width, height: height, stride: stride, luma: luma);
+
+  @override
+  relay.RelaySetting? relayOf(String urls, String username, String password, relay.RelayMode mode) =>
+      relay.relayOf(urls: urls, username: username, password: password, mode: mode);
+
+  @override
+  relay.RelaySetting? relayFromLink(String text) => relay.relayFromLink(text: text);
+
+  @override
+  bool relayAddresses(String text) => relay.relayUrls(text: text) != null;
+
+  @override
+  String relayLink(relay.RelaySetting setting) => relay.relayLink(relay: setting, origin: site);
+
+  @override
+  bool relayUsable(relay.RelaySetting setting) => relay.relayUsable(relay: setting);
+
+  @override
+  void useRelay(relay.RelaySetting? setting) => relay.useRelay(relay: setting);
+
+  @override
+  Future<relay.RelayCheck> checkRelay(relay.RelaySetting setting) => relay.checkRelay(relay: setting);
 
   @override
   Future<ShareSession> share({required List<core.SendItem> items, String? text}) async =>

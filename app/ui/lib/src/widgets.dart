@@ -3,6 +3,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart' as qr;
 
@@ -417,4 +418,59 @@ InputDecoration fieldDecoration(BuildContext context, {required String hint, Str
     errorBorder: border(p.alert),
     focusedErrorBorder: border(p.alert),
   );
+}
+
+/// A translated sentence with links in it: `text` is what t() gave, with
+/// each `{name}` of `links` left in it as written; each becomes its (label,
+/// action), underlined and tappable.
+class Linked extends StatefulWidget {
+  const Linked(this.text, {super.key, required this.links, this.style});
+
+  final String text;
+  final Map<String, (String, VoidCallback)> links;
+  final TextStyle? style;
+
+  @override
+  State<Linked> createState() => _LinkedState();
+}
+
+class _LinkedState extends State<Linked> {
+  final _taps = <TapGestureRecognizer>[];
+
+  @override
+  void dispose() {
+    for (final tap in _taps) {
+      tap.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    for (final tap in _taps) {
+      tap.dispose();
+    }
+    _taps.clear();
+    final p = Palette.of(context);
+    final spans = <InlineSpan>[];
+    final pattern = RegExp(r'\{(\w+)\}');
+    var at = 0;
+    for (final match in pattern.allMatches(widget.text)) {
+      final link = widget.links[match.group(1)];
+      if (link == null) continue;
+      spans.add(TextSpan(text: widget.text.substring(at, match.start)));
+      final tap = TapGestureRecognizer()..onTap = link.$2;
+      _taps.add(tap);
+      spans.add(
+        TextSpan(
+          text: link.$1,
+          recognizer: tap,
+          style: TextStyle(color: p.ink, fontWeight: FontWeight.w700, decoration: TextDecoration.underline),
+        ),
+      );
+      at = match.end;
+    }
+    spans.add(TextSpan(text: widget.text.substring(at)));
+    return Text.rich(TextSpan(style: widget.style, children: spans));
+  }
 }

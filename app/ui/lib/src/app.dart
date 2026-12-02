@@ -8,6 +8,18 @@ import 'pages/shell.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
+/// Light, dark, or as the device is: what This device → Appearance sets.
+final appearance = ValueNotifier<ThemeMode>(ThemeMode.system);
+
+ThemeMode themeModeOf(String name) => switch (name) {
+  'light' => ThemeMode.light,
+  'dark' => ThemeMode.dark,
+  _ => ThemeMode.system,
+};
+
+/// The app's version, as the release build names it (--dart-define=APP_VERSION=…); empty in a build for working on it.
+const appVersion = String.fromEnvironment('APP_VERSION');
+
 /// What outlives the screens, which are all built again when the language
 /// changes: nearby mode, with whatever it's in the middle of.
 class Kept {
@@ -57,7 +69,7 @@ class _YourfileAppState extends State<YourfileApp> {
     kept: _kept,
     // Everything is built again when the language changes.
     child: ListenableBuilder(
-      listenable: i18n,
+      listenable: Listenable.merge([i18n, appearance]),
       builder: (context, _) {
         final language = i18n.language;
         return MaterialApp(
@@ -65,6 +77,7 @@ class _YourfileAppState extends State<YourfileApp> {
           debugShowCheckedModeBanner: false,
           theme: themeFor(Brightness.light),
           darkTheme: themeFor(Brightness.dark),
+          themeMode: appearance.value,
           // The framework's own few words (a button's hint, say) in the nearest
           // language it has; the app's are its own (i18n.dart).
           locale: Locale(language.material),

@@ -1,0 +1,355 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../app.dart';
+import '../backend.dart';
+import '../i18n.dart';
+import '../names.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'about.dart';
+import 'relay.dart';
+
+/// The button on the first screens that opens This device.
+class DeviceButton extends StatelessWidget {
+  const DeviceButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return IconButton(
+      onPressed: () =>
+          Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DevicePage())),
+      icon: const Icon(Icons.tune),
+      tooltip: t('This device'),
+      color: p.ink,
+      style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(40, 40)),
+    );
+  }
+}
+
+/// This device: its name among the others, how the app looks and reads, its
+/// own relay, and what yourfile.here is.
+class DevicePage extends StatefulWidget {
+  const DevicePage({super.key});
+
+  @override
+  State<DevicePage> createState() => _DevicePageState();
+}
+
+class _DevicePageState extends State<DevicePage> {
+  String _name = '';
+  String _appearance = 'system';
+  RelaySetting? _relay;
+  bool _loaded = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_loaded) {
+      _loaded = true;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final device = Services.of(context).device;
+    final name = Services.of(context).kept.nearby?.name ?? await device.name() ?? '';
+    final look = await device.appearance();
+    final relay = await device.relay();
+    if (!mounted) return;
+    setState(() {
+      _name = name;
+      _appearance = look;
+      _relay = relay;
+    });
+  }
+
+  Future<void> _rename() async {
+    final services = Services.of(context);
+    final next = await showSheet<String>(context, NameSheet(name: _name));
+    if (next == null || cleanName(next).isEmpty) return;
+    final nearby = services.kept.nearby;
+    if (nearby != null) {
+      await nearby.rename(next);
+    } else {
+      await services.device.setName(cleanName(next));
+    }
+    if (mounted) setState(() => _name = cleanName(next));
+  }
+
+  Future<void> _look(String look) async {
+    setState(() => _appearance = look);
+    appearance.value = themeModeOf(look);
+    await Services.of(context).device.setAppearance(look);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final services = Services.of(context);
+    final heading = type(20, 750, color: p.ink, spacing: -0.3);
+    final hint = type(14, 450, color: p.inkSoft, height: 1.4);
+    Widget choice(String look, String label) => ChoiceChip(
+      label: Text(label, style: type(15, 650, color: _appearance == look ? Brand.onGreen : p.ink)),
+      selected: _appearance == look,
+      onSelected: (_) => _look(look),
+      selectedColor: Brand.green,
+      backgroundColor: p.surface,
+      showCheckmark: false,
+      side: BorderSide.none,
+      shape: const StadiumBorder(),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    );
+    return Screen(
+      back: true,
+      children: [
+        Text(t('This device'), style: type(30, 800, color: p.ink, spacing: -0.8)),
+        const SizedBox(height: 16),
+        SettingsRow(
+          icon: Icons.badge_outlined,
+          title: t('Name'),
+          body: _name.isEmpty ? null : _name,
+          onTap: _rename,
+        ),
+        const SizedBox(height: 10),
+        SettingsRow(
+          icon: Icons.language,
+          title: t('Language'),
+          body: i18n.language.name,
+          onTap: () => showSheet<void>(context, const LanguageSheet()),
+        ),
+        const SizedBox(height: 22),
+        Text(t('Appearance'), style: heading),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [choice('system', t('Automatic')), choice('light', t('Light')), choice('dark', t('Dark'))],
+        ),
+        const SizedBox(height: 8),
+        Text(t('Automatic follows your device: light during the day, dark at night if it’s set that way.'), style: hint),
+        const SizedBox(height: 22),
+        Text(t('Advanced'), style: heading),
+        const SizedBox(height: 10),
+        SettingsRow(
+          icon: Icons.dns_outlined,
+          title: t('Your own relay'),
+          body: _relay?.urls.join(' '),
+          ltrBody: true,
+          onTap: () async {
+            await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RelayPage()));
+            _load();
+          },
+        ),
+        const SizedBox(height: 22),
+        Text(t('About'), style: heading),
+        const SizedBox(height: 10),
+        SettingsRow(
+          icon: Icons.info_outline,
+          title: t('What’s yourfile.here'),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AboutPage())),
+        ),
+        const SizedBox(height: 10),
+        SettingsRow(
+          icon: Icons.privacy_tip_outlined,
+          title: t('Privacy'),
+          external: true,
+          onTap: () => services.device.open('${services.backend.site}/#about/privacy'),
+        ),
+        const SizedBox(height: 10),
+        SettingsRow(
+          icon: Icons.gavel_outlined,
+          title: t('Terms of use'),
+          external: true,
+          onTap: () => services.device.open('${services.backend.site}/#about/terms'),
+        ),
+      ],
+    );
+  }
+}
+
+/// A row that opens something: a page, a sheet, or (`external`) the browser.
+class SettingsRow extends StatelessWidget {
+  const SettingsRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.body,
+    this.ltrBody = false,
+    this.external = false,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? body;
+
+  /// The body is an address or a code: left to right whatever the language.
+  final bool ltrBody;
+  final bool external;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Material(
+      color: p.surface,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: p.rowIconBg, borderRadius: BorderRadius.circular(13)),
+                child: Icon(icon, size: 21, color: p.accent),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: type(16.5, 700, color: p.ink)),
+                    if (body != null && body!.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        body!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textDirection: ltrBody ? TextDirection.ltr : null,
+                        style: type(14, 500, color: p.inkFaint),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Icon(external ? Icons.open_in_new : Icons.adaptive.arrow_forward, size: 20, color: p.inkFaint),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// This device's name among the others.
+class NameSheet extends StatefulWidget {
+  const NameSheet({super.key, required this.name});
+
+  final String name;
+
+  @override
+  State<NameSheet> createState() => _NameSheetState();
+}
+
+class _NameSheetState extends State<NameSheet> {
+  late final _name = TextEditingController(text: widget.name);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Sheet(
+      title: t('Other devices see this device as'),
+      children: [
+        TextField(
+          controller: _name,
+          autofocus: true,
+          maxLength: 40,
+          buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
+          style: type(16, 450, color: p.ink),
+          decoration: fieldDecoration(context, hint: t('Name')),
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (value) => Navigator.of(context).pop(value),
+        ),
+        const SizedBox(height: 16),
+        Pill(
+          t('Save'),
+          kind: PillKind.green,
+          onPressed: _name.text.trim().isEmpty ? null : () => Navigator.of(context).pop(_name.text),
+        ),
+      ],
+    );
+  }
+}
+
+class LanguageSheet extends StatefulWidget {
+  const LanguageSheet({super.key});
+
+  @override
+  State<LanguageSheet> createState() => _LanguageSheetState();
+}
+
+class _LanguageSheetState extends State<LanguageSheet> {
+  String? _chosen;
+  bool _loaded = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_loaded) return;
+    _loaded = true;
+    Services.of(context).device.chosenLanguage().then((code) {
+      if (mounted) setState(() => _chosen = code);
+    });
+  }
+
+  Future<void> _choose(String? code) async {
+    final device = Services.of(context).device;
+    setState(() => _chosen = code);
+    await device.chooseLanguage(code);
+    await i18n.setLanguage(code ?? detectLanguage(WidgetsBinding.instance.platformDispatcher.locales));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final automatic = languageOf(detectLanguage(WidgetsBinding.instance.platformDispatcher.locales));
+    Widget row(String label, String? code, {bool ltr = false}) {
+      final selected = _chosen == code;
+      return InkWell(
+        onTap: () => _choose(code),
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+          child: Row(
+            children: [
+              Expanded(child: Text(label, style: type(16.5, selected ? 700 : 500, color: p.ink))),
+              if (selected) Icon(Icons.check, size: 20, color: p.accent),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Sheet(
+      title: t('Language'),
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.55),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              row(t('Automatic ({language})', {'language': automatic.name}), null),
+              for (final language in languages) row(language.name, language.code),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          t('Automatic uses your device’s language when the app has it, English otherwise.'),
+          style: type(14, 450, color: p.inkSoft, height: 1.4),
+        ),
+      ],
+    );
+  }
+}

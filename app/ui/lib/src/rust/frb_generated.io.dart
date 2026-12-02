@@ -4,6 +4,8 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/nearby.dart';
+import 'api/relay.dart';
+import 'api/scan.dart';
 import 'api/transfer.dart';
 
 import 'dart:async';
@@ -160,6 +162,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Recipient dco_decode_box_autoadd_recipient(dynamic raw);
 
   @protected
+  RelaySetting dco_decode_box_autoadd_relay_setting(dynamic raw);
+
+  @protected
   ShareFailure dco_decode_box_autoadd_share_failure(dynamic raw);
 
   @protected
@@ -191,6 +196,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<OfferedFile> dco_decode_list_offered_file(dynamic raw);
+
+  @protected
+  List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
@@ -247,6 +255,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Recipient? dco_decode_opt_box_autoadd_recipient(dynamic raw);
 
   @protected
+  RelaySetting? dco_decode_opt_box_autoadd_relay_setting(dynamic raw);
+
+  @protected
   ShareFailure? dco_decode_opt_box_autoadd_share_failure(dynamic raw);
 
   @protected
@@ -262,6 +273,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WaitingOn? dco_decode_opt_box_autoadd_waiting_on(dynamic raw);
 
   @protected
+  List<String>? dco_decode_opt_list_String(dynamic raw);
+
+  @protected
   ReceiveEvent dco_decode_receive_event(dynamic raw);
 
   @protected
@@ -275,6 +289,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RecipientPhase dco_decode_recipient_phase(dynamic raw);
+
+  @protected
+  RelayCheck dco_decode_relay_check(dynamic raw);
+
+  @protected
+  RelayMode dco_decode_relay_mode(dynamic raw);
+
+  @protected
+  RelaySetting dco_decode_relay_setting(dynamic raw);
 
   @protected
   SendItem dco_decode_send_item(dynamic raw);
@@ -302,6 +325,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TransferState dco_decode_transfer_state(dynamic raw);
+
+  @protected
+  int dco_decode_u_32(dynamic raw);
 
   @protected
   int dco_decode_u_8(dynamic raw);
@@ -446,6 +472,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Recipient sse_decode_box_autoadd_recipient(SseDeserializer deserializer);
 
   @protected
+  RelaySetting sse_decode_box_autoadd_relay_setting(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ShareFailure sse_decode_box_autoadd_share_failure(
     SseDeserializer deserializer,
   );
@@ -487,6 +518,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<OfferedFile> sse_decode_list_offered_file(SseDeserializer deserializer);
+
+  @protected
+  List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
@@ -553,6 +587,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Recipient? sse_decode_opt_box_autoadd_recipient(SseDeserializer deserializer);
 
   @protected
+  RelaySetting? sse_decode_opt_box_autoadd_relay_setting(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ShareFailure? sse_decode_opt_box_autoadd_share_failure(
     SseDeserializer deserializer,
   );
@@ -578,6 +617,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
+
+  @protected
   ReceiveEvent sse_decode_receive_event(SseDeserializer deserializer);
 
   @protected
@@ -591,6 +633,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RecipientPhase sse_decode_recipient_phase(SseDeserializer deserializer);
+
+  @protected
+  RelayCheck sse_decode_relay_check(SseDeserializer deserializer);
+
+  @protected
+  RelayMode sse_decode_relay_mode(SseDeserializer deserializer);
+
+  @protected
+  RelaySetting sse_decode_relay_setting(SseDeserializer deserializer);
 
   @protected
   SendItem sse_decode_send_item(SseDeserializer deserializer);
@@ -618,6 +669,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TransferState sse_decode_transfer_state(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_u_32(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_8(SseDeserializer deserializer);
@@ -791,6 +845,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_relay_setting(
+    RelaySetting self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_share_failure(
     ShareFailure self,
     SseSerializer serializer,
@@ -843,6 +903,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<OfferedFile> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_strict(
@@ -926,6 +989,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_relay_setting(
+    RelaySetting? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_share_failure(
     ShareFailure? self,
     SseSerializer serializer,
@@ -956,6 +1025,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_receive_event(ReceiveEvent self, SseSerializer serializer);
 
   @protected
@@ -975,6 +1047,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     RecipientPhase self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_relay_check(RelayCheck self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_relay_mode(RelayMode self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_relay_setting(RelaySetting self, SseSerializer serializer);
 
   @protected
   void sse_encode_send_item(SendItem self, SseSerializer serializer);
@@ -1008,6 +1089,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_transfer_state(TransferState self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_32(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_8(int self, SseSerializer serializer);

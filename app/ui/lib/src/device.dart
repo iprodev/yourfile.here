@@ -11,11 +11,12 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:flutter/widgets.dart' show BuildContext, Navigator;
 import 'package:material_ui/material_ui.dart' show MaterialPageRoute;
 
-import 'backend.dart' show SendItem;
+import 'backend.dart' show RelayMode, RelaySetting, SendItem;
 import 'pages/scan.dart';
 
 /// A folder received files are saved into.
@@ -189,13 +190,53 @@ class Device {
     for (final p in pairings) {'key': p.key, 'name': p.name},
   ]);
 
-  Future<void> _set(String key, Object value) async {
+  Future<void> _set(String key, Object? value) async {
     final settings = await _settings();
-    settings[key] = value;
+    if (value == null) {
+      settings.remove(key);
+    } else {
+      settings[key] = value;
+    }
     try {
       await (await _settingsFile()).writeAsString(json.encode(settings), flush: true);
     } catch (_) {
       // It lasts until the app closes.
+    }
+  }
+
+  /// This device's own relay, if one was saved.
+  Future<RelaySetting?> relay() async {
+    final saved = (await _settings())['relay'];
+    if (saved is! Map) return null;
+    final urls = saved['urls'];
+    if (urls is! List || saved['username'] is! String || saved['password'] is! String) return null;
+    return RelaySetting(
+      urls: [for (final url in urls) '$url'],
+      username: saved['username'] as String,
+      password: saved['password'] as String,
+      mode: RelayMode.values.firstWhere((m) => m.name == saved['mode'], orElse: () => RelayMode.alongside),
+    );
+  }
+
+  /// Keeps it on this device only (the app's own files, which no other app reads), or forgets it.
+  Future<void> setRelay(RelaySetting? relay) => _set(
+    'relay',
+    relay == null
+        ? null
+        : {'urls': relay.urls, 'username': relay.username, 'password': relay.password, 'mode': relay.mode.name},
+  );
+
+  /// Light, dark, or following the device (`system`).
+  Future<String> appearance() async => (await _settings())['appearance'] as String? ?? 'system';
+
+  Future<void> setAppearance(String appearance) => _set('appearance', appearance);
+
+  /// Opens a page in the browser, or a new email. False if nothing could.
+  Future<bool> open(String url) async {
+    try {
+      return await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {
+      return false;
     }
   }
 

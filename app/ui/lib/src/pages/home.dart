@@ -5,6 +5,7 @@ import '../backend.dart';
 import '../i18n.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'device.dart';
 import 'receive.dart';
 import 'share.dart';
 
@@ -87,14 +88,6 @@ class _HomePageState extends State<HomePage> {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReceivePage(link: link)));
   }
 
-  Future<void> _chooseLanguage() => showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    backgroundColor: Palette.of(context).bg,
-    builder: (_) => const _LanguageSheet(),
-  );
-
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
@@ -109,13 +102,7 @@ class _HomePageState extends State<HomePage> {
           style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(40, 40)),
         ),
         const SizedBox(width: 8),
-        IconButton(
-          onPressed: _chooseLanguage,
-          icon: const Icon(Icons.language),
-          tooltip: t('Language'),
-          color: p.ink,
-          style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(40, 40)),
-        ),
+        const DeviceButton(),
       ],
       children: [
         GradientCard(
@@ -334,74 +321,3 @@ class _LinkSheetState extends State<_LinkSheet> {
 }
 
 /// The app's languages, and following the device's.
-class _LanguageSheet extends StatefulWidget {
-  const _LanguageSheet();
-
-  @override
-  State<_LanguageSheet> createState() => _LanguageSheetState();
-}
-
-class _LanguageSheetState extends State<_LanguageSheet> {
-  String? _chosen;
-  bool _loaded = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_loaded) return;
-    _loaded = true;
-    Services.of(context).device.chosenLanguage().then((code) {
-      if (mounted) setState(() => _chosen = code);
-    });
-  }
-
-  Future<void> _choose(String? code) async {
-    final device = Services.of(context).device;
-    setState(() => _chosen = code);
-    await device.chooseLanguage(code);
-    await i18n.setLanguage(code ?? detectLanguage(WidgetsBinding.instance.platformDispatcher.locales));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    final automatic = languageOf(detectLanguage(WidgetsBinding.instance.platformDispatcher.locales));
-    Widget row(String label, String? code, {bool ltr = false}) {
-      final selected = _chosen == code;
-      return InkWell(
-        onTap: () => _choose(code),
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-          child: Row(
-            children: [
-              Expanded(child: Text(label, style: type(16.5, selected ? 700 : 500, color: p.ink))),
-              if (selected) Icon(Icons.check, size: 20, color: p.accent),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Sheet(
-      title: t('Language'),
-      children: [
-        ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.55),
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              row(t('Automatic ({language})', {'language': automatic.name}), null),
-              for (final language in languages) row(language.name, language.code),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          t('Automatic uses your device’s language when the app has it, English otherwise.'),
-          style: type(14, 450, color: p.inkSoft, height: 1.4),
-        ),
-      ],
-    );
-  }
-}

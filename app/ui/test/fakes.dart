@@ -97,6 +97,62 @@ class FakeBackend implements Backend {
   ShareProblem? shareProblem;
 
   @override
+  String get site => 'https://yourfile.here';
+
+  /// What the camera "reads" in a frame.
+  String? qrText;
+
+  @override
+  Future<String?> readQr(int width, int height, int stride, Uint8List luma) async => qrText;
+
+  // This device's own relay, checked as the core would (enough of it for the screens).
+  RelaySetting? relayInUse;
+  RelayCheck checks = RelayCheck.works;
+  final checked = <RelaySetting>[];
+
+  @override
+  bool relayAddresses(String text) {
+    final urls = text.split(RegExp(r'[\s,]+')).where((u) => u.isNotEmpty).toList();
+    // A host, maybe a port, maybe a transport; "turn:" or "turns:" in front or not.
+    return urls.isNotEmpty &&
+        urls.every((u) => RegExp(r'^(turns?:)?[a-z0-9.\-]+(:\d+)?(\?transport=(udp|tcp))?$').hasMatch(u));
+  }
+
+  @override
+  RelaySetting? relayOf(String urls, String username, String password, RelayMode mode) {
+    if (!relayAddresses(urls) || username.isEmpty || password.isEmpty) return null;
+    return RelaySetting(
+      urls: [
+        for (final u in urls.split(RegExp(r'[\s,]+')).where((u) => u.isNotEmpty)) u.startsWith('turn') ? u : 'turn:$u',
+      ],
+      username: username,
+      password: password,
+      mode: mode,
+    );
+  }
+
+  @override
+  RelaySetting? relayFromLink(String text) => text.startsWith('https://yourfile.here/#device/relay=')
+      ? const RelaySetting(urls: ['turn:10.0.0.2:3478'], username: 'me', password: 'pw', mode: RelayMode.instead)
+      : null;
+
+  @override
+  String relayLink(RelaySetting setting) => 'https://yourfile.here/#device/relay=${setting.username}';
+
+  @override
+  bool relayUsable(RelaySetting setting) =>
+      setting.urls.any((u) => u.startsWith('turn:') && !u.contains('transport=tcp'));
+
+  @override
+  void useRelay(RelaySetting? setting) => relayInUse = setting;
+
+  @override
+  Future<RelayCheck> checkRelay(RelaySetting setting) async {
+    checked.add(setting);
+    return checks;
+  }
+
+  @override
   Future<ShareSession> share({required List<SendItem> items, String? text}) async {
     if (shareProblem != null) throw shareProblem!;
     final paths = [for (final item in items) item.path];
@@ -331,6 +387,23 @@ class FakeDevice extends Device {
   Future<void> setPairings(List<Pairing> pairings) async => paired = pairings;
   String? clipboard;
   String? copied;
+  RelaySetting? savedRelay;
+  String look = 'system';
+  final opened = <String>[];
+
+  @override
+  Future<RelaySetting?> relay() async => savedRelay;
+  @override
+  Future<void> setRelay(RelaySetting? relay) async => savedRelay = relay;
+  @override
+  Future<String> appearance() async => look;
+  @override
+  Future<void> setAppearance(String appearance) async => look = appearance;
+  @override
+  Future<bool> open(String url) async {
+    opened.add(url);
+    return true;
+  }
   String? sharedText;
   List<String>? sharedFiles;
   String? language;

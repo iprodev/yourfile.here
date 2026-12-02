@@ -1,4 +1,6 @@
 pub mod nearby;
+pub mod relay;
+pub mod scan;
 pub mod transfer;
 
 #[flutter_rust_bridge::frb(init)]
