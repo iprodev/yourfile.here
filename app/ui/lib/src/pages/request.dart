@@ -245,9 +245,9 @@ class _RequestSheet extends StatelessWidget {
             const SizedBox(height: 18),
             if (request.saved.isNotEmpty) ...[
               Pill(
-                t('Share'),
+                Services.of(context).device.desktop ? t('Show in folder') : t('Share'),
                 kind: PillKind.green,
-                icon: Icons.ios_share,
+                icon: Services.of(context).device.desktop ? Icons.folder_open : Icons.ios_share,
                 onPressed: () => Services.of(context).device.shareFiles(request.saved),
               ),
               const SizedBox(height: 8),

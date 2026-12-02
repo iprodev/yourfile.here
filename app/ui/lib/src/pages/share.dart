@@ -272,14 +272,15 @@ class _SharePageState extends State<SharePage> {
               Expanded(
                 child: Tile(icon: Icons.qr_code_2, label: t('QR code'), color: Brand.tileLime, onTap: _showQr),
               ),
-              Expanded(
-                child: Tile(
-                  icon: Icons.ios_share,
-                  label: t('Share link'),
-                  color: Brand.tileMint,
-                  onTap: () => Services.of(context).device.shareText(link),
+              if (Services.of(context).device.canShare)
+                Expanded(
+                  child: Tile(
+                    icon: Icons.ios_share,
+                    label: t('Share link'),
+                    color: Brand.tileMint,
+                    onTap: () => Services.of(context).device.shareText(link),
+                  ),
                 ),
-              ),
               Expanded(
                 child: Tile(
                   icon: Icons.crop_square_rounded,

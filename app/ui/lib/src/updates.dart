@@ -1,5 +1,6 @@
-/// Check for updates, for the APKs on GitHub: the app's releases there, and
-/// which one this copy should get. (From an app store the store updates it.)
+/// Check for updates, for the copies on GitHub (Android's APKs, and the app
+/// for Linux, Windows and macOS): the app's releases there, and which one
+/// this copy should get. (From an app store the store updates it.)
 library;
 
 /// Where the releases are.
@@ -34,9 +35,9 @@ class Release {
   static String? _tagVersion(Object? tag) => tag is String ? (tag.startsWith('v') ? tag.substring(1) : tag) : null;
 }
 
-/// A newer version, and the APK to download for it.
-class NewerApk {
-  const NewerApk(this.version, this.url);
+/// A newer version, and the file to download for it.
+class Newer {
+  const Newer(this.version, this.url);
 
   final String version;
   final String url;
@@ -61,19 +62,28 @@ int compareVersions(String a, String b) {
   return 0;
 }
 
-/// The newest release that's newer than `running` and has an APK for this
-/// device: the one for its kind of processor (`abi`), or the one for all.
-/// Test versions count only when `pre` (a copy that is one, or a build
-/// between releases).
-NewerApk? newerApk({required String running, required List<Release> releases, required bool pre, required String abi}) {
-  NewerApk? best;
+/// The newest release that's newer than `running` and has a file for this
+/// device: the first of `packages` it has, each the end of a file's name
+/// after the version (`android-arm64-v8a.apk`, `windows-x64.zip`). Test
+/// versions count only when `pre` (a copy that is one, or a build between
+/// releases).
+Newer? newerVersion({
+  required String running,
+  required List<Release> releases,
+  required bool pre,
+  required List<String> packages,
+}) {
+  Newer? best;
   for (final release in releases) {
     if (release.pre && !pre) continue;
     if (compareVersions(release.version, running) <= 0) continue;
     if (best != null && compareVersions(release.version, best.version) <= 0) continue;
-    final name = 'yourfile.here-${release.version}-android';
-    final url = release.files['$name-$abi.apk'] ?? release.files['$name-universal.apk'];
-    if (url != null) best = NewerApk(release.version, url);
+    for (final package in packages) {
+      final url = release.files['yourfile.here-${release.version}-$package'];
+      if (url == null) continue;
+      best = Newer(release.version, url);
+      break;
+    }
   }
   return best;
 }

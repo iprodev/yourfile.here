@@ -266,9 +266,9 @@ class _ReceivePageState extends State<ReceivePage> {
             children: [
               if (_saved.isNotEmpty)
                 Pill(
-                  t('Share'),
+                  Services.of(context).device.desktop ? t('Show in folder') : t('Share'),
                   kind: PillKind.green,
-                  icon: Icons.ios_share,
+                  icon: Services.of(context).device.desktop ? Icons.folder_open : Icons.ios_share,
                   onPressed: () => Services.of(context).device.shareFiles(_saved),
                 ),
               Pill(t('Done'), kind: PillKind.quiet, onPressed: () => Navigator.of(context).maybePop()),

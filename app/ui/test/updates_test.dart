@@ -1,5 +1,5 @@
 // Check for updates: what GitHub's API answers, versions in order, and which
-// APK a copy of the app should get.
+// file a copy of the app should get.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yourfile/src/updates.dart';
 
@@ -46,8 +46,12 @@ void main() {
       release('v0.10.2', files: ['yourfile.here-0.10.2-android-armeabi-v7a.apk', 'yourfile.here-0.10.2-android-universal.apk']),
       release('v0.10.1', files: ['yourfile.here-0.10.1-android-arm64-v8a.apk']),
     ]);
-    NewerApk? newer(String running, {bool pre = false, String abi = 'arm64-v8a'}) =>
-        newerApk(running: running, releases: releases, pre: pre, abi: abi);
+    Newer? newer(String running, {bool pre = false, String abi = 'arm64-v8a'}) => newerVersion(
+      running: running,
+      releases: releases,
+      pre: pre,
+      packages: ['android-$abi.apk', 'android-universal.apk'],
+    );
 
     expect(newer('0.10.1')?.version, '0.10.2');
     expect(newer('0.10.1')?.url, endsWith('0.10.2-android-universal.apk'));
@@ -56,5 +60,19 @@ void main() {
     expect(newer('0.10.1', pre: true, abi: 'x86_64')?.version, '0.12.0');
     expect(newer('0.10.2'), isNull);
     expect(newer('0.11.1-dev', pre: true), isNull);
+  });
+
+  test('on a computer: the file for it, and none where there isn’t one', () {
+    final releases = Release.listFrom([
+      release('v0.12.0', files: ['yourfile.here-0.12.0-android-universal.apk', 'yourfile.here-0.12.0-windows-x64.zip']),
+      release('v0.11.0', files: ['yourfile.here-0.11.0-linux-x64.tar.gz', 'yourfile.here-0.11.0-macos.zip']),
+    ]);
+    Newer? newer(List<String> packages) =>
+        newerVersion(running: '0.10.0', releases: releases, pre: false, packages: packages);
+
+    expect(newer(['windows-x64.zip'])?.url, endsWith('0.12.0-windows-x64.zip'));
+    expect(newer(['linux-x64.tar.gz'])?.version, '0.11.0');
+    expect(newer(['macos.zip'])?.url, endsWith('0.11.0-macos.zip'));
+    expect(newer(const []), isNull);
   });
 }

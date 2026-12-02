@@ -1,6 +1,6 @@
 # The app's interface
 
-The yourfile.here app for Android (iOS and the desktops later), in Flutter. It looks and reads like the web app, and everything it does with a file goes through the Rust core (`../core`), which it reaches through [flutter_rust_bridge](https://github.com/fzyzcjy/flutter_rust_bridge).
+The yourfile.here app for Android and for computers (Linux, Windows, macOS; iOS later), in Flutter. It looks and reads like the web app, and everything it does with a file goes through the Rust core (`../core`), which it reaches through [flutter_rust_bridge](https://github.com/fzyzcjy/flutter_rust_bridge).
 
 What it does, with a browser or another app on the other end:
 
@@ -33,7 +33,9 @@ rust_builder/            builds rust/ for each platform when Flutter builds the 
 assets/i18n/             this app's texts in every language, made from the web app's catalogs
 android/                 the Android project; its Kotlin (android/app/src/main/kotlin) is the other end of
                          device.dart: the file picker, shared content and links, and TransferService
+linux/ windows/ macos/   the projects for computers: Flutter's own runners, with the app's name and icon
 tool/build-apks.sh       a release's APKs and its bundle for Google Play
+tool/build-desktop.sh    the app for the computer it runs on, packed as a release has it
 test/                    the screens with a fake core behind them, the languages, and the bridge with the real core
 ```
 
@@ -46,6 +48,7 @@ flutter run                                   # on a phone or an emulator
 flutter analyze && flutter test               # the interface, with a fake core
 make app-check                                # from the repository's root: those, and the bridge with the real core
 tool/build-apks.sh                            # the four release APKs and the Play bundle, into build/apks
+tool/build-desktop.sh                         # the app for this computer, into build/desktop
 ```
 
 - After changing `rust/src/api/`, make the bridge again: `flutter_rust_bridge_codegen generate` here (`cargo install flutter_rust_bridge_codegen --version 2.13.0 --locked`). Both generated sides are committed.
@@ -66,10 +69,21 @@ tool/build-apks.sh                            # the four release APKs and the Pl
 - **The version** This device and About show comes from the build (`--dart-define=APP_VERSION=…`, which `tool/build-apks.sh` and the workflows pass); a build for working on it shows none.
 - **Check for updates** (This device) is only in the APKs from GitHub (`--dart-define=UPDATES=stable`, or `pre` to see pre-releases too: the APKs of a pre-release and the workflow's test builds). It asks GitHub's API for the releases when tapped, and offers the newest newer one's APK for the phone's kind of processor (or the universal one), which the browser downloads. The bundle for Google Play has no such check: Play updates the app, and apps from Play may not update themselves.
 
+## On a computer
+
+The same app, in a window the shape of a phone's screen: `flutter run -d linux` (or `windows`, `macos`) to work on it, `tool/build-desktop.sh` for what a release has. Building needs what Flutter asks of each system: on Linux `ninja-build` and `libgtk-3-dev`, on Windows Visual Studio with the C++ desktop tools, on macOS Xcode and CocoaPods (and both Rust targets, `aarch64-apple-darwin` and `x86_64-apple-darwin`, for one app that runs on both kinds of Mac).
+
+- **Files and folders to send** are picked with the system's own dialogs and go to the core as paths; a folder as its path, which the core walks.
+- **Received files** go to `Downloads/yourfile.here`, and **Show in folder** opens it (there's no share sheet to hand them to).
+- **What a phone has and a computer doesn't**: content shared from other apps, links that open in the app, and the notification of a transfer in the background (a window that's open keeps running). A QR code is pasted as its link instead of scanned.
+- **A release has** `yourfile.here-<version>-linux-x64.tar.gz` and `-windows-x64.zip` (a folder to unpack anywhere and run `yourfile` from) and `-macos.zip` (`yourfile.here.app`). **Check for updates** offers the newer one of the same kind, to put in the old one's place.
+- **None is signed with a developer's certificate**, so Windows (SmartScreen: More info, Run anyway) and macOS (System Settings, Privacy & Security, Open Anyway) ask before they open one the first time. macOS also asks once whether the app may find devices on the local network.
+- **Nobody has tried them by hand yet.** The App workflow builds each one, starts it, and checks it's still running twenty seconds later, with a picture of the screen kept beside the build; the bridge and the core are tested on Linux (`make app-check`).
+
 ## Google Play
 
 A release has `yourfile.here-<version>-android.aab` beside the APKs: the bundle Play takes, signed with the same key (which Play then treats as the upload key). In the Play Console: create the app with the package name `app.yourfile.here`, upload the bundle to a track, and fill in the listing. What the forms ask: the app collects no data and has no accounts; files go from one device to the other and aren't kept by the site; its privacy text is the site's (About → Privacy). The foreground service is of the "data sync" kind, for transfers the person started.
 
 ## Not yet
 
-Making a hotspot or a Wi-Fi Direct group from inside the app (Connect offline works on a hotspot turned on in the phone's settings), a notification when something is offered while the app is in the background, and iOS and the desktops.
+Making a hotspot or a Wi-Fi Direct group from inside the app (Connect offline works on a hotspot turned on in the phone's settings), a notification when something is offered while the app is in the background, and iOS.

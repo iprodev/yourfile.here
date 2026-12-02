@@ -4,7 +4,8 @@ name: Release
 # or publish a release with a new tag on GitHub's Releases page: the files
 # are then added to that release. The source with the installer comes
 # first (servers build from it: sudo ./yourfile install or update); the app's
-# Android APKs are added when they're built.
+# Android APKs and its builds for Linux, Windows and macOS are added when
+# they're built.
 #
 # An annotated tag whose first line says "pre-release" publishes a test
 # version (a pre-release), and the rest of its message goes before GitHub's
@@ -143,3 +144,75 @@ jobs:
       - name: Remove the key
         if: always()
         run: rm -f "$RUNNER_TEMP/yourfile-release.jks" app/ui/android/key.properties
+
+  # The app for a computer, added to the same release: a folder to unpack for
+  # Linux and for Windows, and an app for both kinds of Mac. None is signed
+  # with a developer's certificate.
+  desktop:
+    needs: release
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-latest }
+          - { name: Windows, os: windows-latest }
+          - { name: macOS, os: macos-latest }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: What a Linux build needs
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev
+
+      - name: Rust for both kinds of Mac
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      # As with the APKs: the builds of a pre-release see pre-releases too.
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq .prerelease)
+          if [ "$pre" = true ]; then export UPDATES=pre; fi
+          app/ui/tool/build-desktop.sh
+
+      - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd app/ui/build/desktop
+          # Whichever this system made: a .tar.gz or a .zip.
+          # shellcheck disable=SC2046
+          gh release upload "$GITHUB_REF_NAME" $(ls yourfile.here-*.tar.gz yourfile.here-*.zip 2>/dev/null) \
+            --clobber --repo "$GITHUB_REPOSITORY"
+
+  # The checksums of everything the release ends up with, written once more
+  # when the jobs above are through (whichever of them made it).
+  checksums:
+    needs: [release, android, desktop]
+    if: ${{ always() && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Write SHA256SUMS again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir files && cd files
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
+          rm -f SHA256SUMS
+          sha256sum * > ../SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" ../SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"

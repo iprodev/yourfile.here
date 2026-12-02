@@ -20,6 +20,7 @@ dependencies:
   qr: ^4.0.1
   camera: ^0.12.2
   url_launcher: ^6.3.3
+  file_selector: ^1.0.3
 dev_dependencies:
   flutter_test:
     sdk: flutter

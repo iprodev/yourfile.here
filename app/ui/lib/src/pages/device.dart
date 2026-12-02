@@ -172,8 +172,8 @@ class _DevicePageState extends State<DevicePage> {
 
 enum _Check { not, checking, newest, failed, found }
 
-/// This copy's version and, for an APK from GitHub, whether a newer one is
-/// out, with the newer one's APK to download (as the web app's About says
+/// This copy's version and, for a copy from GitHub, whether a newer one is
+/// out, with the newer one's file to download (as the web app's About says
 /// whether it's the newest).
 class _Version extends StatefulWidget {
   const _Version();
@@ -184,19 +184,19 @@ class _Version extends StatefulWidget {
 
 class _VersionState extends State<_Version> {
   var _check = _Check.not;
-  NewerApk? _newer;
+  Newer? _newer;
 
   Future<void> _run() async {
     final device = Services.of(context).device;
     setState(() => _check = _Check.checking);
-    NewerApk? newer;
+    Newer? newer;
     var failed = false;
     try {
-      newer = newerApk(
+      newer = newerVersion(
         running: device.version,
         releases: await device.releases(),
         pre: device.updates == 'pre',
-        abi: device.abi,
+        packages: device.packages,
       );
     } catch (_) {
       failed = true;
@@ -219,7 +219,7 @@ class _VersionState extends State<_Version> {
       _Check.newest => t('This is the newest version.'),
       _Check.failed => t('Couldn’t check for a newer version. Are you online?'),
       _Check.found => '${t('Version {version} is out.', {'version': newer!.version})} '
-          '${t('Download it, then open the file to install it.')}',
+          '${device.desktop ? t('Download it and use it in place of this one.') : t('Download it, then open the file to install it.')}',
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

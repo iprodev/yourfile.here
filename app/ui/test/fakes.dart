@@ -362,6 +362,11 @@ TransferState transferState(
 );
 
 class FakeDevice extends Device {
+  /// A phone, unless a test says it's a computer.
+  @override
+  bool desktop = false;
+  @override
+  bool canShare = true;
   List<String> picks = const [];
   String? savedName = 'Quiet Otter';
   List<Pairing> paired = const [];
@@ -443,7 +448,7 @@ class FakeDevice extends Device {
   @override
   String updates = '';
   @override
-  String abi = 'arm64-v8a';
+  List<String> packages = const ['android-arm64-v8a.apk', 'android-universal.apk'];
 
   /// What GitHub has, or why it can't be asked.
   List<Release> published = const [];

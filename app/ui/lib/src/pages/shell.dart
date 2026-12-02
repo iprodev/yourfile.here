@@ -44,7 +44,9 @@ class _ShellState extends State<Shell> {
     final nearby = services.kept.nearby ??= NearbyController(
       backend: services.backend,
       device: services.device,
-      kind: MediaQuery.sizeOf(context).shortestSide >= 600 ? 'tablet' : 'mobile',
+      kind: services.device.desktop
+          ? 'desktop'
+          : (MediaQuery.sizeOf(context).shortestSide >= 600 ? 'tablet' : 'mobile'),
     )..start();
     _nearby = nearby;
     _waiting = nearby.waiting;

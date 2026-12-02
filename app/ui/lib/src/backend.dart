@@ -4,6 +4,7 @@
 /// own.
 library;
 
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'rust/api/nearby.dart' as near;
@@ -159,7 +160,13 @@ class CoreBackend implements Backend {
   final String site;
 
   /// What this is to other devices: the protocol's name for what it runs on.
-  static const platform = 'android';
+  static final platform = switch (Platform.operatingSystem) {
+    'android' => 'android',
+    'ios' => 'iphone',
+    'macos' => 'mac',
+    'windows' => 'windows',
+    _ => 'linux',
+  };
 
   @override
   Future<String?> readQr(int width, int height, int stride, Uint8List luma) =>

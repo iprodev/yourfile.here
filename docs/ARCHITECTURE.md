@@ -318,7 +318,7 @@ web/
 app/core/            the native app's Rust core: the protocol (checked against protocol/vectors/),
                      the transfer, the connection (webrtc-rs), link mode, nearby mode and Connect offline
 app/cli/             yourfile-cli: the core from a terminal, which e2e/native.mjs runs against browsers
-app/ui/              the app's interface (Flutter, Android first), and app/ui/rust, its bridge to the core
+app/ui/              the app's interface (Flutter: Android, Linux, Windows, macOS), and app/ui/rust, its bridge to the core
 protocol/vectors/    worked examples of the protocol (docs/PROTOCOL.md), shared by web/ and app/
 deploy/              coturn config and the nginx site template
 tools/netsim/        a path with delay, loss and a line speed, for web/e2e/relay-bench.mjs and lanes-bench.mjs
@@ -335,6 +335,8 @@ docker-compose.yml   app + coturn, hardened and isolated
 The release workflow checks that the tag matches `VERSION`, bundles the source with the installer, builds the Android app (an APK per kind of processor, a universal one, and an AAB for Google Play when the repository has the release key), and publishes a GitHub Release with checksums. Servers build from the source themselves: they pick a release up with `sudo ./yourfile update`.
 
 It then builds the app for Android and adds to the same release four APKs, `arm64-v8a` (today's phones), `armeabi-v7a` (old ones), `x86_64` (emulators, a few tablets) and `universal` (all three in one), and the bundle Google Play takes (`.aab`; see `app/ui/README.md`). The app's version is `VERSION` too. The APKs have **Check for updates** (This device), which asks GitHub's API for the releases and offers the newest newer APK; those of a pre-release see pre-releases too. The bundle has no such check: Play updates the app. They're signed with the key in the repository's secrets: `ANDROID_KEYSTORE` (the keystore file in base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Android installs an update only over an app signed with the same key, so that key is made once and kept; without the secrets the APKs are signed with a key that lasts one build, their names say so (`…-debug-key.apk`), and there is no bundle. For links to open in the app, the server is told the same certificate's fingerprint (`ANDROID_APP_FINGERPRINTS` in `.env`).
+
+The same release gets the app for computers, each built on its own system (`app/ui/tool/build-desktop.sh`): `…-linux-x64.tar.gz`, `…-windows-x64.zip` and `…-macos.zip` (one app for both kinds of Mac). They have Check for updates too, and none is signed with a developer's certificate, so Windows and macOS ask before opening one the first time. When every job is through, `SHA256SUMS` is written once more over all the files the release has.
 
 ## Roadmap
 

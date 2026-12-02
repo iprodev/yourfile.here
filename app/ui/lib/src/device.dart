@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_selector/file_selector.dart' as selector;
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -67,17 +68,34 @@ class Device {
   final _incoming = StreamController<Incoming>.broadcast();
   bool _listening = false;
 
+  /// On a computer: files are picked by their paths, and what's received is
+  /// shown in its folder rather than handed to another app.
+  bool get desktop => Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+
   /// The files the person picks to send; empty if they pick none. On Android
   /// each is a file descriptor open on what was picked, read where it is; one
-  /// that can't be read that way comes as a copy in the app's cache.
+  /// that can't be read that way comes as a copy in the app's cache. On a
+  /// computer each is its path.
   Future<List<SendItem>> pickFiles() async {
+    if (desktop) {
+      return [
+        for (final file in await selector.openFiles())
+          if (file.path.isNotEmpty) SendItem(path: file.path, fd: -1, name: file.name),
+      ];
+    }
     if (!Platform.isAndroid) return const [];
     return _items(await _channel.invokeMethod<Object?>('pick'));
   }
 
   /// A folder the person picks to send, with everything in it; nothing if
-  /// they pick none.
+  /// they pick none. On a computer it's the folder's path, which the core walks.
   Future<FolderPick> pickFolder() async {
+    if (desktop) {
+      final folder = await selector.getDirectoryPath();
+      return FolderPick([
+        if (folder != null && folder.isNotEmpty) SendItem(path: folder, fd: -1, name: baseNameOf(folder)),
+      ]);
+    }
     if (!Platform.isAndroid) return const FolderPick([]);
     final picked = await _channel.invokeMethod<Object?>('pickFolder');
     if (picked is! Map) return const FolderPick([]);
@@ -184,12 +202,27 @@ class Device {
     }
   }
 
+  /// Whether the system has a share sheet to hand a link to (Linux has none).
+  bool get canShare => !Platform.isLinux;
+
   /// Hands a link (or any text) to the system's share sheet.
-  Future<void> shareText(String text) => SharePlus.instance.share(ShareParams(text: text));
+  Future<void> shareText(String text) async {
+    try {
+      await SharePlus.instance.share(ShareParams(text: text));
+    } catch (_) {
+      // Nothing to share it with: the link can still be copied.
+    }
+  }
 
   /// Hands files to the system's share sheet: to open them, or pass them on.
-  Future<void> shareFiles(List<String> paths) =>
-      SharePlus.instance.share(ShareParams(files: [for (final path in paths) XFile(path)]));
+  /// On a computer, opens the folder they're in instead.
+  Future<void> shareFiles(List<String> paths) async {
+    if (!desktop) {
+      await SharePlus.instance.share(ShareParams(files: [for (final path in paths) XFile(path)]));
+    } else if (paths.isNotEmpty) {
+      await open(Uri.directory(File(paths.first).parent.path).toString());
+    }
+  }
 
   Future<void> copy(String text) => Clipboard.setData(ClipboardData(text: text));
 
@@ -264,17 +297,25 @@ class Device {
   String get version => appVersion;
 
   /// Where this copy came from, for Check for updates: `stable` or `pre` for
-  /// an APK from GitHub (`pre` sees test versions too); empty when it came
-  /// from an app store, which updates it, or was built by hand.
+  /// one from GitHub (`pre` sees test versions too); empty when it came from
+  /// an app store, which updates it, or was built by hand.
   String get updates => const String.fromEnvironment('UPDATES');
 
-  /// The kind of processor it runs on, as the APKs are named.
-  String get abi {
-    final dart = Platform.version;
-    if (dart.contains('android_arm64')) return 'arm64-v8a';
-    if (dart.contains('android_arm')) return 'armeabi-v7a';
-    if (dart.contains('android_x64')) return 'x86_64';
-    return 'universal';
+  /// The files of a release this device can use, the best first, each named
+  /// by what follows the version in its name: on Android the APK for its kind
+  /// of processor, then the one for all.
+  List<String> get packages {
+    // Dart says what it runs on at the end of its version: on "android_arm64".
+    final on = RegExp(r'on "([a-z0-9_]+)"').firstMatch(Platform.version)?.group(1) ?? '';
+    return switch (on) {
+      'android_arm64' => const ['android-arm64-v8a.apk', 'android-universal.apk'],
+      'android_arm' => const ['android-armeabi-v7a.apk', 'android-universal.apk'],
+      'android_x64' => const ['android-x86_64.apk', 'android-universal.apk'],
+      'windows_x64' => const ['windows-x64.zip'],
+      'linux_x64' => const ['linux-x64.tar.gz'],
+      'macos_arm64' || 'macos_x64' => const ['macos.zip'],
+      _ => Platform.isAndroid ? const ['android-universal.apk'] : const [],
+    };
   }
 
   /// The app's releases on GitHub. Throws if they can't be had.
