@@ -90,6 +90,7 @@ class History extends ChangeNotifier {
   List<HistoryEntry> _entries = const [];
   bool _on = true;
   Future<void>? _loading;
+  Future<void> _saved = Future.value();
 
   List<HistoryEntry> get entries => _entries;
 
@@ -152,5 +153,8 @@ class History extends ChangeNotifier {
     if (!on) await _save();
   }
 
-  Future<void> _save() => _device.setHistory([for (final entry in _entries) entry.toJson()]);
+  /// One write at a time, each of the list as it is by then: two things that
+  /// finish in the same moment can't leave the older list in the file.
+  Future<void> _save() =>
+      _saved = _saved.then((_) => _device.setHistory([for (final entry in _entries) entry.toJson()]));
 }

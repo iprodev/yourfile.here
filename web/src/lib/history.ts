@@ -101,16 +101,29 @@ export function clearHistory(): void {
   changed()
 }
 
-/** Something was sent or received in full. */
+/**
+ * Something was sent or received in full. Two windows of the app can finish
+ * something in the same moment (one sending to the other, for one), and each
+ * adds to the list the other is adding to: they take turns (a lock the
+ * browser keeps for the site), so neither writes over the other's entry.
+ */
 export function record(entry: Omit<HistoryEntry, 'at'>): void {
   if (!historyOn()) return
-  try {
-    const next = [{ ...entry, at: Date.now() }, ...read()].slice(0, MOST_ENTRIES)
-    localStorage.setItem(KEY, JSON.stringify(next))
-  } catch {
-    // No room, or private mode: the transfer itself is none the worse.
+  const at = Date.now()
+  const add = () => {
+    try {
+      // Turned off, or cleared, while this waited its turn.
+      if (!historyOn()) return
+      const next = [{ ...entry, at }, ...read()].slice(0, MOST_ENTRIES)
+      localStorage.setItem(KEY, JSON.stringify(next))
+    } catch {
+      // No room, or private mode: the transfer itself is none the worse.
+    }
+    changed()
   }
-  changed()
+  const locks: LockManager | undefined = navigator.locks
+  if (locks?.request) void locks.request(KEY, add).catch(add)
+  else add()
 }
 
 /** What an offer was, as the history keeps it. */

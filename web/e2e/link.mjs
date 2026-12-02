@@ -62,17 +62,19 @@ try {
   await headingContains(receiver, 'It arrived')
   ok('both sides show the transfer as finished')
 
-  // Each keeps it in its history. (The two pages here are one browser's, so
-  // they share one: what was sent last, once the receiver had it all.)
+  // Each keeps it in its history. The two pages here are one browser's, so
+  // they share one list, and add to it in the same moment: both entries are
+  // there, in whichever order they came.
+  await sender.waitForFunction(() => JSON.parse(localStorage.getItem('yourfile.history') ?? '[]').length === 2)
   const kept = await sender.evaluate(() => JSON.parse(localStorage.getItem('yourfile.history') ?? '[]'))
   assert.deepEqual(
-    kept.map((e) => [e.sent, e.names, e.files, e.bytes, e.peer]),
+    kept.map((e) => [e.sent, e.names, e.files, e.bytes, e.peer]).sort((a, b) => Number(a[0]) - Number(b[0])),
     [
-      [true, ['sample.bin'], 1, SIZE, undefined],
       [false, ['sample.bin'], 1, SIZE, undefined],
+      [true, ['sample.bin'], 1, SIZE, undefined],
     ],
   )
-  ok('the history says it was received by link, then sent by link')
+  ok('the history says it was sent by link and received by link, neither entry lost to the other')
 
   const wrongKey = await newPage(browser)
   await wrongKey.goto(link.replace(/#.*/, `#${'A'.repeat(22)}`))

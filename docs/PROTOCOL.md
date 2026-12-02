@@ -187,7 +187,7 @@ A sender that hasn't reached the other app over QUIC in 5 seconds (12 when they 
 
 ## Not covered yet
 
-Resuming a transfer after a page reloads is the web app's; the app's core doesn't speak it yet, and this document will describe it when it does. The relay of one's own isn't between devices: its setup links are in `docs/ARCHITECTURE.md`, and the app reads the same ones.
+Carrying on a transfer after the app or the page was closed in the middle of it: no client does that yet, and this document will describe it when one does. (A connection that drops while both stay open comes back by itself, and the transfer goes on from where it was.) The relay of one's own isn't between devices: its setup links are in `docs/ARCHITECTURE.md`, and the app reads the same ones.
 
 The app's core speaks link mode, nearby mode (pairing and rooms included) and offline mode, both ends, lanes included, but not transfers on an offline connection's own channels (its hello doesn't say `channels`).
 

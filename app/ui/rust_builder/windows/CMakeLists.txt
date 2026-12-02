@@ -9,7 +9,9 @@ set(PROJECT_NAME "rust_lib_yourfile")
 project(${PROJECT_NAME} LANGUAGES CXX)
 
 include("../cargokit/cmake/cargokit.cmake")
-apply_cargokit(${PROJECT_NAME} ../../rust rust_lib_yourfile "")
+# Flutter reaches this folder through a link, and Windows reads the ".." of a
+# path before it follows the link: from the link, six folders up is app/ui.
+apply_cargokit(${PROJECT_NAME} ../../../../../../rust rust_lib_yourfile "")
 
 # List of absolute paths to libraries that should be bundled with the plugin.
 # This list could contain prebuilt libraries, or libraries created by an
