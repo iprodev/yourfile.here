@@ -312,11 +312,13 @@ async function directChecks(dir, big, small) {
   assert.equal(got.code, sent.code)
   await shelf.next((e) => e.event === 'done' && e.sid === got.sid)
   assert.deepEqual(tree(into), [[big.name, big.sha], [small.name, small.sha]].sort())
-  // The server lists each and each found the other on the network: shown once.
+  // The server lists each and each finds the other on the network: shown
+  // once. The sender found the receiver there (it sent over QUIC); the
+  // receiver may not have found the sender yet when it left.
   const seen = (who, name) => who.events.filter((e) => e.event === 'peers').map((e) => e.peers.filter((p) => p.name === name))
+  assert.ok(seen(desk, 'Oak Shelf').some((l) => l.length === 1 && l[0].direct))
   for (const lists of [seen(shelf, 'Oak Desk'), seen(desk, 'Oak Shelf')]) {
-    assert.ok(lists.some((l) => l.length === 1 && l[0].direct))
-    assert.ok(lists.every((l) => l.length <= 1))
+    assert.ok(lists.every((l) => l.length <= 1), 'a device was shown twice')
   }
   shelf.kill()
   ok(`two apps on one network found each other and sent over QUIC, both showing ${sent.code}, in ${seconds}s`)

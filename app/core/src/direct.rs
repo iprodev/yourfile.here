@@ -212,12 +212,20 @@ impl Session {
 
     /// Whether it goes through the relay now: told when that changes.
     fn watch_path(&mut self) {
-        let Some(connection) = &self.connection else { return };
-        let relayed = p2p::relayed(connection);
-        if relayed != self.state.relayed {
-            self.state.relayed = relayed;
+        if self.sample_path() {
             self.tell();
         }
+    }
+
+    /// Reads which path the connection takes now; true when that changed.
+    fn sample_path(&mut self) -> bool {
+        let Some(connection) = &self.connection else {
+            return false;
+        };
+        let relayed = p2p::relayed(connection);
+        let changed = relayed != self.state.relayed;
+        self.state.relayed = relayed;
+        changed
     }
 
     async fn on_input(&mut self, input: SessionIn) {
@@ -448,6 +456,9 @@ impl Session {
             self.state.moved = self.state.total;
             self.state.arrived = self.state.total;
         }
+        // The path it ended on, even if it changed since the last look (a
+        // short transfer can start through the relay and move off it at once).
+        self.sample_path();
         self.tell();
     }
 
