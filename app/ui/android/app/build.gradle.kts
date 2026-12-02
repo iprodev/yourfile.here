@@ -18,7 +18,7 @@ val keyProperties = Properties().apply {
 val releaseKey = keyProperties.getProperty("storeFile") != null
 
 android {
-    namespace = "here.yourfile.app"
+    namespace = "app.yourfile.here"
     compileSdk = flutter.compileSdkVersion
     // The NDK the core is built with (rust_builder). Named here rather than
     // left to Flutter's default, so the workflows can install the same one.
@@ -31,7 +31,7 @@ android {
 
     defaultConfig {
         // The app's name on a device and in a store: it can't change once people have it.
-        applicationId = "here.yourfile.app"
+        applicationId = "app.yourfile.here"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         // From the build's --build-name and --build-number (app/ui/tool/build-apks.sh

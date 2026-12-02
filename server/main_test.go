@@ -72,13 +72,13 @@ func TestAssetLinks(t *testing.T) {
 		return rec
 	}
 	// No certificate named: the site vouches for no app.
-	if rec := get(assetLinks("here.yourfile.app", "")); rec.Code != http.StatusNotFound {
+	if rec := get(assetLinks("app.yourfile.here", "")); rec.Code != http.StatusNotFound {
 		t.Fatalf("with no fingerprint: %d", rec.Code)
 	}
-	if rec := get(assetLinks("here.yourfile.app", "not a fingerprint, AB:CD")); rec.Code != http.StatusNotFound {
+	if rec := get(assetLinks("app.yourfile.here", "not a fingerprint, AB:CD")); rec.Code != http.StatusNotFound {
 		t.Fatalf("with a bad fingerprint: %d", rec.Code)
 	}
-	rec := get(assetLinks("here.yourfile.app", print+", nonsense "+strings.ToUpper(print)))
+	rec := get(assetLinks("app.yourfile.here", print+", nonsense "+strings.ToUpper(print)))
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("status %d, type %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
@@ -95,7 +95,7 @@ func TestAssetLinks(t *testing.T) {
 	}
 	l := links[0]
 	if l.Relation[0] != "delegate_permission/common.handle_all_urls" || l.Target.Namespace != "android_app" ||
-		l.Target.Package != "here.yourfile.app" || len(l.Target.Prints) != 2 || l.Target.Prints[0] != strings.ToUpper(print) {
+		l.Target.Package != "app.yourfile.here" || len(l.Target.Prints) != 2 || l.Target.Prints[0] != strings.ToUpper(print) {
 		t.Fatalf("unexpected %+v", l)
 	}
 }

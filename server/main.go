@@ -162,7 +162,7 @@ func newMux(hub *Hub, lobby *Lobby, static fs.FS, ice *iceConfig, previews *prev
 	})
 	// The Android app opens the site's links: the site says which app may
 	// (Android's "app links"), by the certificate it's signed with.
-	mux.Handle("GET /.well-known/assetlinks.json", assetLinks(env("ANDROID_APP_ID", "here.yourfile.app"), os.Getenv("ANDROID_APP_FINGERPRINTS")))
+	mux.Handle("GET /.well-known/assetlinks.json", assetLinks(env("ANDROID_APP_ID", "app.yourfile.here"), os.Getenv("ANDROID_APP_FINGERPRINTS")))
 	mux.Handle("/", appHandler(static, previews))
 	return securityHeaders(mux)
 }

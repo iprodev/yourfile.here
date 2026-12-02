@@ -65,7 +65,7 @@ tool/build-apks.sh                            # the four release APKs and the Pl
 
 ## Google Play
 
-A release has `yourfile.here-<version>-android.aab` beside the APKs: the bundle Play takes, signed with the same key (which Play then treats as the upload key). In the Play Console: create the app with the package name `here.yourfile.app`, upload the bundle to a track, and fill in the listing. What the forms ask: the app collects no data and has no accounts; files go from one device to the other and aren't kept by the site; its privacy text is the site's (About → Privacy). The foreground service is of the "data sync" kind, for transfers the person started.
+A release has `yourfile.here-<version>-android.aab` beside the APKs: the bundle Play takes, signed with the same key (which Play then treats as the upload key). In the Play Console: create the app with the package name `app.yourfile.here`, upload the bundle to a track, and fill in the listing. What the forms ask: the app collects no data and has no accounts; files go from one device to the other and aren't kept by the site; its privacy text is the site's (About → Privacy). The foreground service is of the "data sync" kind, for transfers the person started.
 
 ## Not yet
 

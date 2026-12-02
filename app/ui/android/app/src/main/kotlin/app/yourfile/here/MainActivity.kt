@@ -1,4 +1,4 @@
-package here.yourfile.app
+package app.yourfile.here
 
 import android.Manifest
 import android.content.ActivityNotFoundException
@@ -20,7 +20,7 @@ import kotlin.concurrent.thread
 
 /**
  * The app's one screen, and what the interface asks of Android through the
- * "here.yourfile.app/device" channel (lib/src/device.dart):
+ * "app.yourfile.here/device" channel (lib/src/device.dart):
  *
  * - pick: the system's file picker. Each file comes back as a file descriptor
  *   open on it, which the core reads where the file is; one that can't be
@@ -46,7 +46,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "here.yourfile.app/device").also {
+        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.yourfile.here/device").also {
             it.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "pick" -> pick(result)

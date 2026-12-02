@@ -52,7 +52,7 @@ class Pairing {
 
 class Device {
   // The Android side: android/app/src/main/kotlin/…/MainActivity.kt.
-  static const _channel = MethodChannel('here.yourfile.app/device');
+  static const _channel = MethodChannel('app.yourfile.here/device');
   final _incoming = StreamController<Incoming>.broadcast();
   bool _listening = false;
 
