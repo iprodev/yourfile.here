@@ -2,8 +2,9 @@ name: Release
 
 # Push a tag like v0.2.0 (matching the VERSION file) to publish a release,
 # or publish a release with a new tag on GitHub's Releases page: the files
-# are then added to that release. The server's binaries and source come
-# first; the app's Android APKs are added when they're built.
+# are then added to that release. The source with the installer comes
+# first (servers build from it: sudo ./yourfile install or update); the app's
+# Android APKs are added when they're built.
 #
 # An annotated tag whose first line says "pre-release" publishes a test
 # version (a pre-release), and the rest of its message goes before GitHub's
@@ -34,33 +35,10 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-go@v5
-        with:
-          # The release the Dockerfile builds with, not go.mod's minimum.
-          go-version: '1.27.x'
-          cache-dependency-path: server/go.sum
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Build the web app
-        run: npm ci && npm run build
-        working-directory: web
-
-      - name: Build server binaries
+      - name: Bundle the source with the installer
         run: |
           mkdir -p dist
-          for arch in amd64 arm64; do
-            (cd server && CGO_ENABLED=0 GOOS=linux GOARCH=$arch \
-              go build -trimpath -ldflags "-s -w -X main.version=$(cat ../VERSION)" \
-              -o "../dist/yourfile-here-linux-$arch" .)
-          done
-
-      - name: Bundle the source with the installer
-        run: git archive --format=tar.gz --prefix="yourfile.here-$GITHUB_REF_NAME/" -o "dist/yourfile.here-$GITHUB_REF_NAME.tar.gz" HEAD
+          git archive --format=tar.gz --prefix="yourfile.here-$GITHUB_REF_NAME/" -o "dist/yourfile.here-$GITHUB_REF_NAME.tar.gz" HEAD
 
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS
