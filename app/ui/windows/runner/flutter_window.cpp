@@ -24,6 +24,11 @@ constexpr UINT kQuitMessage = WM_APP + 0x5c;
 constexpr UINT kTrayId = 1;
 constexpr UINT kOpenCommand = 1;
 constexpr UINT kQuitCommand = 2;
+// Explorer busy, or not there yet: the icon is tried again, every few
+// seconds for a while.
+constexpr UINT_PTR kTrayTimer = 1;
+constexpr UINT kTrayRetryMs = 3000;
+constexpr int kTrayTries = 20;
 
 // Where Windows keeps the programs it starts when the person signs in.
 constexpr wchar_t kRunKey[] =
@@ -155,6 +160,9 @@ bool FlutterWindow::OnCreate() {
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   taskbar_created_ = ::RegisterWindowMessageW(L"TaskbarCreated");
+  // Run as an administrator, it still hears Explorer's, which isn't.
+  ::ChangeWindowMessageFilterEx(GetHandle(), taskbar_created_, MSGFLT_ALLOW,
+                                nullptr);
 
   // Files dragged onto the window are files to send.
   drop_ = new FileDrop(
@@ -287,7 +295,11 @@ void FlutterWindow::SetTray(bool on) {
     if (tray_ && icon.hWnd != nullptr) {
       ::Shell_NotifyIconW(NIM_DELETE, &icon);
     }
+    if (icon.hWnd != nullptr) {
+      ::KillTimer(icon.hWnd, kTrayTimer);
+    }
     tray_ = false;
+    tray_tries_ = 0;
     return;
   }
   if (icon.hWnd == nullptr) {
@@ -309,11 +321,16 @@ void FlutterWindow::SetTray(bool on) {
     return;
   }
   if (!::Shell_NotifyIconW(NIM_ADD, &icon)) {
+    if (tray_tries_ < kTrayTries) {
+      tray_tries_++;
+      ::SetTimer(icon.hWnd, kTrayTimer, kTrayRetryMs, nullptr);
+    }
     return;
   }
   icon.uVersion = NOTIFYICON_VERSION_4;
   ::Shell_NotifyIconW(NIM_SETVERSION, &icon);
   tray_ = true;
+  tray_tries_ = 0;
 }
 
 void FlutterWindow::TrayMenu(int x, int y) {
@@ -427,10 +444,12 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     }
   }
 
-  // Explorer started again: its notification area is new, without the icon.
+  // Explorer started again, or only now (the app started with Windows
+  // before it): its notification area is new, without the icon.
   if (taskbar_created_ != 0 && message == taskbar_created_) {
-    if (tray_) {
-      tray_ = false;
+    tray_ = false;
+    tray_tries_ = 0;
+    if (background_) {
       SetTray(true);
     }
     return 0;
@@ -441,16 +460,27 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       flutter_controller_->engine()->ReloadSystemFonts();
       break;
     case WM_CLOSE:
-      // In the background, closing the window only hides it; the icon in
-      // the notification area opens it again or quits.
-      if (background_ && tray_ && !quitting_) {
+      // In the background, closing the window only hides it. The icon in
+      // the notification area opens it again or quits, and so does starting
+      // the app again (main.cpp hands over to this copy), which is the way
+      // back where there's no notification area.
+      if (background_ && !quitting_) {
         ::ShowWindow(hwnd, SW_HIDE);
-        if (!note_.empty()) {
+        if (tray_ && !note_.empty()) {
           Balloon(note_);
           note_.clear();
           if (device_channel_) {
             device_channel_->InvokeMethod("noted", nullptr);
           }
+        }
+        return 0;
+      }
+      break;
+    case WM_TIMER:
+      if (wparam == kTrayTimer) {
+        ::KillTimer(hwnd, kTrayTimer);
+        if (background_ && !tray_) {
+          SetTray(true);
         }
         return 0;
       }

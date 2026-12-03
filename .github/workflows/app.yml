@@ -347,6 +347,8 @@ jobs:
           # Any title: PowerShell would pass $null as an empty one.
           $window = [Win.User]::FindWindowW('app.yourfile.here.window', [IntPtr]::Zero)
           if ($window -eq [IntPtr]::Zero) { throw "The app's window isn't there." }
+          # With Explorer, the app has its icon in the notification area; without it, starting it again is the way back.
+          Write-Host "Explorer is $(if (Get-Process -Name explorer -ErrorAction SilentlyContinue) { 'running' } else { 'not running' })."
           [void][Win.User]::PostMessageW($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
           Start-Sleep -Seconds 3
           if ($app.HasExited) { throw "Closing the window ended the app." }

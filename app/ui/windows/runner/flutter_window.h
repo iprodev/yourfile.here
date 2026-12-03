@@ -85,10 +85,13 @@ class FlutterWindow : public Win32Window {
 
   // Not shown yet, and not to be when it's ready.
   bool hidden_ = false;
-  // Closing the window hides it; the app goes on in the notification area.
+  // Closing the window hides it; the app goes on, in the notification area
+  // where there is one.
   bool background_ = false;
   bool quitting_ = false;
   bool tray_ = false;
+  // Times the icon has been tried again since it last went in.
+  int tray_tries_ = 0;
   HICON tray_icon_ = nullptr;
   // Explorer's message when it starts again: the icon is added again.
   UINT taskbar_created_ = 0;
