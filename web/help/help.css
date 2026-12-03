@@ -15,6 +15,9 @@ body.help {
   flex-direction: column;
   min-height: 100dvh;
   height: auto;
+  /* Clear of a phone's notch when it's turned sideways. */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 .help-skip {
