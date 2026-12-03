@@ -77,9 +77,12 @@ case $(uname -s) in
       echo "Inno Setup 6 (iscc) makes the setup program: https://jrsoftware.org/isdl.php" >&2
       exit 1
     fi
-    "$iscc" /Q "/DAppVersion=$version" "/DVersionNumbers=$numbers" "/DArch=$arch" \
-      "/DPayload=$(cygpath -w "$PWD/$out/yourfile.here")" "/DOutputDir=$(cygpath -w "$PWD/$out")" \
-      "/DOutputName=yourfile.here-$named-windows-$arch-setup" windows/installer.iss
+    # Git's shell turns arguments that start with / into paths; these are switches.
+    payload=$(cygpath -w "$PWD/$out/yourfile.here")
+    into=$(cygpath -w "$PWD/$out")
+    MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$iscc" "/DAppVersion=$version" "/DVersionNumbers=$numbers" \
+      "/DArch=$arch" "/DPayload=$payload" "/DOutputDir=$into" \
+      "/DOutputName=yourfile.here-$named-windows-$arch-setup" "$(cygpath -w "$PWD/windows/installer.iss")"
     ;;
   *)
     echo "The app isn't built for this system." >&2
