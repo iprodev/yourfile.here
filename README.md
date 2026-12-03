@@ -257,6 +257,7 @@ Open the app on two devices on the same Wi-Fi and they appear in each other's **
 - **Tap a device** to send files, or drop files on it. Use **Send a message** for text, like a link or a password.
 - Each device is shown with its type, such as *iPhone* or *Windows PC*.
 - The other device is asked first. Both screens show the **same six-digit code**; if the codes differ, decline. On a computer, Enter accepts and Escape declines.
+- Until the files have arrived, **Cancel** beside the device stops them. Either side can stop a transfer, and the other device is told.
 - Files from a device you paired with (below) arrive without asking; more than 2 GB at once still asks first, since a browser holds them in memory until they're saved. Turn that off in **This device → Receiving**.
 - When the files are there, the other device shows them with a preview, to **Share** or **Download**.
 - A device missing? **Don't see a device?** under the list goes through what to check, with a way to each fix.
@@ -379,7 +380,7 @@ make e2e        # end-to-end tests in Chrome
 
 For hot reload, run `npm --prefix web run dev` next to `make run`.
 
-To release: change `VERSION` (it's the version people see in **About**), commit, then `git tag v0.2.0 && git push origin v0.2.0`, or publish a release with the new tag `v0.2.0` on GitHub's Releases page, or run the Release workflow on `main` (Actions → Release → Run workflow), which tags the commit with `VERSION` itself. GitHub publishes the release with the source and the installer, the Android app (an APK per kind of phone and an AAB for Google Play; the same app runs on Android TV and Chromebooks), the app for computers (a setup program for Windows on Intel/AMD and one for Windows on Arm, a disk image for macOS, and for Linux on Intel/AMD and on Arm a folder, a .deb package and an AppImage), and checksums; servers install it with `sudo ./yourfile update`, and the apps offer it under This device, **Check for updates**. Details, configuration options and a manual install guide are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+To release: change `VERSION` (it's the version people see in **About**), commit, then `git tag v0.2.0 && git push origin v0.2.0`, or publish a release with the new tag `v0.2.0` on GitHub's Releases page, or run the Release workflow on `main` (Actions → Release → Run workflow), which tags the commit with `VERSION` itself. GitHub publishes the release with the source and the installer, the Android app (an APK per kind of phone and an AAB for Google Play; the same app runs on Android TV and Chromebooks), the app for computers (a setup program for Windows on Intel/AMD and one for Windows on Arm, a disk image for macOS, and for Linux on Intel/AMD and on Arm a folder, a .deb package and an AppImage), the command-line app (for Linux on Intel/AMD, 64-bit and 32-bit Arm and RISC-V, for macOS and for Windows, and as a Docker image, `ghcr.io/<owner>/yourfile-cli`), and checksums; servers install it with `sudo ./yourfile update`, and the apps offer it under This device, **Check for updates**. Details, configuration options and a manual install guide are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 
