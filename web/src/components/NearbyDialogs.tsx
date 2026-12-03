@@ -193,7 +193,9 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
           <p className="notice notice--alert">
             {request.error === 'tampered'
               ? t('The connection didn’t verify, so nothing was saved.')
-              : t('The connection to {name} dropped before the files finished.', { name: isolate(from) })}
+              : request.error === 'stopped'
+                ? t('{name} stopped sending before the files finished.', { name: isolate(from) })
+                : t('The connection to {name} dropped before the files finished.', { name: isolate(from) })}
           </p>
           <div className="modal__actions">
             <button className="button" onClick={nearby.dismiss}>

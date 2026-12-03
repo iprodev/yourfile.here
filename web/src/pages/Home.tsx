@@ -462,6 +462,7 @@ function NearbyTab({
                 outgoing={nearby.outgoing}
                 onFiles={nearby.sendFiles}
                 onMessage={onMessage}
+                onCancel={nearby.cancelSend}
                 onRetry={nearby.retryDirect}
                 onAllow={nearby.allowDirect}
               />

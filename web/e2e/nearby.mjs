@@ -139,6 +139,52 @@ try {
   await waitStatus(alpha, 'Beta Owl', /^Stopped before it finished\.$/, 20_000)
   ok('Enter accepts; then Escape leaves the arriving file alone, Cancel stops it, and the sender reads that it stopped')
 
+  // The sender can stop it too: while they're asked, the request goes away;
+  // as it arrives, they read that the sender stopped it. Either way the
+  // device can be sent to again straight away.
+  const cancelOn = async (page, name) => {
+    const button = await (await tileFor(page, name)).$('.device__message')
+    assert.equal(await button.evaluate((b) => b.textContent), 'Cancel')
+    await button.click()
+  }
+  await waitStatus(alpha, 'Beta Owl', /^On this network/, 15_000)
+  await (await (await tileFor(alpha, 'Beta Owl')).$('input[type=file]')).uploadFile(big.path)
+  await beta.waitForSelector('dialog.incoming[open]', { timeout: 30_000 })
+  await waitStatus(alpha, 'Beta Owl', /code \d{3} \d{3}/)
+  await cancelOn(alpha, 'Beta Owl')
+  await waitStatus(alpha, 'Beta Owl', /^On this network/, 1_000)
+  await beta.waitForSelector('dialog.incoming[open]', { hidden: true, timeout: 10_000 })
+  await (await (await tileFor(alpha, 'Beta Owl')).$('input[type=file]')).uploadFile(big.path)
+  await beta.waitForSelector('dialog.incoming[open] ::-p-text(wants to send)', { timeout: 30_000 })
+  await clickText(beta, 'Accept', 'dialog.incoming[open]')
+  await beta.waitForSelector('dialog.incoming[open] progress', { timeout: 30_000 })
+  await cancelOn(alpha, 'Beta Owl')
+  await beta.waitForSelector('dialog.incoming[open] ::-p-text(stopped sending before the files finished.)', { timeout: 10_000 })
+  assert.equal(
+    plain(await beta.$eval('dialog.incoming[open] .notice--alert', (el) => el.textContent)),
+    'Alpha Fox stopped sending before the files finished.',
+  )
+  await clickText(beta, 'Close', 'dialog.incoming[open]')
+  ok('the sender cancels: a request goes away, a file arriving says the sender stopped it')
+
+  // A connection can go quiet, so neither side sees the other close it: the
+  // one that stops says so through the server too, and the other is free at once.
+  await beta.evaluate(() => {
+    window.__close = [RTCPeerConnection.prototype.close, RTCDataChannel.prototype.close]
+    RTCPeerConnection.prototype.close = () => {}
+    RTCDataChannel.prototype.close = () => {}
+  })
+  await (await (await tileFor(alpha, 'Beta Owl')).$('input[type=file]')).uploadFile(big.path)
+  await beta.waitForSelector('dialog.incoming[open] ::-p-text(wants to send)', { timeout: 30_000 })
+  await clickText(beta, 'Accept', 'dialog.incoming[open]')
+  await beta.waitForSelector('dialog.incoming[open] progress', { timeout: 30_000 })
+  await clickText(beta, 'Cancel', 'dialog.incoming[open]')
+  await waitStatus(alpha, 'Beta Owl', /^Stopped before it finished\.$/, 3_000)
+  await beta.evaluate(() => {
+    ;[RTCPeerConnection.prototype.close, RTCDataChannel.prototype.close] = window.__close
+  })
+  ok('stopped where the connection can’t say so, the other device is told anyway')
+
   // History: what arrived in full and what was delivered, the newest first.
   // What was declined or stopped isn't in it.
   const history = async (page) => {

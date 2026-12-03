@@ -30,11 +30,14 @@ import type { Sink } from '../transfer/sinks'
 /**
  * Setup messages for one transfer. Over a connection of its own: the usual
  * offer, answer and candidates. Over an existing connection (devices
- * connected offline): which channel to open, and that it's ready.
+ * connected offline): which channel to open, and that it's ready. And, from
+ * either side, that it's over there ("gone"; see NearbySession.gone).
  */
-export type NearbySignal = (SignalData | LaneSignal | { open: number } | { ready: true }) & { sid: string }
+export type SessionSignal = SignalData | LaneSignal | { open: number } | { ready: true } | { gone: true }
+export type NearbySignal = SessionSignal & { sid: string }
 
-export type SessionError = IncomingError | 'tampered' | 'too-large'
+/** "stopped": the other device stopped it (it said so, see gone). */
+export type SessionError = IncomingError | 'tampered' | 'too-large' | 'stopped'
 
 /**
  * This device hid its local addresses, so the other device found no way to
@@ -85,6 +88,10 @@ interface ReceiverOptions extends Common {
 
 const NONCE_BYTES = 32
 const VERIFY_TIMEOUT_MS = 30_000
+// A channel that closes before the transfer finished: how long to wait for
+// the other device to say it stopped it (through the server, see gone)
+// before taking it for a broken connection.
+const GONE_WAIT_MS = 2_000
 // How often a transfer looks at which addresses its connection is using.
 const ROUTE_MS = 5_000
 
@@ -115,8 +122,15 @@ export class NearbySession {
   private dialer: LaneDialer | null = null
   private answerer: LaneAnswerer | null = null
   private ended = false
+  // Through close(): what comes for it now is answered that it's over.
+  private closed = false
+  // The other device said it's over (see gone).
+  private theyEnded = false
+  // The receiver has it all (and said so with Done).
+  private completed = false
   private readonly timer: number
   private routeTimer = 0
+  private goneTimer = 0
 
   constructor(private readonly opts: SenderOptions | ReceiverOptions) {
     if (opts.over) {
@@ -162,8 +176,16 @@ export class NearbySession {
     this.opts.signal({ sid: this.opts.sid, open: this.opts.over!.channel })
   }
 
-  handleSignal(data: SignalData | LaneSignal | { open: number } | { ready: true }): void {
-    if (isLaneSignal(data)) {
+  handleSignal(data: SessionSignal): void {
+    if (this.closed) {
+      // Over here, while the other device still tries: to bring back a
+      // connection that went quiet, say. It's told, once more, to stop.
+      if (!('gone' in data)) this.opts.signal({ sid: this.opts.sid, gone: true })
+      return
+    }
+    if ('gone' in data) {
+      this.gone()
+    } else if (isLaneSignal(data)) {
       if (this.dialer) this.dialer.handle(data)
       else if (this.answerer) this.answerer.handle(data)
       else if ('sdp' in data) this.opts.signal({ sid: this.opts.sid, lane: data.lane, refuse: true })
@@ -205,9 +227,22 @@ export class NearbySession {
     this.closeSoon(500)
   }
 
+  /**
+   * Ends it here. The other device is told (through the server, or the link
+   * of devices connected offline) unless it knows already: the connection
+   * may have gone quiet, so it wouldn't see the channel close, and would
+   * wait, or try to bring it back, for minutes.
+   */
   close(): void {
+    if (!this.closed) {
+      this.closed = true
+      const settled =
+        this.theyEnded || this.completed || this.outgoing?.phase === 'delivered' || this.outgoing?.phase === 'declined'
+      if (!settled) this.opts.signal({ sid: this.opts.sid, gone: true })
+    }
     this.ended = true
     clearTimeout(this.timer)
+    clearTimeout(this.goneTimer)
     clearInterval(this.routeTimer)
     this.outgoing?.stop()
     this.incoming?.abort()
@@ -237,8 +272,18 @@ export class NearbySession {
     dc.onclose = () => {
       const finished =
         (this.outgoing && ['delivered', 'declined'].includes(this.outgoing.phase)) || this.incoming?.done
-      if (!finished) this.fail('failed')
+      if (finished || this.ended) return
+      // The other device stopped it, and says so through the server a moment
+      // later (see gone); or the connection broke.
+      window.clearTimeout(this.goneTimer)
+      this.goneTimer = window.setTimeout(() => this.fail('failed'), GONE_WAIT_MS)
     }
+  }
+
+  /** The other device ended it: stopped or declined it, or gave up on it. */
+  private gone(): void {
+    this.theyEnded = true
+    this.fail('stopped')
   }
 
   /** Sender on a shared connection: begin once both ends of the channel are open. */
@@ -325,6 +370,7 @@ export class NearbySession {
         onOffer: (offer) => opts.onRequest(code, offer),
         onProgress: opts.onProgress,
         onDone: () => {
+          this.completed = true
           opts.onDone()
           this.closeSoon(1500)
         },
