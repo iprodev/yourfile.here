@@ -270,6 +270,17 @@ With no internet (Wi-Fi without a connection, or a phone's hotspot), devices can
 - **No Wi-Fi to share** (the Android app and the Windows app): under **Connect offline**, **Make a hotspot** has the device make a Wi-Fi network of its own, with no internet behind it, and shows a QR code the other device's camera joins it by (or its name and password, for the Wi-Fi settings). Once the other device has joined, connect the two as above; two copies of the app find each other by themselves. Android asks first for **Nearby devices** (or **Location**, before Android 13), which it requires of any app that makes a hotspot; the app never reads your location. On Windows it needs a Wi-Fi adapter that does Wi-Fi Direct. A Mac can't: macOS gives apps no way to make a Wi-Fi network.
 - A transfer that's under way when the internet drops keeps going if the two devices are on the same network, and the device stays in the list until it finishes.
 
+### A computer that's always ready to receive
+
+A home server, a NAS or a Raspberry Pi can take what your devices send, without a screen: the command-line app (each release has it for Linux on Intel/AMD, Arm and RISC-V, for macOS and for Windows, and as a Docker image). Pair it once with your devices, and it saves what they send, and turns down anyone else:
+
+```sh
+yourfile-cli pair --name "Home server"     # shows a code: type it on your phone, under Pair a device
+yourfile-cli nearby --name "Home server" --paired --out ~/Inbox
+```
+
+How to run it as a service or with Docker: [app/README.md](app/README.md).
+
 ### History
 
 The clock button at the top opens **History**: what this device sent and received, the newest first, under the day it happened, each with its files' names and size, the other device's name (or that it went by link), and the time. Only what arrived in full is in it, and a text is listed without what it said. The list is kept on the device and nowhere else. **Clear history** empties it, and **This device → Keep a history** turns it off, which also empties it.

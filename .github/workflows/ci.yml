@@ -156,6 +156,84 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
 
+  # The command-line app for each kind of computer a release has it for
+  # (tool/build-cli.sh), each started once: Linux's static programs on four
+  # kinds of processor (under QEMU where it isn't this one), one for both
+  # kinds of Mac, and Windows on Intel/AMD and on Arm.
+  cli:
+    name: Command line (${{ matrix.system }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, os: ubuntu-latest }
+          - { system: macos, os: macos-latest }
+          - { system: windows, os: windows-latest }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+          key: cli-${{ matrix.system }}
+
+      - uses: mlugg/setup-zig@v2
+        if: matrix.system == 'linux'
+        with:
+          version: 0.14.1
+
+      - uses: taiki-e/install-action@v2
+        if: matrix.system == 'linux'
+        with:
+          tool: cargo-zigbuild
+
+      - name: Build
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: app/tool/build-cli.sh "$SYSTEM" "$(cat VERSION)-dev"
+
+      - name: Each one starts
+        working-directory: app/target/cli
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          version="$(cat ../../../VERSION)-dev"
+          says() {
+            got=$("$@" --version)
+            [ "$got" = "yourfile-cli $version" ] || { echo "$* says \"$got\"" >&2; exit 1; }
+          }
+          case $SYSTEM in
+            linux)
+              sudo apt-get update && sudo apt-get install -y qemu-user
+              for kind in x64 arm64:qemu-aarch64 armv7:qemu-arm riscv64:qemu-riscv64; do
+                dir=$(mktemp -d)
+                tar -xzf "yourfile.here-cli-$version-linux-${kind%%:*}.tar.gz" -C "$dir"
+                file "$dir/yourfile-cli" | tee /dev/stderr | grep -Eq 'statically linked|static-pie linked' ||
+                  { echo "It isn't one static program." >&2; exit 1; }
+                case $kind in
+                  *:*) says "${kind#*:}" "$dir/yourfile-cli" ;;
+                  *) says "$dir/yourfile-cli"
+                     "$dir/yourfile-cli" --state "$dir/state.json" pair --list | grep -q 'Not paired' ;;
+                esac
+              done
+              ;;
+            macos)
+              tar -xzf "yourfile.here-cli-$version-macos.tar.gz"
+              kinds=$(lipo -archs yourfile-cli)
+              case $kinds in *x86_64*arm64* | *arm64*x86_64*) ;; *) echo "Not both kinds of Mac: $kinds" >&2; exit 1 ;; esac
+              says ./yourfile-cli
+              ;;
+            windows)
+              says "./yourfile.here-cli-$version-windows-x64.exe"
+              test -s "yourfile.here-cli-$version-windows-arm64.exe"
+              ;;
+          esac
+
   # Real browsers, real transfers. The suites run in parallel jobs, about as
   # long as each other, rather than one after another: the wait is the
   # slowest job's, not the sum.

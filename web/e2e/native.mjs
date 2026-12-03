@@ -206,6 +206,67 @@ async function nearbyChecks(browser, dir, big, small, message) {
 }
 
 /**
+ * A computer nobody watches: the app pairs with a browser by the code the
+ * browser shows (pair), keeps the pairing, and then (nearby --paired) saves
+ * what that browser sends without asking, and turns down one it isn't
+ * paired with.
+ */
+async function pairedChecks(browser, dir, file) {
+  const state = join(dir, 'paired', 'state.json')
+  const page = await newPage(await browser.createBrowserContext(), { name: 'Pine Fox' })
+  await page.goto(`${BASE}/#nearby`)
+  await page.click('.chip')
+  await clickText(page, 'Show a pairing code', '.settings')
+  const code = (await page.waitForSelector('.settings .big-code').then((el) => el.evaluate((n) => n.textContent))).replace(/\D/g, '')
+  // Typed as it's shown, in two halves.
+  const pairing = tool(['--state', state, 'pair', '--site', BASE, '--name', 'Home Server', `${code.slice(0, 3)} ${code.slice(3)}`])
+  assert.equal((await pairing.next((e) => e.event === 'paired')).name, 'Pine Fox')
+  assert.equal(await pairing.exited, 0)
+  await page.waitForFunction(() => document.querySelector('.settings')?.textContent.includes('Paired with \u2068Home Server\u2069'))
+  assert.deepEqual(
+    JSON.parse(readFileSync(state, 'utf8')).pairings.map((p) => p.name),
+    ['Pine Fox'],
+  )
+  const listed = tool(['--state', state, 'pair', '--list'])
+  assert.deepEqual((await listed.next((e) => e.event === 'pairings')).pairings, [{ name: 'Pine Fox' }])
+  assert.equal(await listed.exited, 0)
+  ok('the app paired with a browser by the code the browser showed, and kept the pairing')
+
+  const into = join(dir, 'paired', 'inbox')
+  const server = tool(['--state', state, 'nearby', '--site', BASE, '--name', 'Home Server', '--paired', '--out', into])
+  assert.deepEqual((await server.next((e) => e.event === 'pairings')).pairings, [{ name: 'Pine Fox' }])
+  await page.click('.app-nav__item[href="#nearby"]')
+  await waitStatus(page, 'Home Server', /Paired/)
+  await (await (await tileFor(page, 'Home Server')).$('input[type=file]')).uploadFile(file.path)
+  const asked = await server.next((e) => e.event === 'request')
+  assert.equal(asked.paired, true)
+  await server.next((e) => e.event === 'done' && e.sid === asked.sid)
+  assert.deepEqual(tree(into), [[file.name, file.sha]])
+  await waitStatus(page, 'Home Server', /^Sent$/)
+  ok('nearby --paired saved what the paired browser sent, without asking')
+
+  const stranger = await newPage(await browser.createBrowserContext(), { name: 'Odd Crow' })
+  await stranger.goto(`${BASE}/#nearby`)
+  await (await (await tileFor(stranger, 'Home Server')).$('input[type=file]')).uploadFile(file.path)
+  const other = await server.next((e) => e.event === 'request' && e.sid !== asked.sid)
+  assert.equal(other.paired, false)
+  await server.next((e) => e.event === 'declined' && e.sid === other.sid)
+  await waitStatus(stranger, 'Home Server', /declined/)
+  assert.deepEqual(tree(into), [[file.name, file.sha]])
+  ok('and turned down a browser it isn’t paired with')
+
+  server.kill()
+  await server.exited
+  const forget = tool(['--state', state, 'pair', '--forget', 'pine fox'])
+  assert.equal((await forget.next((e) => e.event === 'forgotten')).count, 1)
+  assert.equal(await forget.exited, 0)
+  assert.deepEqual(JSON.parse(readFileSync(state, 'utf8')).pairings, [])
+  ok('and forgets a pairing when told')
+  await page.close()
+  await stranger.close()
+}
+
+/**
  * Connect offline: the app and a browser find each other by the codes they
  * show, with no server between them, whichever of the two invites. The
  * browser reads the app's code from a photo of it.
@@ -860,6 +921,7 @@ try {
   ok('the app sent files, folders and a message to another app')
 
   await nearbyChecks(browser, dir, big, inTrip[0], message)
+  await pairedChecks(browser, dir, inTrip[0])
   if (process.env.FORCE_RELAY === '1') console.log('  --  two apps on one network skipped: they never use the relay')
   else await directChecks(dir, big, inTrip[0])
   if (process.env.FORCE_RELAY === '1') console.log('  --  Connect offline skipped: it never uses the relay')

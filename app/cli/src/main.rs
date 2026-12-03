@@ -4,6 +4,12 @@
 //!
 //! `--json` prints one JSON object per line instead of text, for scripts and
 //! the end-to-end checks (web/e2e/native.mjs).
+//!
+//! `pair` pairs it with another device, kept between runs (state.rs), and
+//! `nearby --paired` then saves what paired devices send without asking and
+//! turns down the rest: a computer nobody watches, always ready to receive.
+
+mod state;
 
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
@@ -24,14 +30,22 @@ use yourfile_core::offline::{CodeProblem, JoinError, OfflineEvent, OfflineLink};
 use yourfile_core::receive::{ReceiveError, ReceiveEvent, WaitingFor, receive};
 use yourfile_core::share::{PeerPhase, ShareError, ShareEvent, share};
 
+use crate::state::State;
+
 /// How long to wait for another app the server lists to be found on the
 /// network as well, before sending to it through the server.
 const FIND_DIRECT: Duration = Duration::from_secs(4);
 
+/// The release's version when it's built for one (tool/build-cli.sh), else the crate's.
+const VERSION: &str = match option_env!("YOURFILE_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 #[derive(Parser)]
 #[command(
     name = "yourfile-cli",
-    version,
+    version = VERSION,
     about = "Send files with a yourfile.here link, receive what a link offers, or send to and receive from devices nearby"
 )]
 struct Cli {
@@ -62,6 +76,10 @@ struct Cli {
     /// (everything goes through it, never directly).
     #[arg(long, global = true, default_value = "alongside")]
     relay_use: String,
+    /// The file the devices it's paired with are kept in: else YOURFILE_STATE,
+    /// or yourfile.here/cli.json in your settings folder.
+    #[arg(long, global = true)]
+    state: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
@@ -132,6 +150,28 @@ enum Command {
         /// where the two don't see each other by themselves.
         #[arg(long)]
         find: Option<String>,
+        /// Save what the devices it's paired with send, without asking, and
+        /// turn down everything else: for a computer nobody watches.
+        #[arg(long, conflicts_with = "yes")]
+        paired: bool,
+    },
+    /// Pairs this device with another, so the two find each other on any
+    /// network: give the six-digit code the other shows (under Pair a
+    /// device), or none, to show one to type there.
+    Pair {
+        /// The code the other device shows.
+        code: Option<String>,
+        /// This device's name, as the other sees it.
+        #[arg(long, default_value = "Terminal")]
+        name: String,
+        #[arg(long, default_value = "https://yourfile.here")]
+        site: String,
+        /// List the devices it's paired with, instead.
+        #[arg(long, conflicts_with_all = ["code", "forget"])]
+        list: bool,
+        /// Forget the pairing with the device of this name, or "all".
+        #[arg(long, conflicts_with = "code")]
+        forget: Option<String>,
     },
     /// Connect offline: two devices on one Wi-Fi or hotspot, without the
     /// server. Prints an invitation and reads the other device's answer on
@@ -185,6 +225,7 @@ async fn main() -> ExitCode {
         }
     };
     set_own_relay(own.clone());
+    let state = cli.state.clone().or_else(state::default_path);
     match cli.command {
         Command::RelayCheck { site } => {
             let Some(relay) = own else {
@@ -231,10 +272,15 @@ async fn main() -> ExitCode {
             p2p_port,
             to_addr,
             find,
+            paired,
         } => {
             if let Some(port) = p2p_port {
                 yourfile_core::net::p2p::set_port(port);
             }
+            let kept = match load_state(&out, state.as_deref(), paired) {
+                Ok(kept) => kept,
+                Err(code) => return code,
+            };
             let sending = match to {
                 Some(to) => match offer_of(&out, paths, text) {
                     Ok((offer, files)) => Some((to, offer, files)),
@@ -242,8 +288,23 @@ async fn main() -> ExitCode {
                 },
                 None => None,
             };
-            be_nearby(&out, &site, name, room, sending, to_addr, find, dir, yes, once).await
+            let answer = if paired {
+                Answer::Paired
+            } else if yes {
+                Answer::Yes
+            } else {
+                Answer::Ask
+            };
+            let me = me(name, kept.keys());
+            be_nearby(&out, &site, me, room, sending, to_addr, find, dir, answer, once).await
         }
+        Command::Pair {
+            code,
+            name,
+            site,
+            list,
+            forget,
+        } => pair(&out, state, code, name, &site, list, forget).await,
         Command::Offline {
             paths,
             join,
@@ -323,18 +384,18 @@ fn offer_of(out: &Out, paths: Vec<PathBuf>, text: Option<String>) -> Result<(Off
 async fn be_nearby(
     out: &Out,
     site: &str,
-    name: String,
+    me: Me,
     room: Option<String>,
     mut sending: Option<(String, Offer, Arc<DiskFiles>)>,
     at: Option<std::net::SocketAddr>,
     find: Option<String>,
     dir: PathBuf,
-    yes: bool,
+    answer: Answer,
     once: bool,
 ) -> ExitCode {
     let leave_after_sending = sending.is_some();
     let (events, mut rx) = mpsc::unbounded_channel();
-    let near = nearby(site, me(name), events);
+    let near = nearby(site, me, events);
     // Each transfer that arrives, and the folder it's saved through.
     let mut sinks: std::collections::HashMap<String, yourfile_core::files::SharedSink> = Default::default();
     let mut sent: Option<String> = None;
@@ -343,9 +404,9 @@ async fn be_nearby(
     } else {
         ExitCode::SUCCESS
     };
-    // With --json and without --yes, a script answers each request on stdin:
-    // "accept <sid>" or "decline <sid>".
-    let mut answered = if out.json && !yes {
+    // With --json, unless they're answered by themselves, a script answers
+    // each request on stdin: "accept <sid>" or "decline <sid>".
+    let mut answered = if out.json && answer == Answer::Ask {
         stdin_lines()
     } else {
         mpsc::unbounded_channel().1
@@ -433,13 +494,24 @@ async fn be_nearby(
                     paired,
                 }) => {
                     show_request(out, &sid, &from, &name, &sas, &offer, paired);
-                    if offer.files.is_empty() || (out.json && !yes) {
+                    if offer.files.is_empty() {
                         continue;
                     }
-                    if yes || ask("Save it? [y/N] ").await {
-                        accept(out, &near, &sid, &dir, &mut sinks);
-                    } else {
-                        near.decline(&sid);
+                    match answer {
+                        // Only from a device it's paired with, as the server
+                        // or the other app's key says (the core's `paired`).
+                        Answer::Paired if paired => accept(out, &near, &sid, &dir, &mut sinks),
+                        Answer::Paired => {
+                            near.decline(&sid);
+                            out.event(
+                                json!({"event": "declined", "sid": sid}),
+                                "Turned down: not from a device this one is paired with.",
+                            );
+                        }
+                        Answer::Yes => accept(out, &near, &sid, &dir, &mut sinks),
+                        Answer::Ask if out.json => {}
+                        Answer::Ask if ask("Save it? [y/N] ").await => accept(out, &near, &sid, &dir, &mut sinks),
+                        Answer::Ask => near.decline(&sid),
                     }
                 }
                 Some(NearbyEvent::RelayForApps(states)) => show_relays(out, &states),
@@ -661,7 +733,7 @@ async fn be_offline(
     dir: PathBuf,
     yes: bool,
 ) -> ExitCode {
-    let me = me(name);
+    let me = me(name, Vec::new());
     let leave_after_sending = sending.is_some();
     let (events, mut rx) = mpsc::unbounded_channel();
     let made = match &join {
@@ -779,7 +851,211 @@ async fn be_offline(
     exit
 }
 
-fn me(name: String) -> Me {
+/// How nearby mode answers what's offered.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    /// Asks: on the terminal, or a script on stdin (--json).
+    Ask,
+    /// Takes everything (--yes).
+    Yes,
+    /// Takes what paired devices send, and turns down the rest (--paired).
+    Paired,
+}
+
+/// The pairings kept between runs; a file that can't be read stops a run
+/// that needs them (--paired), and is only said otherwise.
+fn load_state(out: &Out, path: Option<&std::path::Path>, needed: bool) -> Result<State, ExitCode> {
+    let Some(path) = path else {
+        if needed {
+            out.error(
+                "state",
+                "There's nowhere the pairings are kept: give the file with --state.",
+            );
+            return Err(ExitCode::from(2));
+        }
+        return Ok(State::default());
+    };
+    match State::load(path) {
+        Ok(kept) => {
+            if needed {
+                let names: Vec<&str> = kept.pairings.iter().map(|p| p.name.as_str()).collect();
+                let text = if names.is_empty() {
+                    "Not paired with any device yet: pair one first (yourfile-cli pair).".to_string()
+                } else {
+                    format!(
+                        "Saving what {} send{}, without asking.",
+                        names.join(", "),
+                        if names.len() == 1 { "s" } else { "" }
+                    )
+                };
+                out.event(json!({"event": "pairings", "pairings": pairings_json(&kept)}), &text);
+            }
+            Ok(kept)
+        }
+        Err(e) if needed => {
+            out.error(
+                "state",
+                &format!("Couldn't read the pairings in {}: {e}", path.display()),
+            );
+            Err(ExitCode::FAILURE)
+        }
+        Err(e) => {
+            out.error(
+                "state",
+                &format!(
+                    "Couldn't read the pairings in {} ({e}): going on without them.",
+                    path.display()
+                ),
+            );
+            Ok(State::default())
+        }
+    }
+}
+
+/// The devices it's paired with, by name (a pairing's key stays in the file).
+fn pairings_json(kept: &State) -> Vec<Value> {
+    kept.pairings.iter().map(|p| json!({"name": p.name})).collect()
+}
+
+/// A pairing code as typed: six digits, in Persian or Arabic ones too, with
+/// spaces or a dash between them as it's shown.
+fn pairing_code(typed: &str) -> Option<String> {
+    let mut digits = String::new();
+    for c in typed.trim().chars() {
+        let digit = match c {
+            '0'..='9' => c as u32 - '0' as u32,
+            '\u{06f0}'..='\u{06f9}' => c as u32 - 0x06f0,
+            '\u{0660}'..='\u{0669}' => c as u32 - 0x0660,
+            ' ' | '-' | '\u{00a0}' => continue,
+            _ => return None,
+        };
+        digits.push(char::from_digit(digit, 10)?);
+    }
+    (digits.len() == 6).then_some(digits)
+}
+
+/// Pairs with another device, and keeps the pairing; or lists or forgets them.
+#[allow(clippy::too_many_arguments)]
+async fn pair(
+    out: &Out,
+    state: Option<PathBuf>,
+    code: Option<String>,
+    name: String,
+    site: &str,
+    list: bool,
+    forget: Option<String>,
+) -> ExitCode {
+    let Some(path) = state else {
+        out.error(
+            "state",
+            "There's nowhere to keep the pairing: give a file with --state.",
+        );
+        return ExitCode::from(2);
+    };
+    let mut kept = match State::load(&path) {
+        Ok(kept) => kept,
+        Err(e) => {
+            out.error(
+                "state",
+                &format!("Couldn't read the pairings in {}: {e}", path.display()),
+            );
+            return ExitCode::FAILURE;
+        }
+    };
+    if list {
+        let names: Vec<&str> = kept.pairings.iter().map(|p| p.name.as_str()).collect();
+        let text = if names.is_empty() {
+            "Not paired with any device.".to_string()
+        } else {
+            format!("Paired with {}.", names.join(", "))
+        };
+        out.event(json!({"event": "pairings", "pairings": pairings_json(&kept)}), &text);
+        return ExitCode::SUCCESS;
+    }
+    if let Some(which) = forget {
+        let gone = kept.forget(&which);
+        if gone == 0 {
+            out.error("not-paired", &format!("Not paired with a device called {which}."));
+            return ExitCode::FAILURE;
+        }
+        if let Err(e) = kept.save(&path) {
+            out.error(
+                "state",
+                &format!("Couldn't save the pairings in {}: {e}", path.display()),
+            );
+            return ExitCode::FAILURE;
+        }
+        out.event(
+            json!({"event": "forgotten", "count": gone}),
+            &format!("Forgot {gone} pairing{}.", if gone == 1 { "" } else { "s" }),
+        );
+        return ExitCode::SUCCESS;
+    }
+    let code = match code.as_deref().map(pairing_code) {
+        Some(None) => {
+            out.error("code", "A pairing code is six digits.");
+            return ExitCode::from(2);
+        }
+        Some(code) => code,
+        None => None,
+    };
+    let (events, mut rx) = mpsc::unbounded_channel();
+    let near = nearby(site, me(name, kept.keys()), events);
+    let mut asked = false;
+    let result = loop {
+        tokio::select! {
+            event = rx.recv() => match event {
+                None => break ExitCode::FAILURE,
+                Some(NearbyEvent::Status(Status::Online)) if !asked => {
+                    asked = true;
+                    match &code {
+                        Some(code) => near.pair_join(code),
+                        None => near.pair_start(),
+                    }
+                }
+                Some(NearbyEvent::Status(Status::Offline)) => {
+                    out.event(json!({"event": "status", "status": "offline"}), "Can't reach the server; trying again.")
+                }
+                Some(NearbyEvent::PairCode { code, expires_in }) => {
+                    let shown = if code.len() == 6 { format!("{} {}", &code[..3], &code[3..]) } else { code.clone() };
+                    out.event(
+                        json!({"event": "pair-code", "code": code, "expiresIn": expires_in}),
+                        &format!(
+                            "On the other device, under Pair a device, type {shown}. It works for {} minutes.",
+                            expires_in.div_ceil(60)
+                        ),
+                    );
+                }
+                Some(NearbyEvent::Paired { key, name: with }) => {
+                    kept.add(key, with.clone());
+                    if let Err(e) = kept.save(&path) {
+                        out.error("state", &format!("Couldn't save the pairing in {}: {e}", path.display()));
+                        break ExitCode::FAILURE;
+                    }
+                    out.event(json!({"event": "paired", "name": with}), &format!("Paired with {with}."));
+                    break ExitCode::SUCCESS;
+                }
+                Some(NearbyEvent::PairError(reason)) => {
+                    out.error("pair", &format!("Couldn't pair: {reason}"));
+                    break ExitCode::FAILURE;
+                }
+                _ => {}
+            },
+            _ = tokio::signal::ctrl_c() => {
+                if code.is_none() {
+                    near.pair_cancel();
+                }
+                break ExitCode::FAILURE;
+            }
+        }
+    };
+    drop(near);
+    // A moment for the goodbye to leave.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    result
+}
+
+fn me(name: String, pair_keys: Vec<String>) -> Me {
     Me {
         name,
         device: "desktop".into(),
@@ -789,7 +1065,7 @@ fn me(name: String) -> Me {
             _ => "linux",
         }
         .into(),
-        pair_keys: Vec::new(),
+        pair_keys,
     }
 }
 
@@ -1082,6 +1358,20 @@ fn line(text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pairing_codes_as_typed() {
+        assert_eq!(pairing_code("123456").as_deref(), Some("123456"));
+        assert_eq!(pairing_code(" 123 456 ").as_deref(), Some("123456"));
+        assert_eq!(pairing_code("123-456").as_deref(), Some("123456"));
+        // Persian and Arabic digits, as a phone's keyboard may type them.
+        assert_eq!(pairing_code("۱۲۳۴۵۶").as_deref(), Some("123456"));
+        assert_eq!(pairing_code("١٢٣٤٥٦").as_deref(), Some("123456"));
+        assert_eq!(pairing_code("12345"), None);
+        assert_eq!(pairing_code("1234567"), None);
+        assert_eq!(pairing_code("12a456"), None);
+        assert_eq!(pairing_code(""), None);
+    }
 
     fn transfer(phase: Phase, direct: bool, relayed: bool) -> Transfer {
         Transfer {

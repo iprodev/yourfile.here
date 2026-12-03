@@ -350,10 +350,111 @@ jobs:
           gh release upload "$TAG" $(ls yourfile.here-*-setup.exe yourfile.here-*.dmg yourfile.here-*.tar.gz \
             yourfile.here-*.deb yourfile.here-*.AppImage 2>/dev/null) --clobber --repo "$GITHUB_REPOSITORY"
 
+  # The command-line app, for computers without a screen too (a home server,
+  # a NAS, a Raspberry Pi): static programs for Linux on four kinds of
+  # processor, one program for both kinds of Mac, and Windows on Intel/AMD
+  # and on Arm (tool/build-cli.sh).
+  cli:
+    needs: release
+    name: Command line (${{ matrix.system }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, os: ubuntu-latest }
+          - { system: macos, os: macos-latest }
+          - { system: windows, os: windows-latest }
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+
+      - uses: mlugg/setup-zig@v2
+        if: matrix.system == 'linux'
+        with:
+          version: 0.14.1
+
+      - uses: taiki-e/install-action@v2
+        if: matrix.system == 'linux'
+        with:
+          tool: cargo-zigbuild
+
+      - name: Build
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: app/tool/build-cli.sh "$SYSTEM" "${TAG#v}"
+
+      - name: Add them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" app/target/cli/* --clobber --repo "$GITHUB_REPOSITORY"
+
+  # The same as an image for Docker (a NAS's, say), for each kind of Linux
+  # processor, from the programs above: ghcr.io/<owner>/yourfile-cli, tagged
+  # with the version and "latest" (the newest release, pre-releases too, as
+  # the apps from GitHub see them). GitHub keeps a new image private until
+  # it's made public in the package's settings.
+  cli-image:
+    needs: [release, cli]
+    name: Command line image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+
+      # Docker names arm64 "arm64" or "arm64v8", and 32-bit Arm "armv7".
+      - name: The programs, by Docker's names for each kind
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${TAG#v}
+          cd app/cli
+          for kind in x64:amd64 arm64:arm64 arm64:arm64v8 armv7:armv7 riscv64:riscv64; do
+            mkdir -p "bin/${kind#*:}"
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --pattern "yourfile.here-cli-$version-linux-${kind%%:*}.tar.gz" --output - | tar -xz -C "bin/${kind#*:}"
+          done
+          ls -lR bin
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          image="ghcr.io/${OWNER,,}/yourfile-cli"
+          version=${TAG#v}
+          docker buildx build --platform linux/amd64,linux/arm64,linux/arm/v7,linux/riscv64 \
+            --tag "$image:$version" --tag "$image:latest" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$version" \
+            --label "org.opencontainers.image.description=yourfile.here from a terminal: always ready to receive from paired devices" \
+            --push app/cli
+
   # The checksums of everything the release ends up with, written once more
   # when the jobs above are through (whichever of them made it).
   checksums:
-    needs: [release, android, desktop]
+    needs: [release, android, desktop, cli]
     if: ${{ always() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
