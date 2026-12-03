@@ -171,7 +171,7 @@ const PIECE_BYTES = 16 * 1024 * 1024
  * Making it from all the chunks at the end would hold every byte twice for a
  * moment, which on a phone is what runs out of memory.
  */
-function memorySink(files: FileEntry[]): Sink {
+export function memorySink(files: FileEntry[]): Sink {
   const zippable = files.length > 1 && totalSize(files) <= ZIP_LIMIT
   const kept: File[] = []
   // Where each sits, for a ZIP that keeps the folders.

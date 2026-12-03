@@ -128,6 +128,10 @@ enum Command {
         /// than where it says it is: one behind a port forward, or a simulated path.
         #[arg(long)]
         to_addr: Option<std::net::SocketAddr>,
+        /// Find another app at this address on the network (192.168.1.20, say),
+        /// where the two don't see each other by themselves.
+        #[arg(long)]
+        find: Option<String>,
     },
     /// Connect offline: two devices on one Wi-Fi or hotspot, without the
     /// server. Prints an invitation and reads the other device's answer on
@@ -226,6 +230,7 @@ async fn main() -> ExitCode {
             site,
             p2p_port,
             to_addr,
+            find,
         } => {
             if let Some(port) = p2p_port {
                 yourfile_core::net::p2p::set_port(port);
@@ -237,7 +242,7 @@ async fn main() -> ExitCode {
                 },
                 None => None,
             };
-            be_nearby(&out, &site, name, room, sending, to_addr, dir, yes, once).await
+            be_nearby(&out, &site, name, room, sending, to_addr, find, dir, yes, once).await
         }
         Command::Offline {
             paths,
@@ -322,6 +327,7 @@ async fn be_nearby(
     room: Option<String>,
     mut sending: Option<(String, Offer, Arc<DiskFiles>)>,
     at: Option<std::net::SocketAddr>,
+    find: Option<String>,
     dir: PathBuf,
     yes: bool,
     once: bool,
@@ -352,6 +358,24 @@ async fn be_nearby(
     let mut in_sight: Vec<Peer> = Vec::new();
     // Which way each transfer went, told when it ends.
     let mut ways: std::collections::HashMap<String, Way> = Default::default();
+    if let Some(address) = find {
+        match near.find_at(&address).await {
+            Ok(name) => out.event(
+                json!({"event": "found", "address": address, "name": name}),
+                &format!("Found {name} at {address}."),
+            ),
+            Err(problem) => {
+                use yourfile_core::net::beacon::FindProblem;
+                let why = match problem {
+                    FindProblem::NotAnAddress => "that isn't an address",
+                    FindProblem::NotLocal => "that address isn't on this network",
+                    FindProblem::NoAnswer => "nothing answered there",
+                    FindProblem::Unavailable => "finding by address isn't on here",
+                };
+                out.error("find", &format!("Couldn't find a device at {address}: {why}."));
+            }
+        }
+    }
     loop {
         if let Some((to, ..)) = &sending
             && let Some(peer) = in_sight.iter().find(|p| p.name.eq_ignore_ascii_case(to))
@@ -379,7 +403,14 @@ async fn be_nearby(
                         if room == "new" { near.room_create() } else { near.room_join(room) }
                     }
                 }
-                Some(NearbyEvent::Welcome { id }) => out.event(json!({"event": "me", "id": id}), ""),
+                Some(NearbyEvent::Welcome { id }) => {
+                    let addresses = near.addresses();
+                    let text = match addresses.first() {
+                        Some(address) => format!("Others can find this device at {address}."),
+                        None => String::new(),
+                    };
+                    out.event(json!({"event": "me", "id": id, "addresses": addresses}), &text);
+                }
                 Some(NearbyEvent::Peers(peers)) => {
                     let list: Vec<Value> = peers.iter().map(peer_json).collect();
                     let names: Vec<String> = peers.iter().map(|p| p.name.clone()).collect();
@@ -393,8 +424,15 @@ async fn be_nearby(
                 ),
                 Some(NearbyEvent::RoomError(reason)) => out.error("room", &format!("Couldn't join the room ({reason}).")),
                 Some(NearbyEvent::PairCode { .. } | NearbyEvent::Paired { .. } | NearbyEvent::PairError(_)) => {}
-                Some(NearbyEvent::Request { sid, from, name, code: sas, offer }) => {
-                    show_request(out, &sid, &from, &name, &sas, &offer);
+                Some(NearbyEvent::Request {
+                    sid,
+                    from,
+                    name,
+                    code: sas,
+                    offer,
+                    paired,
+                }) => {
+                    show_request(out, &sid, &from, &name, &sas, &offer, paired);
                     if offer.files.is_empty() || (out.json && !yes) {
                         continue;
                     }
@@ -445,14 +483,14 @@ async fn be_nearby(
     code
 }
 
-fn show_request(out: &Out, sid: &str, from: &str, name: &str, sas: &str, offer: &Offer) {
+fn show_request(out: &Out, sid: &str, from: &str, name: &str, sas: &str, offer: &Offer, paired: bool) {
     let files: Vec<Value> = offer
         .files
         .iter()
         .map(|f| json!({"name": f.name, "size": f.size, "type": f.mime}))
         .collect();
     out.event(
-        json!({"event": "request", "sid": sid, "from": from, "name": name, "code": sas, "files": files, "text": offer.text}),
+        json!({"event": "request", "sid": sid, "from": from, "name": name, "code": sas, "files": files, "text": offer.text, "paired": paired}),
         &format!(
             "{} wants to send this. The code on both screens should be {sas}.",
             if name.is_empty() { "A nearby device" } else { name }
@@ -684,7 +722,7 @@ async fn be_offline(
                     }
                 }
                 Some(OfflineEvent::Request { sid, name, code: sas, offer }) => {
-                    show_request(out, &sid, "offline", &name, &sas, &offer);
+                    show_request(out, &sid, "offline", &name, &sas, &offer, false);
                     if offer.files.is_empty() || (out.json && !yes) {
                         continue;
                     }

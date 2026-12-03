@@ -155,6 +155,13 @@ class NearbyPage extends StatelessWidget {
             body: t('Everyone in a room sees each other, wherever they are.'),
             onTap: () => showSheet<void>(context, _RoomSheet(nearby: nearby)),
           ),
+          const SizedBox(height: 10),
+          _Row(
+            icon: Icons.lan_outlined,
+            title: t('Add a device by address'),
+            body: t('For a device on this network that doesn’t show up by itself'),
+            onTap: () => showSheet<void>(context, AddressSheet(nearby: nearby)),
+          ),
         ],
       );
     },
@@ -494,6 +501,130 @@ class _PairSheetState extends State<_PairSheet> {
   );
 
   String _pairError() => t('That code can’t be used. Ask for a new one.');
+}
+
+/// Another device by its address, for a network where the two don't see
+/// each other by themselves (a Wi-Fi that keeps devices apart, say). The
+/// addresses found before are there to tap again, or forget.
+class AddressSheet extends StatefulWidget {
+  const AddressSheet({super.key, required this.nearby});
+
+  final NearbyController nearby;
+
+  @override
+  State<AddressSheet> createState() => _AddressSheetState();
+}
+
+class _AddressSheetState extends State<AddressSheet> {
+  final _address = TextEditingController();
+  bool _looking = false;
+  AddressProblem? _problem;
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  Future<void> _find([String? again]) async {
+    if (again != null) _address.text = again;
+    final typed = _address.text;
+    if (typed.trim().isEmpty || _looking) return;
+    setState(() {
+      _looking = true;
+      _problem = null;
+    });
+    try {
+      final name = await widget.nearby.findAt(typed);
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.of(context).pop();
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(t('Found {name}.', {'name': isolate(name.isEmpty ? t('A nearby device') : name)}))));
+    } on AddressProblem catch (problem) {
+      if (mounted) {
+        setState(() {
+          _looking = false;
+          _problem = problem;
+        });
+      }
+    }
+  }
+
+  String _why(AddressProblem problem) => switch (problem) {
+    AddressProblem.notAnAddress => t('That isn’t an address. One looks like 192.168.1.20.'),
+    AddressProblem.notLocal => t('That address isn’t on this network. Both devices need to be on the same Wi-Fi.'),
+    AddressProblem.noAnswer => t('Nothing answered there. Is the yourfile.here app open on that device, on the same Wi-Fi?'),
+    AddressProblem.unavailable => t('Finding devices by address doesn’t work on this device right now.'),
+  };
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.nearby,
+    builder: (context, _) {
+      final p = Palette.of(context);
+      final nearby = widget.nearby;
+      final body = type(15, 450, color: p.inkSoft, height: 1.4);
+      final mine = nearby.myAddresses();
+      return Sheet(
+        title: t('Add a device by address'),
+        children: [
+          Text(
+            t('The other device needs the yourfile.here app, not the website. Its address is on its This device page.'),
+            style: body,
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _address,
+            autofocus: true,
+            keyboardType: TextInputType.url,
+            textDirection: TextDirection.ltr,
+            autocorrect: false,
+            enableSuggestions: false,
+            style: type(18, 600, color: p.ink),
+            decoration: fieldDecoration(context, hint: '192.168.1.20', error: _problem == null ? null : _why(_problem!)),
+            onChanged: (_) => setState(() => _problem = null),
+            onSubmitted: (_) => _find(),
+          ),
+          const SizedBox(height: 12),
+          Pill(
+            _looking ? t('Looking…') : t('Find'),
+            kind: PillKind.solid,
+            onPressed: _looking || _address.text.trim().isEmpty ? null : _find,
+          ),
+          if (nearby.addresses.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            Text(t('Found before'), style: type(15, 650, color: p.ink)),
+            const SizedBox(height: 4),
+            for (final address in nearby.addresses)
+              Row(
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton(
+                        onPressed: _looking ? null : () => _find(address),
+                        child: Text(address, textDirection: TextDirection.ltr, style: type(15.5, 650, color: p.accent)),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: t('Forget'),
+                    onPressed: () => nearby.forgetAddress(address),
+                    icon: Icon(Icons.close, size: 20, color: p.inkFaint),
+                  ),
+                ],
+              ),
+          ],
+          if (mine.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(t('This device’s address: {address}', {'address': ltr(mine.first)}), style: body),
+          ],
+        ],
+      );
+    },
+  );
 }
 
 /// A room: everyone who enters its code sees each other, wherever they are.

@@ -24,6 +24,7 @@ use crate::codec::Plain;
 use crate::direct::{self, DirectStart, Way};
 use crate::frame::{ACCEPT_PARTS, COMMIT, REVEAL, frame};
 use crate::net::addresses::{fingerprint_of, without_own_addresses};
+use crate::net::beacon::{self, Beacon, FindProblem, Target};
 use crate::net::ice::{self, IceConfig};
 use crate::net::lanes::{self, LaneEvent, Lanes};
 use crate::net::mdns::{Announce, Found, Mdns, MdnsEvent};
@@ -51,6 +52,10 @@ const TICK: Duration = Duration::from_secs(1);
 const LINGER: Duration = Duration::from_millis(1500);
 /// Transfers at once, both ways: more than that and a new one from outside isn't answered.
 const MAX_TRANSFERS: usize = 16;
+/// Apps found by address (net/beacon.rs): asked again this often, and no
+/// longer shown after this long without a word.
+const BEACON_TICK: Duration = Duration::from_secs(25);
+const BEACON_QUIET: Duration = Duration::from_secs(80);
 
 /// Whether nearby mode also has an endpoint of its own for other apps
 /// (net/p2p.rs): it finds them on the network by itself (mDNS), and sends to
@@ -133,6 +138,9 @@ pub struct Peer {
     pub direct: bool,
     /// Its endpoint's key, if it's an app with one (net/p2p.rs).
     pub p2p: Option<String>,
+    /// That key is the one the server gives for this device (not one found on
+    /// the network for a device with the same tag).
+    pub listed_key: bool,
 }
 
 impl Peer {
@@ -144,6 +152,10 @@ impl Peer {
     fn of(value: &Value) -> Option<Peer> {
         let text = |key: &str| value[key].as_str().unwrap_or_default().to_string();
         let id = text("id");
+        let p2p = value["p2p"]
+            .as_str()
+            .filter(|id| endpoint_id(id))
+            .map(str::to_ascii_lowercase);
         (!id.is_empty()).then(|| Peer {
             id,
             name: text("name"),
@@ -157,10 +169,8 @@ impl Peer {
             room: text("room"),
             speaks: Speaks::of(value),
             direct: false,
-            p2p: value["p2p"]
-                .as_str()
-                .filter(|id| endpoint_id(id))
-                .map(str::to_ascii_lowercase),
+            listed_key: p2p.is_some(),
+            p2p,
         })
     }
 
@@ -177,8 +187,31 @@ impl Peer {
             speaks: found.speaks.clone(),
             direct: true,
             p2p: Some(found.id.clone()),
+            listed_key: false,
         }
     }
+}
+
+/// Which device an endpoint's key is, among those shown: the server's id
+/// for it and its name, vouched for when the server gave that key itself.
+fn known(shown: &[Peer], id: &str) -> direct::Known {
+    match shown.iter().find(|p| p.p2p.as_deref() == Some(id)) {
+        Some(p) => direct::Known {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            vouched: p.listed_key,
+        },
+        None => direct::Known {
+            id: format!("direct-{}", &id[..id.len().min(16)]),
+            name: String::new(),
+            vouched: false,
+        },
+    }
+}
+
+/// Whether the server lists the device with this id as paired with this one.
+fn paired_with(shown: &[Peer], id: &str) -> bool {
+    shown.iter().any(|p| p.id == id && p.via.iter().any(|v| v == "paired"))
 }
 
 /// Whether it's an endpoint's key as the protocol writes one: 64 hex digits.
@@ -316,6 +349,11 @@ pub enum NearbyEvent {
         name: String,
         code: String,
         offer: Offer,
+        /// It's a device this one is paired with, as the server says, and it's
+        /// that device sending: through the server, or with the key the server
+        /// gives for it. Never from a name, or from what a device announces on
+        /// the network, which anyone can.
+        paired: bool,
     },
     Transfer(Transfer),
     /// How this app stands with the site's relay for apps: told when it changes.
@@ -325,6 +363,8 @@ pub enum NearbyEvent {
 /// Nearby mode, running. Dropping it leaves.
 pub struct Nearby {
     inputs: mpsc::UnboundedSender<In>,
+    /// The port this app answers on for finding it by address (net/beacon.rs), while it does.
+    beacon_port: Arc<Mutex<Option<u16>>>,
 }
 
 impl Nearby {
@@ -396,6 +436,32 @@ impl Nearby {
         self.tell(Command::Say(json!({ "type": "room-leave" })));
     }
 
+    /// Finds another app at an address someone typed (net/beacon.rs): it's
+    /// shown with the others from then on, as long as it answers. Gives its name.
+    pub fn find_at(&self, address: &str) -> impl Future<Output = Result<String, FindProblem>> + Send + 'static {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.tell(Command::FindAt(address.to_string(), tx));
+        async move { rx.await.unwrap_or(Err(FindProblem::Unavailable)) }
+    }
+
+    /// Keeps asking at these addresses (ones found before, kept by the app), in
+    /// place of the ones before: the devices there are shown while they answer.
+    pub fn ask_at(&self, addresses: Vec<String>) {
+        self.tell(Command::AskAt(addresses));
+    }
+
+    /// This device's addresses, as another app's person would type them to
+    /// find it; none while it can't be found that way.
+    pub fn addresses(&self) -> Vec<String> {
+        let Some(port) = *self.beacon_port.lock().unwrap() else {
+            return Vec::new();
+        };
+        beacon::own_addresses()
+            .into_iter()
+            .map(|ip| beacon::written(ip, port))
+            .collect()
+    }
+
     fn tell(&self, command: Command) {
         let _ = self.inputs.send(In::Do(command));
     }
@@ -410,6 +476,7 @@ impl Drop for Nearby {
 /// Joins the site's nearby mode as `me`. What happens comes on `events`.
 pub fn nearby(site: &str, me: Me, events: mpsc::UnboundedSender<NearbyEvent>) -> Nearby {
     let (inputs, rx) = mpsc::unbounded_channel();
+    let beacon_port = Arc::new(Mutex::new(None));
     let lobby = Lobby {
         origin: origin_of(site),
         me,
@@ -425,10 +492,13 @@ pub fn nearby(site: &str, me: Me, events: mpsc::UnboundedSender<NearbyEvent>) ->
         config: Arc::new(tokio::sync::Mutex::new(IceConfig::default())),
         direct: None,
         found: Vec::new(),
+        found_at: Vec::new(),
+        asked: Vec::new(),
+        beacon_port: beacon_port.clone(),
         shown: Arc::new(Mutex::new(Vec::new())),
     };
     tokio::spawn(lobby.run(rx));
-    Nearby { inputs }
+    Nearby { inputs, beacon_port }
 }
 
 enum Command {
@@ -446,6 +516,10 @@ enum Command {
     PairKeys(Vec<String>),
     /// A message for the server as it is.
     Say(Value),
+    /// Find another app at an address someone typed.
+    FindAt(String, tokio::sync::oneshot::Sender<Result<String, FindProblem>>),
+    /// The addresses to keep asking at.
+    AskAt(Vec<String>),
     Close,
 }
 
@@ -458,6 +532,14 @@ enum In {
     /// A transfer's task is over.
     Ended(String),
     Mdns(MdnsEvent),
+    /// Another app, by address: one that asked here, or answered here.
+    Beacon(Found),
+    /// An address answered: it's asked again now and then.
+    Asked(Target),
+    /// The addresses to keep asking at, read.
+    AskAt(Vec<Target>),
+    /// Time to ask again, and to forget apps found by address that went quiet.
+    BeaconTick,
     /// Another app connects over QUIC.
     Incoming(Box<iroh::endpoint::Incoming>),
     /// The site's configuration, with its relay for apps.
@@ -477,6 +559,8 @@ struct Direct {
     p2p: Arc<P2p>,
     /// None when it uses only the relay (peer::set_relay_only).
     mdns: Option<Mdns>,
+    /// Its answering by address; None when it uses only the relay, or no port was free.
+    beacon: Option<Arc<Beacon>>,
     /// The paths it takes.
     paths: Paths,
 }
@@ -501,6 +585,11 @@ struct Lobby {
     direct: Option<Direct>,
     /// Other apps found on the network.
     found: Vec<Found>,
+    /// Other apps found by address, and when each last answered or asked.
+    found_at: Vec<(Found, Instant)>,
+    /// The addresses this app found another at, asked again now and then.
+    asked: Vec<Target>,
+    beacon_port: Arc<Mutex<Option<u16>>>,
     /// What was last shown: the server's and the network's, merged.
     shown: Arc<Mutex<Vec<Peer>>>,
 }
@@ -545,6 +634,21 @@ impl Lobby {
                     self.found.retain(|f| f.tag != tag);
                     self.show();
                 }
+                In::Beacon(found) => {
+                    self.found_at.retain(|(f, _)| f.tag != found.tag);
+                    self.found_at.push((found, Instant::now()));
+                    self.show();
+                }
+                In::Asked(target) => {
+                    if !self.asked.contains(&target) {
+                        self.asked.push(target);
+                    }
+                }
+                In::AskAt(targets) => {
+                    self.asked = targets;
+                    self.beacon_tick();
+                }
+                In::BeaconTick => self.beacon_tick(),
                 In::Incoming(incoming) => self.answer_direct(incoming),
                 In::RelayChanged => {
                     if self.direct.as_ref().map(|d| d.paths) != paths_now() {
@@ -639,8 +743,11 @@ impl Lobby {
 
     async fn stop_direct(&mut self) {
         self.found.clear();
+        self.found_at.clear();
+        *self.beacon_port.lock().unwrap() = None;
         if let Some(direct) = self.direct.take() {
             drop(direct.mdns);
+            drop(direct.beacon);
             direct.p2p.close().await;
         }
     }
@@ -681,6 +788,40 @@ impl Lobby {
             // Without it, the others are still reached through the relay.
             found.map_err(|e| log::info!("no mDNS: {e}")).ok()
         };
+        // Being found by address, and finding others so, on a network where mDNS doesn't get through.
+        let beacon = if relay_only {
+            None
+        } else {
+            let inputs = self.inputs.clone();
+            let (port, port6) = p2p.ports();
+            let started = Beacon::start(
+                Announce {
+                    tag: self.tag.clone(),
+                    id: p2p.id(),
+                    name: self.me.name.clone(),
+                    device: self.me.device.clone(),
+                    platform: self.me.platform.clone(),
+                    port,
+                    port6,
+                },
+                move |found| {
+                    let _ = inputs.send(In::Beacon(found));
+                },
+            )
+            .await;
+            started.map(Arc::new).map_err(|e| log::info!("no beacon: {e}")).ok()
+        };
+        *self.beacon_port.lock().unwrap() = beacon.as_ref().map(|b| b.port());
+        if let Some(beacon) = beacon.as_ref() {
+            let inputs = self.inputs.clone();
+            let alive = Arc::downgrade(beacon);
+            // Right away too: after a restart, the addresses that answered before are asked again.
+            tokio::spawn(async move {
+                while alive.strong_count() > 0 && inputs.send(In::BeaconTick).is_ok() {
+                    tokio::time::sleep(BEACON_TICK).await;
+                }
+            });
+        }
         let (endpoint, events) = (p2p.clone(), self.events.clone());
         tokio::spawn(async move {
             endpoint
@@ -697,7 +838,12 @@ impl Lobby {
                 }
             }
         });
-        Ok(Direct { p2p, mdns, paths })
+        Ok(Direct {
+            p2p,
+            mdns,
+            beacon,
+            paths,
+        })
     }
 
     /// The site's configuration, for its relay for apps.
@@ -711,10 +857,59 @@ impl Lobby {
         });
     }
 
+    /// Other apps on the network: found over mDNS, and by address (the same app once).
+    fn on_network(&self) -> Vec<Found> {
+        let mut all = self.found.clone();
+        for (found, _) in &self.found_at {
+            if !all.iter().any(|f| f.tag == found.tag) {
+                all.push(found.clone());
+            }
+        }
+        all
+    }
+
+    /// Asks again at the addresses that answered (so both sides keep each
+    /// other), and forgets apps found by address that went quiet.
+    fn beacon_tick(&mut self) {
+        let before = self.found_at.len();
+        self.found_at.retain(|(_, seen)| seen.elapsed() < BEACON_QUIET);
+        if self.found_at.len() != before {
+            self.show();
+        }
+        let Some(beacon) = self.direct.as_ref().and_then(|d| d.beacon.clone()) else {
+            return;
+        };
+        for target in self.asked.clone() {
+            let beacon = beacon.clone();
+            tokio::spawn(async move {
+                let _ = beacon.ask(target).await;
+            });
+        }
+    }
+
+    /// Finds another app at an address: the answer comes as In::Beacon too.
+    fn find_at(&self, address: String, reply: tokio::sync::oneshot::Sender<Result<String, FindProblem>>) {
+        let Some(beacon) = self.direct.as_ref().and_then(|d| d.beacon.clone()) else {
+            let _ = reply.send(Err(FindProblem::Unavailable));
+            return;
+        };
+        let inputs = self.inputs.clone();
+        tokio::spawn(async move {
+            let found = match beacon::target(&address).await {
+                Ok(target) => beacon.ask(target).await.map(|found| (target, found)),
+                Err(problem) => Err(problem),
+            };
+            let _ = reply.send(found.map(|(target, found)| {
+                let _ = inputs.send(In::Asked(target));
+                found.name
+            }));
+        });
+    }
+
     /// Shows the devices: the server's and the network's.
     fn show(&self) {
         let relay = self.direct.as_ref().is_some_and(|d| d.p2p.relay().is_some());
-        let peers = merged(&self.peers, &self.found, relay);
+        let peers = merged(&self.peers, &self.on_network(), relay);
         *self.shown.lock().unwrap() = peers.clone();
         self.tell(NearbyEvent::Peers(peers));
     }
@@ -730,7 +925,8 @@ impl Lobby {
             .iter()
             .find(|p| p.id == id && p.direct)
             .cloned()?;
-        let near = self.found.iter().find(|f| f.tag == peer.tag && f.speaks.can(QUIC));
+        let network = self.on_network();
+        let near = network.iter().find(|f| f.tag == peer.tag && f.speaks.can(QUIC));
         Some(Dial {
             id: peer.p2p?,
             relay: direct.p2p.relay(),
@@ -758,13 +954,7 @@ impl Lobby {
         }
         let sid: String = crate::random::<8>().iter().map(|b| format!("{b:02x}")).collect();
         let shown = self.shown.clone();
-        let who: direct::Who = Arc::new(move |id: &str| {
-            let shown = shown.lock().unwrap();
-            match shown.iter().find(|p| p.p2p.as_deref() == Some(id)) {
-                Some(p) => (p.id.clone(), p.name.clone()),
-                None => (format!("direct-{}", &id[..id.len().min(16)]), String::new()),
-            }
-        });
+        let who: direct::Who = Arc::new(move |id: &str| known(&shown.lock().unwrap(), id));
         let transfer = direct::start(DirectStart {
             sid: sid.clone(),
             with: String::new(),
@@ -782,20 +972,24 @@ impl Lobby {
     fn teller(&self) -> Tell {
         let events = self.events.clone();
         let lobby = self.inputs.clone();
+        let shown = self.shown.clone();
         Arc::new(move |event| match event {
             SessionEvent::Request {
                 sid,
                 from,
+                vouched,
                 name,
                 code,
                 offer,
             } => {
+                let paired = vouched && paired_with(&shown.lock().unwrap(), &from);
                 let _ = events.send(NearbyEvent::Request {
                     sid,
                     from,
                     name,
                     code,
                     offer,
+                    paired,
                 });
             }
             SessionEvent::Transfer(transfer) => {
@@ -866,9 +1060,10 @@ impl Lobby {
             hello["platform"] = json!(self.me.platform);
         }
         Speaks::ours().add_to(&mut hello);
-        // Its key, for other apps to reach it through the site's relay for
-        // apps; on the network alone, they find it there.
-        if let Some(direct) = self.direct.as_ref().filter(|d| d.paths.relay()) {
+        // Its key: for other apps to reach it through the site's relay for
+        // apps, and, on one network, to know it's this device that connects
+        // (what they find on the network alone, anyone can announce).
+        if let Some(direct) = self.direct.as_ref() {
             hello["p2p"] = json!(direct.p2p.id());
         }
         if let Some((id, token)) = &self.kept {
@@ -954,12 +1149,28 @@ impl Lobby {
                 if let Some(mdns) = self.direct.as_mut().and_then(|d| d.mdns.as_mut()) {
                     mdns.rename(&self.me.name);
                 }
+                if let Some(beacon) = self.direct.as_ref().and_then(|d| d.beacon.as_ref()) {
+                    beacon.rename(&self.me.name);
+                }
             }
             Command::PairKeys(keys) => {
                 self.me.pair_keys = keys;
                 self.say(&json!({ "type": "pair-keys", "pairKeys": self.me.pair_keys }));
             }
             Command::Say(message) => self.say(&message),
+            Command::FindAt(address, reply) => self.find_at(address, reply),
+            Command::AskAt(addresses) => {
+                let inputs = self.inputs.clone();
+                tokio::spawn(async move {
+                    let mut targets = Vec::new();
+                    for address in addresses {
+                        if let Ok(target) = beacon::target(&address).await {
+                            targets.push(target);
+                        }
+                    }
+                    let _ = inputs.send(In::AskAt(targets));
+                });
+            }
             Command::Close => {}
         }
     }
@@ -1025,7 +1236,12 @@ impl Lobby {
             giving: Some(giving),
             way: Way::Dial(dial),
             p2p: direct.p2p.clone(),
-            who: Arc::new(|_: &str| (String::new(), String::new())),
+            // The sending side knows who it dialled; it never asks.
+            who: Arc::new(|_: &str| direct::Known {
+                id: String::new(),
+                name: String::new(),
+                vouched: false,
+            }),
             tell: self.teller(),
         });
         self.transfers.insert(sid, transfer);
@@ -1041,6 +1257,9 @@ pub(crate) enum SessionEvent {
     Request {
         sid: String,
         from: String,
+        /// `from` is the server's id for the sending device: it came through
+        /// the server, or over QUIC with the key the server gives for it.
+        vouched: bool,
         name: String,
         code: String,
         offer: Offer,
@@ -1443,6 +1662,8 @@ impl Session {
                     (self.out)(SessionEvent::Request {
                         sid: self.state.sid.clone(),
                         from: self.state.peer.clone(),
+                        // Its setup came through the server, from that id.
+                        vouched: true,
                         name: self.name.clone(),
                         code: self.state.code.clone(),
                         offer,
@@ -1637,6 +1858,7 @@ mod tests {
             speaks: Speaks::default(),
             direct: false,
             p2p: None,
+            listed_key: false,
         }
     }
 
@@ -1700,6 +1922,52 @@ mod tests {
         assert_eq!(peer(json!("AB".repeat(32))), Some("ab".repeat(32)));
         assert_eq!(peer(json!("ab".repeat(31))), None);
         assert_eq!(peer(json!(7)), None);
+    }
+
+    #[test]
+    fn a_paired_app_is_known_by_the_key_the_server_gives() {
+        let key = "ab".repeat(32);
+        // The server lists it as paired, with its key.
+        let listed_app = Peer::of(&json!({ "id": "p1", "tag": "t1", "via": ["paired"], "p2p": key })).unwrap();
+        assert!(listed_app.listed_key);
+        let shown = merged(&[listed_app], &[], false);
+        let app = known(&shown, &key);
+        assert_eq!((app.id.as_str(), app.vouched), ("p1", true));
+        assert!(app.vouched && paired_with(&shown, &app.id));
+
+        // The server gives no key for a paired device, and something on the
+        // network announces that device's tag with a key of its own: shown as
+        // that device, it may still ask, but never as the paired device.
+        let browser = Peer::of(&json!({ "id": "p2", "tag": "t2", "via": ["paired"] })).unwrap();
+        assert!(!browser.listed_key);
+        let mut posing = found("t2", &["quic"]);
+        posing.id = "cd".repeat(32);
+        let shown = merged(&[browser], &[posing], false);
+        assert_eq!(shown[0].p2p.as_deref(), Some("cd".repeat(32).as_str()));
+        let poser = known(&shown, &"cd".repeat(32));
+        assert_eq!((poser.id.as_str(), poser.vouched), ("p2", false));
+
+        // An app found on the network alone, and a key nobody shows.
+        let shown = merged(&[], &[found("t3", &["quic"])], false);
+        let near = known(&shown, &format!("{:0>64}", "t3"));
+        assert_eq!((near.id.as_str(), near.vouched), ("direct-t3", false));
+        assert!(!paired_with(&shown, &near.id));
+        assert!(!known(&shown, &"ef".repeat(32)).vouched);
+    }
+
+    #[test]
+    fn paired_only_as_the_server_says() {
+        let peer = |id: &str, via: &[&str]| Peer::of(&json!({ "id": id, "via": via })).unwrap();
+        let shown = [
+            peer("a", &["network"]),
+            peer("b", &["network", "paired"]),
+            peer("c", &["room"]),
+        ];
+        assert!(!paired_with(&shown, "a"));
+        assert!(paired_with(&shown, "b"));
+        assert!(!paired_with(&shown, "c"));
+        // One that isn't listed at all.
+        assert!(!paired_with(&shown, "d"));
     }
 
     #[test]

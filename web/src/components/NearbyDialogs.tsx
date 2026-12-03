@@ -84,7 +84,9 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
       ? t('Saved.')
       : phase === 'failed'
         ? t('The transfer stopped.')
-        : files.length === 1
+        : request.auto
+          ? t('Receiving from {name}', { name: isolate(from) })
+          : files.length === 1
           ? t('{name} wants to send you a file', { name: isolate(from) })
           : t('{name} wants to send you {n} files', { name: isolate(from), n: files.length })
 
@@ -93,6 +95,9 @@ export function IncomingDialog({ request, nearby }: { request: IncomingView | nu
       open
       title={title}
       onClose={phase === 'asking' ? nearby.decline : nearby.dismiss}
+      // With a keyboard: Enter takes it (a key press lets it ask where to save,
+      // as a click does), Escape declines.
+      onEnter={phase === 'asking' ? () => void nearby.accept() : undefined}
       dismissible={phase !== 'saving'}
       className="incoming"
       icon={<Pip mood={phase === 'failed' ? 'sad' : phase === 'done' ? 'happy' : 'wave'} size={58} />}

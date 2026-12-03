@@ -77,6 +77,11 @@ class _ShellState extends State<Shell> {
   Future<void> _handle(Incoming incoming) async {
     final services = Services.of(context);
     final navigator = Navigator.of(context);
+    if (incoming.nearby) {
+      navigator.popUntil((route) => route.isFirst);
+      setState(() => _tab = 1);
+      return;
+    }
     final link = incoming.link ?? (incoming.items.isEmpty ? _linkIn(incoming.text, services.backend) : null);
     if (link != null) {
       if (services.backend.linkProblem(link) == null) {

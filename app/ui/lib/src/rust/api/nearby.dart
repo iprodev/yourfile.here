@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'transfer.dart';
 
 // These functions are ignored because they are not marked as `pub`: `made`, `of`, `of`, `request_of`, `saved`, `sink_for`, `text`, `with`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
 /// Which of Connect offline's two codes a text is, if it's one at all.
 OfflineCodeKind? offlineCodeKind({required String text}) =>
@@ -22,6 +22,13 @@ abstract class Nearby implements RustOpaqueInterface {
   /// declined) if nothing can be saved there.
   bool accept({required String sid, required String folder});
 
+  /// This device's addresses, as someone would type them on another device
+  /// to find this one; none while it can't be found that way.
+  List<String> addresses();
+
+  /// The addresses found before, to keep asking at (in place of the ones before).
+  void askAt({required List<String> addresses});
+
   /// Stops a transfer, either way, wherever it is.
   void cancel({required String sid});
 
@@ -29,6 +36,10 @@ abstract class Nearby implements RustOpaqueInterface {
   void close();
 
   void decline({required String sid});
+
+  /// Finds another device's app at an address someone typed (192.168.1.20,
+  /// say): gives its name, and it's shown with the others while it answers.
+  Future<String> findAt({required String address});
 
   /// `device` is `desktop`, `mobile` or `tablet`; `platform` one of the
   /// protocol's (`android`, say); `pair_keys` the keys of the devices this
@@ -127,6 +138,22 @@ abstract class Offline implements RustOpaqueInterface {
 
   /// Offers files (and a message) to the other device; gives the transfer's id.
   Future<String> send({required List<SendItem> items, String? text});
+}
+
+/// Why no device was found at an address.
+enum AddressProblem {
+  /// What was typed isn't an address.
+  notAnAddress,
+
+  /// The address isn't on this network: only those are asked.
+  notLocal,
+
+  /// Nothing answered there: the device is off, doesn't have the app open,
+  /// or the network keeps the two apart.
+  noAnswer,
+
+  /// Finding by address isn't on here (only through the relay, say).
+  unavailable,
 }
 
 /// Another device in sight.
@@ -396,6 +423,10 @@ class TransferRequest {
   final String? text;
   final int total;
 
+  /// It's a device this one is paired with, and it's that device sending:
+  /// the core's word (never a name), for accepting without asking.
+  final bool paired;
+
   const TransferRequest({
     required this.sid,
     required this.from,
@@ -404,6 +435,7 @@ class TransferRequest {
     required this.files,
     this.text,
     required this.total,
+    required this.paired,
   });
 
   @override
@@ -414,7 +446,8 @@ class TransferRequest {
       code.hashCode ^
       files.hashCode ^
       text.hashCode ^
-      total.hashCode;
+      total.hashCode ^
+      paired.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -427,7 +460,8 @@ class TransferRequest {
           code == other.code &&
           files == other.files &&
           text == other.text &&
-          total == other.total;
+          total == other.total &&
+          paired == other.paired;
 }
 
 /// One transfer as it stands.

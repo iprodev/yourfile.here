@@ -3,6 +3,7 @@
 //! first ([`peer`]), as the web app's `lib/signaling.ts` and `lib/rtc.ts` do.
 
 pub mod addresses;
+pub mod beacon;
 pub mod ice;
 pub mod lanes;
 pub mod mdns;

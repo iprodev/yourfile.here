@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1388795227;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -747292850;
 
 // Section: executor
 
@@ -88,6 +88,85 @@ fn wire__crate__api__nearby__Nearby_accept_impl(
                     api_sid,
                     api_folder,
                 ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__nearby__Nearby_addresses_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Nearby_addresses",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_)
+            };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Nearby>>>::sse_decode(
+                &mut deserializer,
+            );
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                    flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false),
+                ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>(crate::api::nearby::Nearby::addresses(&*api_that_guard))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__nearby__Nearby_ask_at_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Nearby_ask_at",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_)
+            };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Nearby>>>::sse_decode(
+                &mut deserializer,
+            );
+            let api_addresses = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                    flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false),
+                ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>({
+                    crate::api::nearby::Nearby::ask_at(&*api_that_guard, api_addresses);
+                })?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -212,6 +291,48 @@ fn wire__crate__api__nearby__Nearby_decline_impl(
                 })?;
                 std::result::Result::Ok(output_ok)
             })())
+        },
+    )
+}
+fn wire__crate__api__nearby__Nearby_find_at_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Nearby_find_at",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_)
+            };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Nearby>>>::sse_decode(
+                &mut deserializer,
+            );
+            let api_address = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::nearby::AddressProblem>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false),
+                    ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::nearby::Nearby::find_at(&*api_that_guard, api_address)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
         },
     )
 }
@@ -1888,6 +2009,20 @@ impl SseDecode for String {
     }
 }
 
+impl SseDecode for crate::api::nearby::AddressProblem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::nearby::AddressProblem::NotAnAddress,
+            1 => crate::api::nearby::AddressProblem::NotLocal,
+            2 => crate::api::nearby::AddressProblem::NoAnswer,
+            3 => crate::api::nearby::AddressProblem::Unavailable,
+            _ => unreachable!("Invalid variant for AddressProblem: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for bool {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2554,6 +2689,7 @@ impl SseDecode for crate::api::nearby::TransferRequest {
         let mut var_files = <Vec<crate::api::transfer::OfferedFile>>::sse_decode(deserializer);
         let mut var_text = <Option<String>>::sse_decode(deserializer);
         let mut var_total = <i64>::sse_decode(deserializer);
+        let mut var_paired = <bool>::sse_decode(deserializer);
         return crate::api::nearby::TransferRequest {
             sid: var_sid,
             from: var_from,
@@ -2562,6 +2698,7 @@ impl SseDecode for crate::api::nearby::TransferRequest {
             files: var_files,
             text: var_text,
             total: var_total,
+            paired: var_paired,
         };
     }
 }
@@ -2641,18 +2778,19 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        13 => wire__crate__api__nearby__Nearby_run_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__nearby__Nearby_send_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__nearby__Offline_invite_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__nearby__Offline_join_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__nearby__Offline_run_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__nearby__Offline_send_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__transfer__Receive_run_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__transfer__Share_open_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__transfer__Share_run_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__relay__check_relay_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__scan__read_qr_impl(port, ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__nearby__Nearby_find_at_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__nearby__Nearby_run_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__nearby__Nearby_send_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__nearby__Offline_invite_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__nearby__Offline_join_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__nearby__Offline_run_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__nearby__Offline_send_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__transfer__Receive_run_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__transfer__Share_open_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__transfer__Share_run_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__relay__check_relay_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__scan__read_qr_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2666,39 +2804,41 @@ fn pde_ffi_dispatcher_sync_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         1 => wire__crate__api__nearby__Nearby_accept_impl(ptr, rust_vec_len, data_len),
-        2 => wire__crate__api__nearby__Nearby_cancel_impl(ptr, rust_vec_len, data_len),
-        3 => wire__crate__api__nearby__Nearby_close_impl(ptr, rust_vec_len, data_len),
-        4 => wire__crate__api__nearby__Nearby_decline_impl(ptr, rust_vec_len, data_len),
-        5 => wire__crate__api__nearby__Nearby_open_impl(ptr, rust_vec_len, data_len),
-        6 => wire__crate__api__nearby__Nearby_pair_cancel_impl(ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__nearby__Nearby_pair_join_impl(ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__nearby__Nearby_pair_start_impl(ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__nearby__Nearby_rename_impl(ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__nearby__Nearby_room_create_impl(ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__nearby__Nearby_room_join_impl(ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__nearby__Nearby_room_leave_impl(ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__nearby__Nearby_set_pair_keys_impl(ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__nearby__Offline_accept_impl(ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__nearby__Offline_answer_impl(ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__nearby__Offline_cancel_impl(ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__nearby__Offline_close_impl(ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__nearby__Offline_code_impl(ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__nearby__Offline_decline_impl(ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__transfer__Receive_accept_impl(ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__transfer__Receive_cancel_impl(ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__transfer__Receive_decline_impl(ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__transfer__Receive_open_impl(ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__transfer__Share_files_impl(ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__transfer__Share_stop_impl(ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__transfer__Share_total_size_impl(ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__transfer__link_problem_impl(ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__nearby__offline_code_kind_impl(ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__relay__relay_from_link_impl(ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__relay__relay_link_impl(ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__relay__relay_of_impl(ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__relay__relay_urls_impl(ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__relay__relay_usable_impl(ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__relay__use_relay_impl(ptr, rust_vec_len, data_len),
+        2 => wire__crate__api__nearby__Nearby_addresses_impl(ptr, rust_vec_len, data_len),
+        3 => wire__crate__api__nearby__Nearby_ask_at_impl(ptr, rust_vec_len, data_len),
+        4 => wire__crate__api__nearby__Nearby_cancel_impl(ptr, rust_vec_len, data_len),
+        5 => wire__crate__api__nearby__Nearby_close_impl(ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__nearby__Nearby_decline_impl(ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__nearby__Nearby_open_impl(ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__nearby__Nearby_pair_cancel_impl(ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__nearby__Nearby_pair_join_impl(ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__nearby__Nearby_pair_start_impl(ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__nearby__Nearby_rename_impl(ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__nearby__Nearby_room_create_impl(ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__nearby__Nearby_room_join_impl(ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__nearby__Nearby_room_leave_impl(ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__nearby__Nearby_set_pair_keys_impl(ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__nearby__Offline_accept_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__nearby__Offline_answer_impl(ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__nearby__Offline_cancel_impl(ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__nearby__Offline_close_impl(ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__nearby__Offline_code_impl(ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__nearby__Offline_decline_impl(ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__transfer__Receive_accept_impl(ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__transfer__Receive_cancel_impl(ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__transfer__Receive_decline_impl(ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__transfer__Receive_open_impl(ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__transfer__Share_files_impl(ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__transfer__Share_stop_impl(ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__transfer__Share_total_size_impl(ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__transfer__link_problem_impl(ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__nearby__offline_code_kind_impl(ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__relay__relay_from_link_impl(ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__relay__relay_link_impl(ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__relay__relay_of_impl(ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__relay__relay_urls_impl(ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__relay__relay_usable_impl(ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__relay__use_relay_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2761,6 +2901,24 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<Share>> for Share {
     }
 }
 
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::nearby::AddressProblem {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::NotAnAddress => 0.into_dart(),
+            Self::NotLocal => 1.into_dart(),
+            Self::NoAnswer => 2.into_dart(),
+            Self::Unavailable => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::nearby::AddressProblem {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::nearby::AddressProblem> for crate::api::nearby::AddressProblem {
+    fn into_into_dart(self) -> crate::api::nearby::AddressProblem {
+        self
+    }
+}
 // Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::transfer::LinkProblem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
@@ -3258,6 +3416,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::nearby::TransferRequest {
             self.files.into_into_dart().into_dart(),
             self.text.into_into_dart().into_dart(),
             self.total.into_into_dart().into_dart(),
+            self.paired.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -3424,6 +3583,24 @@ impl SseEncode for String {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<u8>>::sse_encode(self.into_bytes(), serializer);
+    }
+}
+
+impl SseEncode for crate::api::nearby::AddressProblem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::nearby::AddressProblem::NotAnAddress => 0,
+                crate::api::nearby::AddressProblem::NotLocal => 1,
+                crate::api::nearby::AddressProblem::NoAnswer => 2,
+                crate::api::nearby::AddressProblem::Unavailable => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 
@@ -4062,6 +4239,7 @@ impl SseEncode for crate::api::nearby::TransferRequest {
         <Vec<crate::api::transfer::OfferedFile>>::sse_encode(self.files, serializer);
         <Option<String>>::sse_encode(self.text, serializer);
         <i64>::sse_encode(self.total, serializer);
+        <bool>::sse_encode(self.paired, serializer);
     }
 }
 

@@ -36,13 +36,16 @@ class SaveFolder {
 /// What the app was opened with, or handed while open: a link to receive
 /// from, or files or a text another app shared to send.
 class Incoming {
-  const Incoming({this.link, this.items = const [], this.text});
+  const Incoming({this.link, this.items = const [], this.text, this.nearby = false});
 
   final String? link;
   final List<SendItem> items;
   final String? text;
 
-  bool get isEmpty => link == null && items.isEmpty && (text == null || text!.isEmpty);
+  /// Nothing handed over: the app was opened to show Around you (Android's Quick Settings tile).
+  final bool nearby;
+
+  bool get isEmpty => link == null && items.isEmpty && (text == null || text!.isEmpty) && !nearby;
 }
 
 /// What's in a folder the person picked to send: its files, each named by its
@@ -241,7 +244,12 @@ class Device {
 
   static Incoming _incomingOf(Object? value) {
     if (value is! Map) return const Incoming();
-    return Incoming(link: value['link'] as String?, items: _items(value['items']), text: value['text'] as String?);
+    return Incoming(
+      link: value['link'] as String?,
+      items: _items(value['items']),
+      text: value['text'] as String?,
+      nearby: value['tab'] == 'nearby',
+    );
   }
 
   /// Where received files go: the device's Downloads when the app may write
@@ -363,6 +371,19 @@ class Device {
   Future<String> appearance() async => (await _settings())['appearance'] as String? ?? 'system';
 
   Future<void> setAppearance(String appearance) => _set('appearance', appearance);
+
+  /// Whether what paired devices send is saved without asking (it is unless turned off).
+  Future<bool> acceptsPaired() async => (await _settings())['acceptPaired'] != false;
+
+  Future<void> setAcceptsPaired(bool on) => _set('acceptPaired', on ? null : false);
+
+  /// The addresses other devices were found at, newest first.
+  Future<List<String>> addresses() async => [
+    for (final address in ((await _settings())['addresses'] as List?) ?? const [])
+      if (address is String) address,
+  ];
+
+  Future<void> setAddresses(List<String> addresses) => _set('addresses', addresses.isEmpty ? null : addresses);
 
   /// Whether a history of what was sent and received is kept (it is unless turned off).
   Future<bool> keepsHistory() async => (await _settings())['history'] != false;

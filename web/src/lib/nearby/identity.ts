@@ -129,6 +129,23 @@ export function deviceType(kind: DeviceKind, platform?: Platform): string {
   return kind === 'mobile' ? t('Phone') : kind === 'tablet' ? t('Tablet') : t('Computer')
 }
 
+const ACCEPT_PAIRED_KEY = 'yourfile.acceptPaired'
+
+/** Whether what paired devices send is taken without asking (it is unless turned off). */
+export function loadAcceptPaired(): boolean {
+  return read(ACCEPT_PAIRED_KEY) !== 'off'
+}
+
+export function saveAcceptPaired(on: boolean): void {
+  if (on) {
+    try {
+      localStorage.removeItem(ACCEPT_PAIRED_KEY)
+    } catch {
+      // Storage isn't there: on is what it starts as anyway.
+    }
+  } else write(ACCEPT_PAIRED_KEY, 'off')
+}
+
 // Storage can be missing or throw (private modes, blocked cookies).
 function read(key: string): string | null {
   try {

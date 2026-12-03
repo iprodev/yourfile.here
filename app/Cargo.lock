@@ -5738,6 +5738,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hex",
  "hkdf 0.13.0",
+ "if-addrs",
  "iroh",
  "iroh-relay",
  "log",

@@ -99,12 +99,13 @@ try {
   ok('a message arrived exactly as typed')
   await clickText(beta, 'Close', 'dialog.incoming[open]')
 
-  // Declining.
+  // Declining, with the keyboard's Escape.
   await (await (await tileFor(alpha, 'Beta Owl')).$('input[type=file]')).uploadFile(files[1].path)
   assert.equal(await dialogTitle(beta), 'Alpha Fox wants to send you a file')
-  await clickText(beta, 'Decline', 'dialog.incoming[open]')
+  await new Promise((r) => setTimeout(r, 500))
+  await beta.keyboard.press('Escape')
   await waitStatus(alpha, 'Beta Owl', /declined/)
-  ok('declining tells the sender')
+  ok('Escape declines, and the sender is told')
 
   // While a file arrives, Escape (or Android's Back) doesn't cancel it; the
   // Cancel button does, and the sender is told it stopped, not that it
@@ -113,14 +114,16 @@ try {
   await waitStatus(alpha, 'Beta Owl', /^On this network/, 15_000)
   await (await (await tileFor(alpha, 'Beta Owl')).$('input[type=file]')).uploadFile(big.path)
   await beta.waitForSelector('dialog.incoming[open]', { timeout: 30_000 })
-  await clickText(beta, 'Accept', 'dialog.incoming[open]')
+  // Enter takes it.
+  await new Promise((r) => setTimeout(r, 500))
+  await beta.keyboard.press('Enter')
   await beta.waitForSelector('dialog.incoming[open] progress', { timeout: 30_000 })
   await beta.keyboard.press('Escape')
   await new Promise((r) => setTimeout(r, 700))
   assert.ok(await beta.$('dialog.incoming[open] progress'), 'Escape closed the arriving file')
   await clickText(beta, 'Cancel', 'dialog.incoming[open]')
   await waitStatus(alpha, 'Beta Owl', /^Stopped before it finished\.$/, 20_000)
-  ok('Escape leaves an arriving file alone; Cancel stops it, and the sender reads that it stopped')
+  ok('Enter accepts; then Escape leaves the arriving file alone, Cancel stops it, and the sender reads that it stopped')
 
   // History: what arrived in full and what was delivered, the newest first.
   // What was declined or stopped isn't in it.
@@ -156,7 +159,7 @@ try {
 
   // Turned off in This device, it's emptied and says where to turn it on.
   await beta.click('.chip')
-  await beta.click('.settings .switch')
+  await clickText(beta, 'Keep a history', '.settings')
   assert.equal(await beta.evaluate(() => localStorage.getItem('yourfile.history')), null)
   assert.deepEqual(await history(beta), [])
   await beta.waitForSelector('dialog.history[open] ::-p-text(History is off.)')
@@ -188,6 +191,28 @@ try {
   await beta.click('.app-nav__item[href="#nearby"]')
   await waitStatus(beta, 'Alpha Fox', new RegExp(`On this network, Paired, Room ${roomCode}`), 10_000)
   ok(`paired and in room ${roomCode}: both shown on the device`)
+
+  // Paired, what one sends the other is saved without asking: it arrives in
+  // the sheet to keep, with no code to compare and nothing to answer.
+  await alpha.click('.app-nav__item[href="#nearby"]')
+  await (await (await tileFor(beta, 'Alpha Fox')).$('input[type=file]')).uploadFile(files[0].path)
+  await alpha.waitForSelector('dialog.received[open] ::-p-text(Your file is here.)', { timeout: 30_000 })
+  assert.equal(sha256(await downloadReceived(alpha)), files[0].sha)
+  await waitStatus(beta, 'Alpha Fox', /^Sent$/)
+  await clickText(alpha, 'Close', 'dialog.received[open]')
+  ok('from a paired device, a file arrived without asking')
+
+  // Turned off on This device, a paired device asks first too.
+  await alpha.click('.chip')
+  await clickText(alpha, 'Accept from paired devices without asking', '.settings')
+  assert.equal(await alpha.evaluate(() => localStorage.getItem('yourfile.acceptPaired')), 'off')
+  await alpha.click('.app-nav__item[href="#nearby"]')
+  await waitStatus(beta, 'Alpha Fox', /^On this network/, 15_000)
+  await (await (await tileFor(beta, 'Alpha Fox')).$('input[type=file]')).uploadFile(files[1].path)
+  assert.equal(await dialogTitle(alpha), 'Beta Owl wants to send you a file')
+  await clickText(alpha, 'Decline', 'dialog.incoming[open]')
+  await waitStatus(beta, 'Alpha Fox', /declined/)
+  ok('turned off, a paired device asks first too')
 
   // Renaming shows up on the other side.
   await alpha.click('.app-nav__item[href="#nearby"]')

@@ -33,8 +33,17 @@ const LINGER: Duration = Duration::from_millis(1500);
 /// The one channel there is, never full: the stream's own flow control holds the writes back.
 const STREAM: [Room; 1] = [Room { id: 0, queued: 0 }];
 
-/// Who an endpoint's key is: the device's id among those listed, and its name.
-pub(crate) type Who = Arc<dyn Fn(&str) -> (String, String) + Send + Sync>;
+/// Who an endpoint's key is: the device's id among those listed and its
+/// name, and whether the server gave that key for that device (rather than
+/// an announcement on the network, which anyone can make).
+pub(crate) type Who = Arc<dyn Fn(&str) -> Known + Send + Sync>;
+
+/// An endpoint's key, as far as this side knows it.
+pub(crate) struct Known {
+    pub id: String,
+    pub name: String,
+    pub vouched: bool,
+}
 
 pub(crate) enum Way {
     /// The sending side: where to reach the other app.
@@ -76,6 +85,7 @@ pub(crate) fn start(start: DirectStart) -> mpsc::UnboundedSender<SessionIn> {
             lanes: 0,
         },
         name: start.name,
+        vouched: false,
         giving: start.giving,
         p2p: start.p2p,
         who: start.who,
@@ -103,6 +113,8 @@ enum Read {
 struct Session {
     state: Transfer,
     name: String,
+    /// The server gave the other side's key for the device it's named as.
+    vouched: bool,
     giving: Option<(Offer, Arc<dyn Source>)>,
     p2p: Arc<P2p>,
     who: Who,
@@ -197,7 +209,8 @@ impl Session {
             .await
             .map_err(|_| "the other app went quiet".to_string())?
             .map_err(|e| e.to_string())?;
-        (self.state.peer, self.name) = (self.who)(&p2p::their_id(&connection));
+        let known = (self.who)(&p2p::their_id(&connection));
+        (self.state.peer, self.name, self.vouched) = (known.id, known.name, known.vouched);
         let accepted = tokio::time::timeout(p2p::FAR_TIMEOUT, connection.accept_bi())
             .await
             .map_err(|_| "no stream".to_string())?;
@@ -342,6 +355,7 @@ impl Session {
                     (self.out)(SessionEvent::Request {
                         sid: self.state.sid.clone(),
                         from: self.state.peer.clone(),
+                        vouched: self.vouched,
                         name: self.name.clone(),
                         code: self.state.code.clone(),
                         offer,

@@ -336,6 +336,32 @@ async function directChecks(dir, big, small) {
   pine.kill()
   ok('and with no server at all')
 
+  // Neither the server nor mDNS: one finds the other at the address someone
+  // typed (as on a network that drops what mDNS sends), and both show each other.
+  await pine.exited
+  const typedInto = join(dir, 'direct-by-address')
+  const bay = tool(['--no-mdns', 'nearby', '--site', nowhere, '--name', 'Bay Shelf', '--yes', '--out', typedInto])
+  await bay.next((e) => e.event === 'status' && e.status === 'offline')
+  const far = tool(['--no-mdns', 'nearby', '--site', nowhere, '--name', 'Bay Far', '--find', '8.8.8.8'])
+  const notHere = await far.next((e) => e.event === 'error')
+  assert.equal(notHere.error, 'find')
+  assert.match(notHere.message, /isn't on this network/)
+  far.kill()
+  const bayDesk = tool(['--no-mdns', 'nearby', '--site', nowhere, '--name', 'Bay Desk', '--find', '127.0.0.1', '--to', 'Bay Shelf', small.path])
+  const there = await bayDesk.next((e) => e.event === 'found' || e.event === 'error', 30_000)
+  assert.equal(there.event, 'found', JSON.stringify(there))
+  // Every app that answers there is shown (another one left running on this machine would be too).
+  await bayDesk.next((e) => e.event === 'peers' && e.peers.some((p) => p.name === 'Bay Shelf' && p.direct))
+  const typed = await bayDesk.next((e) => e.event === 'transfer' && e.outgoing && e.phase === 'done', 60_000)
+  assert.ok(typed.direct, 'it didn’t go over QUIC')
+  assert.equal(await bayDesk.exited, 0)
+  await bay.next((e) => e.event === 'done')
+  assert.deepEqual(tree(typedInto), [[small.name, small.sha]])
+  assert.ok(bay.events.some((e) => e.event === 'peers' && e.peers.some((p) => p.name === 'Bay Desk')), 'the one asked didn’t show the one asking')
+  bay.kill()
+  await Promise.all([bay.exited, far.exited])
+  ok('and with neither: one found the other by its address')
+
   // Told not to: through the server, over WebRTC, as before.
   const plain = join(dir, 'direct-off')
   const elm = tool(['--no-direct', 'nearby', '--site', BASE, '--name', 'Elm Shelf', '--yes', '--out', plain])

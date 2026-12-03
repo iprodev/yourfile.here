@@ -105,6 +105,30 @@ class _DevicePageState extends State<DevicePage> {
           onTap: _rename,
         ),
         const SizedBox(height: 10),
+        if (services.kept.nearby case final nearby?) ...[
+          if (nearby.myAddresses() case final addresses when addresses.isNotEmpty) ...[
+            SettingsRow(
+              icon: Icons.lan_outlined,
+              title: t('Address on this network'),
+              body: addresses.join('   '),
+              ltrBody: true,
+              onTap: () async {
+                await services.device.copy(addresses.first);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(SnackBar(content: Text(t('Copied'))));
+                }
+              },
+            ),
+            const SizedBox(height: 8),
+            Text(
+              t('If this device doesn’t show up on another one, type this address there: Around you, then Add a device by address.'),
+              style: hint,
+            ),
+            const SizedBox(height: 10),
+          ],
+        ],
         SettingsRow(
           icon: Icons.language,
           title: t('Language'),
@@ -121,6 +145,29 @@ class _DevicePageState extends State<DevicePage> {
         ),
         const SizedBox(height: 8),
         Text(t('Automatic follows your device: light during the day, dark at night if it’s set that way.'), style: hint),
+        if (services.kept.nearby case final nearby?) ...[
+          const SizedBox(height: 22),
+          Text(t('Receiving'), style: heading),
+          const SizedBox(height: 10),
+          ListenableBuilder(
+            listenable: nearby,
+            builder: (context, _) => Material(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(24),
+              clipBehavior: Clip.antiAlias,
+              child: SwitchListTile(
+                value: nearby.acceptPaired,
+                onChanged: nearby.setAcceptPaired,
+                title: Text(t('Accept from paired devices without asking'), style: type(16, 700, color: p.ink)),
+                activeThumbColor: Brand.onGreen,
+                activeTrackColor: Brand.green,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(t('Files from devices you paired with arrive without asking. Everyone else still asks first.'), style: hint),
+        ],
         const SizedBox(height: 22),
         Text(t('History'), style: heading),
         const SizedBox(height: 10),

@@ -4,8 +4,10 @@ import {
   SESSION_TAG,
   deviceKind,
   devicePlatform,
+  loadAcceptPaired,
   loadName,
   loadPairings,
+  saveAcceptPaired,
   saveName,
   savePairings,
 } from '../lib/nearby/identity'
@@ -18,7 +20,7 @@ import { type Route, allowLocalAddresses } from '../lib/rtc'
 import { type SignalData, loadIceServers } from '../lib/signaling'
 import type { OutgoingPhase } from '../lib/transfer/outgoing'
 import { type Offer, entryOf, totalSize } from '../lib/transfer/protocol'
-import { type Received, type Sink, chooseSink } from '../lib/transfer/sinks'
+import { type Received, type Sink, chooseSink, memorySink } from '../lib/transfer/sinks'
 import { msg, t } from '../lib/i18n'
 import type { LaneSignal } from '../lib/transfer/lanes'
 
@@ -57,6 +59,8 @@ export interface IncomingView {
   route?: Route
   /** The sender shares a network with this device, so the route should be local. */
   near?: boolean
+  /** From a paired device: taken without asking. */
+  auto?: boolean
   fix?: DirectFix
   reconnecting?: boolean
   /** Once done: the files, to preview, download or share. */
@@ -70,6 +74,13 @@ export interface PairCode {
 }
 
 const MAX_WAITING_REQUESTS = 3
+
+/**
+ * Up to this much from a paired device is taken without asking. It's held in
+ * memory until it's saved (a place on disk can only be chosen with a click),
+ * as the warning in the request says for more than this.
+ */
+const AUTO_ACCEPT_BYTES = 2 * 1024 ** 3
 
 /**
  * Whether two entries are the same device: by the tag each app makes up when
@@ -110,6 +121,7 @@ export function useNearby() {
   const [pairedWith, setPairedWith] = useState<string | null>(null)
   const [room, setRoom] = useState('')
   const [roomError, setRoomError] = useState<string | null>(null)
+  const [acceptPaired, setAcceptPaired] = useState(loadAcceptPaired)
 
   const lobby = useRef<LobbyClient | null>(null)
   const links = useRef(new Map<string, OfflineLink>())
@@ -122,6 +134,8 @@ export function useNearby() {
   const nameRef = useRef(myName)
   const pairingsRef = useRef(pairings)
   const outgoingRef = useRef(outgoing)
+  const acceptPairedRef = useRef(acceptPaired)
+  acceptPairedRef.current = acceptPaired
   nameRef.current = myName
   pairingsRef.current = pairings
   outgoingRef.current = outgoing
@@ -218,24 +232,38 @@ export function useNearby() {
           onReconnecting: (reconnecting) => patchRequest(sid, { reconnecting }),
           onRequest: (code, offer) => {
             asked = offer
+            // From a device this one is paired with, as the server says (it
+            // passed this request on from that device): saved without asking.
+            const now = peersRef.current.find((p) => p.id === from) ?? sender
+            const auto =
+              acceptPairedRef.current &&
+              !link &&
+              !!now?.via.includes('paired') &&
+              offer.files.length > 0 &&
+              totalSize(offer.files) <= AUTO_ACCEPT_BYTES
+            const view: IncomingView = {
+              sid,
+              from: fromName,
+              code,
+              offer,
+              phase: offer.files.length ? (auto ? 'saving' : 'asking') : 'message',
+              received: 0,
+              ...known,
+              near,
+              ...(auto ? { auto, mode: 'memory' as const } : {}),
+            }
             setRequests((prev) =>
+              !auto &&
               prev.filter((r) => r.phase === 'asking' || r.phase === 'saving' || r.phase === 'message').length >=
-              MAX_WAITING_REQUESTS
+                MAX_WAITING_REQUESTS
                 ? prev
-                : [
-                    ...prev,
-                    {
-                      sid,
-                      from: fromName,
-                      code,
-                      offer,
-                      phase: offer.files.length ? 'asking' : 'message',
-                      received: 0,
-                      ...known,
-                      near,
-                    },
-                  ],
+                : [...prev, view],
             )
+            if (auto) {
+              const sink = memorySink(offer.files)
+              sinks.current.set(sid, sink)
+              void session.accept(sink).catch(() => patchRequest(sid, { phase: 'failed' }))
+            }
           },
           onProgress: (written, arrived) => patchRequest(sid, { received: written, arrived, rate: speed(arrived) }),
           onDone: () => {
@@ -432,6 +460,12 @@ export function useNearby() {
     pairedWith,
     room,
     roomError,
+    acceptPaired,
+
+    setAcceptPaired(on: boolean) {
+      saveAcceptPaired(on)
+      setAcceptPaired(on)
+    },
 
     rename(name: string) {
       const saved = saveName(name)

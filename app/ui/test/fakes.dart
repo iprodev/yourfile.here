@@ -284,6 +284,22 @@ class FakeNearby implements NearbySession {
   void roomJoin(String code) => said.add('room-join $code');
   @override
   void roomLeave() => said.add('room-leave');
+
+  /// Who answers at an address (its name), or why nothing does.
+  String foundName = 'Attic PC';
+  AddressProblem? findProblem;
+  List<String> mine = const ['192.168.1.5'];
+  @override
+  Future<String> findAt(String address) async {
+    said.add('find $address');
+    if (findProblem != null) throw findProblem!;
+    return foundName;
+  }
+
+  @override
+  void askAt(List<String> addresses) => said.add('ask-at ${addresses.join(',')}');
+  @override
+  List<String> addresses() => mine;
   @override
   void close() => said.add('close');
 }
@@ -393,6 +409,16 @@ class FakeDevice extends Device {
   Future<List<Pairing>> pairings() async => paired;
   @override
   Future<void> setPairings(List<Pairing> pairings) async => paired = pairings;
+  bool acceptPaired = true;
+  List<String> foundAt = const [];
+  @override
+  Future<bool> acceptsPaired() async => acceptPaired;
+  @override
+  Future<void> setAcceptsPaired(bool on) async => acceptPaired = on;
+  @override
+  Future<List<String>> addresses() async => foundAt;
+  @override
+  Future<void> setAddresses(List<String> addresses) async => foundAt = addresses;
   String? clipboard;
   String? copied;
   RelaySetting? savedRelay;

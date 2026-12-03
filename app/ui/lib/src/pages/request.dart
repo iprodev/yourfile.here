@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
@@ -85,19 +86,38 @@ class _RequestSheet extends StatelessWidget {
         });
         return const SizedBox(height: 1);
       }
+      // With a keyboard: Enter takes it, Escape (which puts the sheet away) declines.
+      void take() {
+        if (_phase(request) == RequestPhase.asking && !request.isMessage) nearby.accept(request);
+      }
+
       return PopScope(
         // Saving isn't put away by accident: Cancel stops it.
-        canPop: request.phase != RequestPhase.saving,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.88),
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(20, 22, 20, 20 + MediaQuery.viewPaddingOf(context).bottom),
-            child: _content(context, request),
+        canPop: _phase(request) != RequestPhase.saving,
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.enter): take,
+            const SingleActivator(LogicalKeyboardKey.numpadEnter): take,
+          },
+          child: Focus(
+            autofocus: true,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.88),
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(20, 22, 20, 20 + MediaQuery.viewPaddingOf(context).bottom),
+                child: _content(context, request),
+              ),
+            ),
           ),
         ),
       );
     },
   );
+
+  /// What it shows: one from a paired device is being saved from the start,
+  /// with nothing to answer.
+  static RequestPhase _phase(Request request) =>
+      request.auto && request.phase == RequestPhase.asking ? RequestPhase.saving : request.phase;
 
   Widget _content(BuildContext context, Request request) {
     final p = Palette.of(context);
@@ -105,6 +125,7 @@ class _RequestSheet extends StatelessWidget {
     final name = isolate(r.name.isEmpty ? t('A nearby device') : r.name);
     final files = r.files;
     final body = type(15, 450, color: p.inkSoft, height: 1.4);
+    final phase = _phase(request);
     final String title;
     if (request.phase == RequestPhase.done) {
       title = files.length == 1 ? t('Your file is here.') : t('Your {n} files are here.', {'n': files.length});
@@ -112,6 +133,8 @@ class _RequestSheet extends StatelessWidget {
       title = t('The transfer stopped.');
     } else if (request.isMessage) {
       title = t('Message from {name}', {'name': name});
+    } else if (request.auto) {
+      title = t('Receiving from {name}', {'name': name});
     } else if (files.length == 1) {
       title = t('{name} wants to send you a file', {'name': name});
     } else {
@@ -199,7 +222,7 @@ class _RequestSheet extends StatelessWidget {
             ),
           ),
         ],
-        ...switch (request.phase) {
+        ...switch (phase) {
           RequestPhase.asking => [
             const SizedBox(height: 16),
             ...code,

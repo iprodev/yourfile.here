@@ -13,6 +13,7 @@ use flutter_rust_bridge::frb;
 use tokio::sync::mpsc;
 use yourfile_core::files::{FolderSink, SharedSink};
 use yourfile_core::nearby::{self as core, Me};
+use yourfile_core::net::beacon::FindProblem;
 use yourfile_core::offer::Offer;
 use yourfile_core::offline::{self, CodeProblem, JoinError, OfflineLink};
 
@@ -110,9 +111,12 @@ pub struct TransferRequest {
     pub files: Vec<OfferedFile>,
     pub text: Option<String>,
     pub total: i64,
+    /// It's a device this one is paired with, and it's that device sending:
+    /// the core's word (never a name), for accepting without asking.
+    pub paired: bool,
 }
 
-fn request_of(sid: String, from: String, name: String, code: String, offer: Offer) -> TransferRequest {
+fn request_of(sid: String, from: String, name: String, code: String, offer: Offer, paired: bool) -> TransferRequest {
     TransferRequest {
         sid,
         from,
@@ -121,6 +125,7 @@ fn request_of(sid: String, from: String, name: String, code: String, offer: Offe
         total: offer.total_size() as i64,
         files: offer.files.iter().map(OfferedFile::from).collect(),
         text: offer.text,
+        paired,
     }
 }
 
@@ -314,8 +319,9 @@ impl Nearby {
                         name,
                         code,
                         offer,
+                        paired,
                     } => NearbyUpdate {
-                        request: Some(request_of(sid, from, name, code, offer)),
+                        request: Some(request_of(sid, from, name, code, offer, paired)),
                         ..NearbyUpdate::of(NearbyEvent::Request)
                     },
                     // For checking the relay for apps (the command-line tool); nothing to show.
@@ -424,6 +430,33 @@ impl Nearby {
         self.with(|n| n.room_leave());
     }
 
+    /// Finds another device's app at an address someone typed (192.168.1.20,
+    /// say): gives its name, and it's shown with the others while it answers.
+    pub fn find_at(&self, address: String) -> Result<String, AddressProblem> {
+        let found = {
+            let running = self.running.lock().unwrap();
+            let Some(nearby) = running.as_ref() else {
+                return Err(AddressProblem::Unavailable);
+            };
+            nearby.find_at(&address)
+        };
+        runtime().block_on(found).map_err(AddressProblem::from)
+    }
+
+    /// The addresses found before, to keep asking at (in place of the ones before).
+    #[frb(sync)]
+    pub fn ask_at(&self, addresses: Vec<String>) {
+        self.with(|n| n.ask_at(addresses));
+    }
+
+    /// This device's addresses, as someone would type them on another device
+    /// to find this one; none while it can't be found that way.
+    #[frb(sync)]
+    pub fn addresses(&self) -> Vec<String> {
+        let running = self.running.lock().unwrap();
+        running.as_ref().map(|n| n.addresses()).unwrap_or_default()
+    }
+
     /// Leaves. Transfers under way are stopped.
     #[frb(sync)]
     pub fn close(&self) {
@@ -433,6 +466,31 @@ impl Nearby {
     fn with(&self, f: impl FnOnce(&core::Nearby)) {
         if let Some(nearby) = self.running.lock().unwrap().as_ref() {
             f(nearby);
+        }
+    }
+}
+
+/// Why no device was found at an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddressProblem {
+    /// What was typed isn't an address.
+    NotAnAddress,
+    /// The address isn't on this network: only those are asked.
+    NotLocal,
+    /// Nothing answered there: the device is off, doesn't have the app open,
+    /// or the network keeps the two apart.
+    NoAnswer,
+    /// Finding by address isn't on here (only through the relay, say).
+    Unavailable,
+}
+
+impl From<FindProblem> for AddressProblem {
+    fn from(problem: FindProblem) -> Self {
+        match problem {
+            FindProblem::NotAnAddress => AddressProblem::NotAnAddress,
+            FindProblem::NotLocal => AddressProblem::NotLocal,
+            FindProblem::NoAnswer => AddressProblem::NoAnswer,
+            FindProblem::Unavailable => AddressProblem::Unavailable,
         }
     }
 }
@@ -608,7 +666,7 @@ impl Offline {
                         ..OfflineUpdate::of(OfflineEvent::Hello)
                     },
                     offline::OfflineEvent::Request { sid, name, code, offer } => OfflineUpdate {
-                        request: Some(request_of(sid, String::new(), name, code, offer)),
+                        request: Some(request_of(sid, String::new(), name, code, offer, false)),
                         ..OfflineUpdate::of(OfflineEvent::Request)
                     },
                     offline::OfflineEvent::Transfer(transfer) => {

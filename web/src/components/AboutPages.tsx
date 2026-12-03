@@ -16,7 +16,7 @@ export function isAboutPage(value: string | undefined): value is AboutPage {
 
 /** The email address for questions, data requests and notices (also the EU DSA point of contact). */
 export const CONTACT = 'info@yourfile.here'
-const UPDATED = '2 December 2026'
+const UPDATED = '3 December 2026'
 
 interface SheetProps {
   page: AboutPage | null
@@ -77,7 +77,8 @@ function WhatPage({ onOpen }: PageProps) {
       <p>
         {t(
           'Devices with the app open on the same Wi-Fi find each other. Tap one to send files or a message. The other device is asked first, and both screens show the same code, so you know nobody is in between. Devices elsewhere can pair once with a six-digit code, or meet in a temporary room.',
-        )}
+        )}{' '}
+        {t('What a device you paired with sends arrives without asking, unless you turn that off on This device.')}
       </p>
 
       <h3>{t('No internet? Connect offline')}</h3>
@@ -265,7 +266,10 @@ function PrivacyPage({ onOpen }: PageProps) {
         </li>
         <li>
           In Nearby it also announces itself on your local network (mDNS), with your device’s name and kind, so that
-          other copies of the app on that network find it without our server. Between two apps, files go over an
+          other copies of the app on that network find it without our server. For networks that don’t pass that on, it
+          also answers another copy of the app that asks for it by its address, with the same name and kind (only to
+          local addresses, never to the internet), and asks at the addresses you type in to find a device, and again
+          at those that answered, while it’s in Nearby. Between two apps, files go over an
           encrypted QUIC connection instead of through our server: straight from one to the other on your network, and
           between networks through our relay for apps (below) until the two can connect directly, or all the way when
           they can’t.
@@ -301,8 +305,9 @@ function PrivacyPage({ onOpen }: PageProps) {
           background.
         </li>
         <li>
-          It keeps your device’s name, your light or dark choice, the language you picked, the devices you paired with
-          and your own relay’s address, username and password in its own storage on your device, which other apps
+          It keeps your device’s name, your light or dark choice, the language you picked, the devices you paired with,
+          the addresses you found devices at, and your own relay’s address, username and password in its own storage
+          on your device, which other apps
           can’t read on Android. Its history is kept there too, and for what you received it also notes where the
           files were saved, so that it can show them to you again. Uninstalling the app removes all of it on Android;
           on a computer, the app’s own folder stays until you delete it.

@@ -3,6 +3,7 @@
 // a connection made with no server, and what other apps hand this one.
 //
 //   YOURFILE_SHOTS=/tmp/shots flutter test test/nearby_test.dart   also saves each as a PNG
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yourfile/src/backend.dart';
@@ -25,16 +26,22 @@ Future<void> settle(WidgetTester tester) async {
 const desk = NearbyDevice(id: 'd1', name: 'Desk', device: 'desktop', platform: 'linux', via: ['network'], room: '');
 const phone = NearbyDevice(id: 'd2', name: 'Red Owl', device: 'mobile', platform: 'iphone', via: ['paired'], room: '');
 
-TransferRequest request(String sid, {List<OfferedFile> files = const [], String? text, String code = '482 913'}) =>
-    TransferRequest(
-      sid: sid,
-      from: 'd1',
-      name: 'Desk',
-      code: code,
-      files: files,
-      text: text,
-      total: files.fold(0, (sum, f) => sum + f.size),
-    );
+TransferRequest request(
+  String sid, {
+  List<OfferedFile> files = const [],
+  String? text,
+  String code = '482 913',
+  bool paired = false,
+}) => TransferRequest(
+  sid: sid,
+  from: 'd1',
+  name: 'Desk',
+  code: code,
+  files: files,
+  text: text,
+  total: files.fold(0, (sum, f) => sum + f.size),
+  paired: paired,
+);
 
 /// A device's row in the list, under the radar (which shows its name too).
 Finder row(String name) => find.text(name).last;
@@ -426,6 +433,121 @@ void main() {
     expect(backend.near.said, contains('room-leave'));
   });
 
+  testWidgets('with a keyboard: Enter accepts what’s offered, Escape declines it', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice()..desktop = true;
+    await pumpApp(tester, backend: backend, device: device);
+    backend.near.add(NearbyEvent.status, status: NearbyStatus.online);
+    backend.near.add(NearbyEvent.devices, devices: [desk]);
+    await settle(tester);
+    const one = [OfferedFile(name: 'a.zip', size: 9, mime: '')];
+    backend.near.add(NearbyEvent.request, request: request('k1', files: one, code: '111 111'));
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(backend.near.declined, ['k1']);
+    expect(find.text('111 111'), findsNothing);
+
+    backend.near.add(NearbyEvent.request, request: request('k2', files: one, code: '222 222'));
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(backend.near.accepted.keys, ['k2']);
+    expect(find.text('Cancel'), findsOneWidget);
+  });
+
+  testWidgets('a paired device’s files are saved without asking, unless that’s turned off', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice();
+    await pumpApp(tester, backend: backend, device: device);
+    backend.near.add(NearbyEvent.status, status: NearbyStatus.online);
+    backend.near.add(NearbyEvent.devices, devices: [phone]);
+    await settle(tester);
+    const one = [OfferedFile(name: 'a.zip', size: 9, mime: '')];
+    backend.near.add(NearbyEvent.request, request: request('p1', files: one, paired: true));
+    await settle(tester);
+    // No code to compare and nothing to answer: it's being saved.
+    expect(backend.near.accepted, {'p1': '/storage/Download/yourfile.here'});
+    expect(find.textContaining('Receiving from'), findsOneWidget);
+    expect(find.text('482 913'), findsNothing);
+    expect(find.text('Accept'), findsNothing);
+    expect(find.text('Cancel'), findsOneWidget);
+    await shot(tester, 'nearby-paired-saving');
+    backend.near.add(
+      NearbyEvent.transfer,
+      transfer: transferState('p1', phase: TransferPhase.done, outgoing: false, moved: 9, total: 9),
+    );
+    await settle(tester);
+    expect(find.text('Your file is here.'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await settle(tester);
+
+    // One that isn't from a paired device still asks.
+    backend.near.add(NearbyEvent.request, request: request('p2', files: one));
+    await settle(tester);
+    expect(find.text('482 913'), findsOneWidget);
+    await tester.tap(find.text('Decline'));
+    await settle(tester);
+
+    // Turned off on This device, which also shows this device's address: a
+    // paired device asks too.
+    await tester.tap(find.text('This device'));
+    await settle(tester);
+    expect(find.text('Address on this network'), findsOneWidget);
+    expect(find.text('192.168.1.5'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Accept from paired devices without asking'), 200);
+    await tester.tap(find.text('Accept from paired devices without asking'));
+    await settle(tester);
+    expect(device.acceptPaired, false);
+    backend.near.add(NearbyEvent.request, request: request('p3', files: one, paired: true));
+    await settle(tester);
+    expect(find.text('482 913'), findsOneWidget);
+    expect(backend.near.accepted.keys, ['p1']);
+  });
+
+  testWidgets('a device by its address: found, kept for next time, and forgotten', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice()..foundAt = ['10.0.0.7'];
+    await around(tester, backend, device);
+    // The addresses found before are asked at again as soon as it's running.
+    expect(backend.near.said, contains('ask-at 10.0.0.7'));
+    await tester.scrollUntilVisible(find.text('Add a device by address'), 200);
+    // Past the sections' bar.
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+    await settle(tester);
+    await tester.tap(find.text('Add a device by address'));
+    await settle(tester);
+    expect(find.text('This device’s address: ${ltr('192.168.1.5')}'), findsOneWidget);
+    expect(find.text('10.0.0.7'), findsOneWidget);
+
+    // Nothing there: it says so in plain words.
+    backend.near.findProblem = AddressProblem.noAnswer;
+    await tester.enterText(find.byType(EditableText), '192.168.1.40');
+    await tester.pump();
+    await tester.tap(find.text('Find'));
+    await settle(tester);
+    expect(find.textContaining('Nothing answered there.'), findsOneWidget);
+    await shot(tester, 'nearby-address');
+
+    // Typed in Persian digits: found, kept, and the sheet goes.
+    backend.near.findProblem = null;
+    await tester.enterText(find.byType(EditableText), '۱۹۲٫۱۶۸٫۱٫۲۰');
+    await tester.pump();
+    await tester.tap(find.text('Find'));
+    await settle(tester);
+    expect(backend.near.said, contains('find ۱۹۲٫۱۶۸٫۱٫۲۰'));
+    expect(find.text('Found ${isolate('Attic PC')}.'), findsOneWidget);
+    expect(device.foundAt, ['192.168.1.20', '10.0.0.7']);
+
+    // One found before, forgotten: it's no longer asked at.
+    await tester.tap(find.text('Add a device by address'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Forget').last);
+    await settle(tester);
+    expect(device.foundAt, ['192.168.1.20']);
+    expect(backend.near.said.last, 'ask-at 192.168.1.20');
+  });
+
   testWidgets('connect offline with no Wi-Fi to share: a hotspot of this phone’s own', (tester) async {
     final backend = FakeBackend();
     final device = FakeDevice()..hotspotProblem = HotspotProblem.location;
@@ -540,6 +662,7 @@ void main() {
     await settle(tester);
 
     // It's a device to send to now, like the others.
+    await tester.scrollUntilVisible(find.byType(Radar), -200);
     expect(onRadar('Laptop'), findsOneWidget);
     expect(find.text('Computer · Connected offline'), findsOneWidget);
     device.picks = ['/photos/a.jpg'];
@@ -621,6 +744,20 @@ void main() {
     await tester.tap(find.text('Make a link'));
     await settle(tester);
     expect(backend.sharedPaths, ['/cache/report.pdf']);
+  });
+
+  testWidgets('opened from the Quick Settings tile: Around you', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice()..openedWith = const Incoming(nearby: true);
+    await pumpApp(tester, backend: backend, device: device);
+    await settle(tester);
+    expect(find.text('Other ways to send'), findsOneWidget);
+    // And again while the app is open, from another section.
+    await tester.tap(find.text('This device'));
+    await settle(tester);
+    device.handed.add(const Incoming(nearby: true));
+    await settle(tester);
+    expect(find.text('Other ways to send'), findsOneWidget);
   });
 
   testWidgets('scanning a link’s QR code from the first screen', (tester) async {

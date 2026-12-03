@@ -14,6 +14,7 @@ import 'rust/api/transfer.dart' as core;
 
 export 'rust/api/nearby.dart'
     show
+        AddressProblem,
         NearbyDevice,
         NearbyEvent,
         NearbyStatus,
@@ -84,6 +85,18 @@ abstract class NearbySession {
   void roomCreate();
   void roomJoin(String code);
   void roomLeave();
+
+  /// Finds another device's app at an address someone typed: its name. It's
+  /// in sight with the others from then on, while it answers. Throws an
+  /// [near.AddressProblem].
+  Future<String> findAt(String address);
+
+  /// The addresses found before, to keep asking at (in place of the ones before).
+  void askAt(List<String> addresses);
+
+  /// This device's addresses, as someone would type them on another device
+  /// to find this one; none while it can't be found that way.
+  List<String> addresses();
   void close();
 }
 
@@ -282,6 +295,12 @@ class _CoreNearby implements NearbySession {
   void roomJoin(String code) => _nearby.roomJoin(code: code);
   @override
   void roomLeave() => _nearby.roomLeave();
+  @override
+  Future<String> findAt(String address) => _nearby.findAt(address: address);
+  @override
+  void askAt(List<String> addresses) => _nearby.askAt(addresses: addresses);
+  @override
+  List<String> addresses() => _nearby.addresses();
   @override
   void close() => _nearby.close();
 }

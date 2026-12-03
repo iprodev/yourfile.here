@@ -34,8 +34,9 @@ import kotlin.concurrent.thread
  * - pickFolder: the system's folder picker. Every file under the folder comes
  *   back the same way, named by its path from the folder up ("Trip/Day 1/a.jpg").
  * - opening / incoming: what the app was opened with, or handed while open:
- *   a yourfile.here link that was tapped, or files or a text another app
- *   shared to it.
+ *   a yourfile.here link that was tapped, files or a text another app
+ *   shared to it, or the Quick Settings tile's tap (NearbyTile), which opens
+ *   Around you.
  * - busy: a transfer is under way, so the app must keep running in the
  *   background (TransferService).
  * - forget: lets go of the copies in the cache.
@@ -138,6 +139,7 @@ class MainActivity : FlutterActivity() {
         intent ?: return
         when (intent.action) {
             Intent.ACTION_VIEW -> intent.dataString?.let { deliver(mapOf("link" to it)) }
+            NearbyTile.ACTION_NEARBY -> deliver(mapOf("tab" to "nearby"))
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 val uris = streams(intent)
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT)

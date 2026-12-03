@@ -87,10 +87,13 @@ enum RequestPhase { asking, saving, done, failed }
 
 /// What a device offered this one.
 class Request {
-  Request(this.request, {this.offline});
+  Request(this.request, {this.offline, this.auto = false});
 
   final TransferRequest request;
   final OfflineSession? offline;
+
+  /// From a paired device, taken without asking.
+  final bool auto;
   RequestPhase phase = RequestPhase.asking;
   int written = 0;
   int arrived = 0;
@@ -153,6 +156,14 @@ class NearbyController extends ChangeNotifier {
   String? pairedWith;
   List<Pairing> pairings = const [];
 
+  /// Whether what paired devices send is saved without asking.
+  bool acceptPaired = true;
+
+  /// The addresses other devices were found at (typed in), newest first:
+  /// asked again while nearby mode is on, so those devices stay in sight.
+  List<String> addresses = const [];
+  bool _askedAt = false;
+
   /// By device id.
   final Map<String, Outgoing> outgoing = {};
   final List<Request> requests = [];
@@ -183,6 +194,8 @@ class NearbyController extends ChangeNotifier {
     }
     name = saved;
     pairings = await device.pairings();
+    acceptPaired = await device.acceptsPaired();
+    addresses = await device.addresses();
     final session = backend.nearby(name: name, device: kind, pairKeys: [for (final p in pairings) p.key]);
     _session = session;
     _updates = session.run().listen(_on);
@@ -205,6 +218,11 @@ class NearbyController extends ChangeNotifier {
       case NearbyEvent.status:
         status = update.status ?? status;
         if (status != NearbyStatus.online) room = '';
+        // The first thing it tells: it's running, and can be given the addresses to ask at.
+        if (!_askedAt) {
+          _askedAt = true;
+          if (addresses.isNotEmpty) _session?.askAt(addresses);
+        }
       case NearbyEvent.me:
         break;
       case NearbyEvent.devices:
@@ -232,7 +250,13 @@ class NearbyController extends ChangeNotifier {
       case NearbyEvent.roomError:
         roomError = update.text ?? '';
       case NearbyEvent.request:
-        if (update.request != null) requests.add(Request(update.request!));
+        final offered = update.request;
+        if (offered != null) {
+          // A message is shown either way: it's only there to be read.
+          final request = Request(offered, auto: offered.paired && acceptPaired && offered.files.isNotEmpty);
+          requests.add(request);
+          if (request.auto) unawaited(accept(request));
+        }
       case NearbyEvent.transfer:
         if (update.transfer != null) _onTransfer(update.transfer!);
       case NearbyEvent.saved:
@@ -442,6 +466,38 @@ class NearbyController extends ChangeNotifier {
 
   void roomLeave() => _session?.roomLeave();
 
+  // ---- Settings, and devices by address
+
+  Future<void> setAcceptPaired(bool on) async {
+    acceptPaired = on;
+    notifyListeners();
+    await device.setAcceptsPaired(on);
+  }
+
+  /// This device's addresses, as someone would type them on another device to find this one.
+  List<String> myAddresses() => _session?.addresses() ?? const [];
+
+  /// Looks for another device's app at an address someone typed: its name,
+  /// and it's in sight with the others from then on. Throws an [AddressProblem].
+  Future<String> findAt(String typed) async {
+    final session = _session;
+    if (session == null) throw AddressProblem.unavailable;
+    final name = await session.findAt(typed);
+    final address = plainAddress(typed);
+    addresses = [address, ...addresses.where((a) => a != address)].take(8).toList();
+    notifyListeners();
+    await device.setAddresses(addresses);
+    return name;
+  }
+
+  /// Stops asking at an address found before.
+  Future<void> forgetAddress(String address) async {
+    addresses = [...addresses.where((a) => a != address)];
+    _session?.askAt(addresses);
+    notifyListeners();
+    await device.setAddresses(addresses);
+  }
+
   // ---- Connect offline
 
   /// Starts a connection with no server: its code is the invitation to show.
@@ -490,6 +546,24 @@ class NearbyController extends ChangeNotifier {
 
   /// Gives up a connection that wasn't finished, or leaves one that was.
   void offlineClose(OfflineLink link) => link.session.close();
+}
+
+/// An address as typed, the way it's kept: ASCII digits (whichever digits it
+/// was typed in), dots for the decimal separators phones put in, no spaces.
+String plainAddress(String text) {
+  final out = StringBuffer();
+  for (final rune in text.runes) {
+    if (rune >= 0x06F0 && rune <= 0x06F9) {
+      out.writeCharCode(rune - 0x06F0 + 0x30);
+    } else if (rune >= 0x0660 && rune <= 0x0669) {
+      out.writeCharCode(rune - 0x0660 + 0x30);
+    } else if (rune == 0x066B || rune == 0x06D4) {
+      out.write('.');
+    } else if (String.fromCharCode(rune).trim().isNotEmpty) {
+      out.writeCharCode(rune);
+    }
+  }
+  return out.toString();
 }
 
 /// Digits as ASCII, whichever digits they were typed in (Persian, Arabic), and nothing else.

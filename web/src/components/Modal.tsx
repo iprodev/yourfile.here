@@ -26,7 +26,21 @@ interface Props {
   variant?: 'dialog' | 'page'
   /** False while closing would interrupt something, such as a file arriving. */
   dismissible?: boolean
+  /** What Enter does when no button or field has the focus (it's the sheet's own answer). */
+  onEnter?: () => void
   children: ReactNode
+}
+
+/** Whether Enter already does something of its own on this element. */
+function takesEnter(target: EventTarget): boolean {
+  return (
+    target instanceof HTMLButtonElement ||
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    target instanceof HTMLAnchorElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  )
 }
 
 /**
@@ -42,6 +56,7 @@ export function Modal({
   icon,
   variant = 'dialog',
   dismissible = true,
+  onEnter,
   children,
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -123,6 +138,11 @@ export function Modal({
         if (!open || dialog.open) return
         if (dismissible) onClose()
         else dialog.showModal()
+      }}
+      onKeyDown={(e) => {
+        if (!onEnter || e.key !== 'Enter' || e.nativeEvent.isComposing || takesEnter(e.target)) return
+        e.preventDefault()
+        onEnter()
       }}
     >
       <span className="modal__grabber" aria-hidden="true" />

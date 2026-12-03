@@ -168,6 +168,22 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
       </section>
 
       <section className="panel-section">
+        <h2 className="panel-section__title">{t('Receiving')}</h2>
+        <label className="switch">
+          <input
+            className="switch__input"
+            type="checkbox"
+            role="switch"
+            checked={nearby.acceptPaired}
+            onChange={(e) => nearby.setAcceptPaired(e.target.checked)}
+          />
+          <span className="switch__track" aria-hidden="true" />
+          <span className="switch__label">{t('Accept from paired devices without asking')}</span>
+        </label>
+        <p className="muted">{t('Files from devices you paired with arrive without asking. Everyone else still asks first.')}</p>
+      </section>
+
+      <section className="panel-section">
         <h2 className="panel-section__title">{t('Temporary room')}</h2>
         {nearby.room ? (
           <div className="stack">

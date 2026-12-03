@@ -279,6 +279,45 @@ void main() {
     near.close();
   });
 
+  test('nearby: a device found by its address, where nothing else would find it', () async {
+    final near = backend.nearby(name: 'Bridge Desk', device: 'desktop', pairKeys: const []);
+    final updates = <NearbyUpdate>[];
+    final changed = StreamController<void>.broadcast();
+    near.run().listen((update) {
+      updates.add(update);
+      changed.add(null);
+    });
+    Future<NearbyUpdate> next(bool Function(NearbyUpdate) test) async {
+      for (;;) {
+        for (final update in updates) {
+          if (test(update)) return update;
+        }
+        await changed.stream.first.timeout(const Duration(seconds: 60));
+      }
+    }
+
+    // The tool with no server and no mDNS: only its address finds it.
+    final into = '${scratch.path}/by-address';
+    final shelf = await Tool.run(['--no-mdns', 'nearby', '--site', 'http://127.0.0.1:9', '--name', 'Far Shelf', '--yes', '--out', into]);
+    await shelf.next((e) => e['event'] == 'status' && e['status'] == 'offline');
+    await next((u) => u.event == NearbyEvent.status);
+    for (final address in near.addresses()) {
+      expect(address, matches(RegExp(r'^\d+\.\d+\.\d+\.\d+(:\d+)?$')));
+    }
+    await expectLater(near.findAt('8.8.8.8'), throwsA(AddressProblem.notLocal));
+    await expectLater(near.findAt('192.168.1'), throwsA(AddressProblem.notAnAddress));
+    expect(await near.findAt('127.0.0.1'), 'Far Shelf');
+    final seen = await next((u) => u.event == NearbyEvent.devices && u.devices.any((d) => d.name == 'Far Shelf'));
+    final far = seen.devices.firstWhere((d) => d.name == 'Far Shelf');
+    expect(far.via, ['network']);
+    final sid = await near.send(far.id, items: [itemAt(big.path)]);
+    await next((u) => u.event == NearbyEvent.transfer && u.transfer!.sid == sid && u.transfer!.phase == TransferPhase.done);
+    final got = await shelf.next((e) => e['event'] == 'done');
+    expect((got['saved']! as List).single, '$into/sample.bin');
+    shelf.kill();
+    near.close();
+  });
+
   test('connect offline: this side invites, the tool joins and sends; nothing but the two codes between them', () async {
     final link = await backend.offlineInvite(name: 'Bridge Phone', device: 'mobile');
     expect(backend.offlineCodeKind(link.code), OfflineCodeKind.invite);
