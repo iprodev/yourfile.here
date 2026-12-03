@@ -15,7 +15,7 @@ import { Pip } from '../components/Pip'
 import { ScanLink } from '../components/ScanLink'
 import { msg, t, tx } from '../lib/i18n'
 import type { NearbyPeer } from '../lib/nearby/lobby'
-import { takeShared, useInstall } from '../lib/pwa'
+import { onOpenedFiles, takeShared, useInstall } from '../lib/pwa'
 import { canPickFolders, droppedFiles } from '../lib/transfer/paths'
 import { pickDocuments } from '../lib/transfer/pick'
 import { MAX_TEXT_CHARS, entryOf } from '../lib/transfer/protocol'
@@ -100,6 +100,14 @@ export function Home() {
   useWakeLock(
     (shared !== null && share.url !== null) || sending || nearby.incoming?.phase === 'saving',
   )
+
+  // Files opened with the installed app: ready to send, as shared ones are.
+  useEffect(() => {
+    onOpenedFiles((files) => {
+      setShared({ files })
+      go('home')
+    })
+  }, [go])
 
   // Something shared to the installed app from another app's share menu.
   useEffect(() => {

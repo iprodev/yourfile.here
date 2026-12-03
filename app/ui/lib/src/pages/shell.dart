@@ -43,12 +43,15 @@ class _ShellState extends State<Shell> {
     super.didChangeDependencies();
     if (_nearby != null) return;
     final services = Services.of(context);
+    // A TV is mostly for receiving: it opens on Around you.
+    if (services.device.tv) _tab = 1;
     // One for as long as the app is open: this page comes and goes with the language.
     final nearby = services.kept.nearby ??= NearbyController(
       backend: services.backend,
       device: services.device,
       history: services.history,
-      kind: services.device.desktop
+      // A TV shows as a screen, as a computer does.
+      kind: services.device.desktop || services.device.tv
           ? 'desktop'
           : (MediaQuery.sizeOf(context).shortestSide >= 600 ? 'tablet' : 'mobile'),
     )..start();

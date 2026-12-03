@@ -468,6 +468,18 @@ class FakeDevice extends Device {
     return true;
   }
 
+  /// Files opened in another app, and what the device has received.
+  final openedFiles = <String>[];
+  List<ReceivedFile> receivedFiles = const [];
+  @override
+  Future<bool> openFile(String path) async {
+    openedFiles.add(path);
+    return true;
+  }
+
+  @override
+  Future<List<ReceivedFile>> received() async => receivedFiles;
+
   @override
   bool get canOpenWifiSettings => true;
   @override
@@ -581,15 +593,16 @@ void useLanguage(String code) {
 
 const _shot = ValueKey('shot');
 
-/// The app on a phone-size screen, with a fake core and device.
+/// The app on a phone-size screen (or another: a TV's, say), with a fake core and device.
 Future<void> pumpApp(
   WidgetTester tester, {
   required FakeBackend backend,
   required FakeDevice device,
   Widget? home,
   Brightness brightness = Brightness.light,
+  Size size = const Size(780, 1688),
 }) async {
-  tester.view.physicalSize = const Size(780, 1688);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 2;
   tester.platformDispatcher.platformBrightnessTestValue = brightness;
   addTearDown(tester.view.reset);

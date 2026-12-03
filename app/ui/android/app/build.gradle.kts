@@ -68,3 +68,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // FileProvider: a received file opened in another app (MainActivity's openFile).
+    implementation("androidx.core:core:1.16.0")
+}

@@ -138,6 +138,27 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/yourfile-release.jks" app/ui/android/key.properties
 
+      # The same app is the one for TVs and Chromebooks. There's no TV emulator
+      # to try it on here (Google's TV system images for x86 computers are
+      # 32-bit, which Flutter doesn't build for, and the arm64 runners can't
+      # run an emulator), so what puts it on them is checked in what it says
+      # of itself; its screens on a TV are in the interface's tests.
+      - name: It's for TVs and Chromebooks too
+        working-directory: app/ui
+        run: |
+          aapt2=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          apk=yourfile.here-dev-android-arm64-v8a.apk
+          "$aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -q "^leanback-launchable-activity: name='app.yourfile.here.MainActivity'" "$RUNNER_TEMP/badging.txt" || { echo "It isn't in a TV's row of apps." >&2; exit 1; }
+          grep -q "^application: .* banner='" "$RUNNER_TEMP/badging.txt" || { echo "It has no banner for a TV." >&2; exit 1; }
+          for feature in android.hardware.touchscreen android.software.leanback android.hardware.camera.any; do
+            grep -q "uses-feature-not-required: name='$feature'" "$RUNNER_TEMP/badging.txt" || { echo "It doesn't say it works without $feature." >&2; exit 1; }
+          done
+          if grep -E "^\s*uses-feature: name='android\.hardware\." "$RUNNER_TEMP/badging.txt"; then
+            echo "It requires hardware a TV or a Chromebook may not have." >&2; exit 1
+          fi
+          "$aapt2" dump xmltree --file AndroidManifest.xml "$apk" | grep -q "defaultWidth" || { echo "It has no window size for a Chromebook." >&2; exit 1; }
+
       - uses: actions/upload-artifact@v4
         with:
           name: yourfile.here-dev-android-arm64-v8a

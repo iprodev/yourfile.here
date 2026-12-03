@@ -11,6 +11,7 @@ import '../nearby.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'device.dart';
+import 'files.dart';
 import 'help.dart';
 import 'history.dart';
 import 'offline.dart';
@@ -36,7 +37,9 @@ class NearbyPage extends StatelessWidget {
       onSent?.call();
       return;
     }
-    final items = await Services.of(context).device.pickFiles();
+    final device = Services.of(context).device;
+    // A TV has no file picker: what it received is what it can send.
+    final items = device.tv ? await pickReceived(context) : await device.pickFiles();
     if (items.isNotEmpty) await nearby.sendTo(to, items: items);
   }
 
@@ -133,7 +136,8 @@ class NearbyPage extends StatelessWidget {
                 sent: nearby.outgoing[device.id],
                 onSend: () => _send(context, device),
                 // What another app shared is what goes: no folder beside it.
-                onFolder: pending == null ? () => _sendFolder(context, device) : null,
+                // (A TV can't pick a folder.)
+                onFolder: pending == null && !Services.of(context).device.tv ? () => _sendFolder(context, device) : null,
                 onMessage: () => _message(context, device),
                 onStop: () => nearby.stop(device),
               ),

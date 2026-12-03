@@ -210,6 +210,8 @@ class Pill extends StatelessWidget {
       PillKind.solid => (p.ink, p.bg, BorderSide.none),
       PillKind.line => (const Color(0x00000000), p.ink, BorderSide(color: p.inkFaint)),
     };
+    // With a keyboard or a TV's remote, the button with the focus has a ring.
+    final ring = BorderSide(color: kind == PillKind.solid || kind == PillKind.ink ? Brand.green : p.ink, width: 3);
     final style = FilledButton.styleFrom(
       backgroundColor: bg,
       foregroundColor: fg,
@@ -221,7 +223,7 @@ class Pill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 24),
       shape: const StadiumBorder(),
       textStyle: type(16, 700),
-    );
+    ).copyWith(side: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.focused) ? ring : side));
     final text = Text(label, maxLines: 1, overflow: TextOverflow.ellipsis);
     return icon == null
         ? FilledButton(onPressed: onPressed, style: style, child: text)

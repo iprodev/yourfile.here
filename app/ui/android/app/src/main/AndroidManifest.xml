@@ -13,6 +13,9 @@
     <!-- Scanning a link's QR code, or another device's Connect offline code. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- The camera plugin asks for a camera of any kind; most TVs and some
+         computers have none, and the app works without one. -->
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required" />
     <!-- The camera plugin asks for these to record video, which the app never
          does: it only reads QR codes. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
@@ -34,11 +37,17 @@
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.location.network" android:required="false" />
+    <!-- A Chromebook (keyboard and mouse) and a TV (a remote) have no touch
+         screen: the app works without one. On a TV it's in the launcher's row
+         of apps (LEANBACK_LAUNCHER, with its banner). -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <application
         android:label="yourfile.here"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:banner="@drawable/banner">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -47,7 +56,15 @@
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
+            android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize">
+            <!-- On a Chromebook it opens in a window the shape of a phone's
+                 screen, as on a computer, and can be resized. -->
+            <layout
+                android:defaultWidth="480dp"
+                android:defaultHeight="860dp"
+                android:minWidth="320dp"
+                android:minHeight="480dp" />
             <!-- Specifies an Android theme to apply to this Activity as soon as
                  the Android process has started. This theme is visible to the user
                  while the Flutter UI initializes. After that, this theme continues
@@ -59,6 +76,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
             </intent-filter>
             <!-- A yourfile.here link opens here: https://yourfile.here/<code>#<key>.
                  Android opens it without asking once the site vouches for the app
@@ -89,6 +107,16 @@
             android:name=".TransferService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- Received files, opened in another app (res/xml/file_paths.xml). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
         <!-- A Quick Settings tile that opens the app on Around you (NearbyTile). -->
         <service
             android:name=".NearbyTile"

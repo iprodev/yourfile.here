@@ -8,6 +8,7 @@ import '../i18n.dart';
 import '../nearby.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'files.dart';
 
 /// Brings up what's offered to this device in a sheet, over whatever is on
 /// screen, as the web app does: the code to compare and the answer, how
@@ -86,27 +87,29 @@ class _RequestSheet extends StatelessWidget {
         });
         return const SizedBox(height: 1);
       }
-      // With a keyboard: Enter takes it, Escape (which puts the sheet away) declines.
-      void take() {
-        if (_phase(request) == RequestPhase.asking && !request.isMessage) nearby.accept(request);
-      }
-
       return PopScope(
         // Saving isn't put away by accident: Cancel stops it.
         canPop: _phase(request) != RequestPhase.saving,
-        child: CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.enter): take,
-            const SingleActivator(LogicalKeyboardKey.numpadEnter): take,
+        child: Focus(
+          autofocus: true,
+          // With a keyboard or a TV's remote: Enter (or the remote's middle
+          // button) takes it while no button has the focus; one that has it
+          // does its own thing. Escape (or Back) puts the sheet away: a no.
+          onKeyEvent: (node, event) {
+            final enter = {
+              LogicalKeyboardKey.enter,
+              LogicalKeyboardKey.numpadEnter,
+              LogicalKeyboardKey.select,
+            }.contains(event.logicalKey);
+            if (event is! KeyDownEvent || !enter || !node.hasPrimaryFocus) return KeyEventResult.ignored;
+            if (_phase(request) == RequestPhase.asking && !request.isMessage) nearby.accept(request);
+            return KeyEventResult.handled;
           },
-          child: Focus(
-            autofocus: true,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.88),
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(20, 22, 20, 20 + MediaQuery.viewPaddingOf(context).bottom),
-                child: _content(context, request),
-              ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.88),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(20, 22, 20, 20 + MediaQuery.viewPaddingOf(context).bottom),
+              child: _content(context, request),
             ),
           ),
         ),
@@ -267,12 +270,43 @@ class _RequestSheet extends StatelessWidget {
             Text(t('Saved in {folder}.', {'folder': isolate(request.folder)}), textAlign: TextAlign.center, style: body),
             const SizedBox(height: 18),
             if (request.saved.isNotEmpty) ...[
-              Pill(
-                Services.of(context).device.desktop ? t('Show in folder') : t('Share'),
-                kind: PillKind.green,
-                icon: Services.of(context).device.desktop ? Icons.folder_open : Icons.ios_share,
-                onPressed: () => Services.of(context).device.shareFiles(request.saved),
-              ),
+              if (Services.of(context).device.desktop)
+                Pill(
+                  t('Show in folder'),
+                  kind: PillKind.green,
+                  icon: Icons.folder_open,
+                  onPressed: () => Services.of(context).device.shareFiles(request.saved),
+                )
+              else ...[
+                // One file opens in an app that shows it (a photo, a video);
+                // several are listed with the rest of what arrived.
+                if (request.saved.length == 1)
+                  Pill(
+                    t('Open'),
+                    kind: PillKind.green,
+                    icon: Icons.open_in_new,
+                    onPressed: () => openReceived(context, request.saved.single),
+                  )
+                else
+                  Pill(
+                    t('Show files'),
+                    kind: PillKind.green,
+                    icon: Icons.folder_open,
+                    onPressed: () => Navigator.of(
+                      context,
+                    ).push(MaterialPageRoute<void>(builder: (_) => const ReceivedPage())),
+                  ),
+                // (A TV has nowhere to share to.)
+                if (!Services.of(context).device.tv) ...[
+                  const SizedBox(height: 8),
+                  Pill(
+                    t('Share'),
+                    kind: PillKind.line,
+                    icon: Icons.ios_share,
+                    onPressed: () => Services.of(context).device.shareFiles(request.saved),
+                  ),
+                ],
+              ],
               const SizedBox(height: 8),
             ],
             Pill(t('Close'), kind: PillKind.line, onPressed: () => nearby.dismiss(request)),

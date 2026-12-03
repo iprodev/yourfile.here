@@ -141,6 +141,28 @@ export interface SharedPayload {
   text: string
 }
 
+interface LaunchParams {
+  files?: readonly FileSystemHandle[]
+}
+
+/**
+ * Files opened with the installed app (its file handlers in the manifest:
+ * ChromeOS's Files app, a desktop's Open with): `take` gets them, once each
+ * time the app is opened that way.
+ */
+export function onOpenedFiles(take: (files: File[]) => void): void {
+  const queue = (window as { launchQueue?: { setConsumer(consumer: (params: LaunchParams) => void): void } })
+    .launchQueue
+  queue?.setConsumer((params) => {
+    const handles = (params.files ?? []).filter((h): h is FileSystemFileHandle => h.kind === 'file')
+    if (!handles.length) return
+    void Promise.all(handles.map((h) => h.getFile().catch(() => null))).then((files) => {
+      const opened = files.filter((f): f is File => f !== null)
+      if (opened.length) take(opened)
+    })
+  })
+}
+
 const SHARE_CACHE = 'yourfile-share'
 
 /**

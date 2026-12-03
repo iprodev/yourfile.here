@@ -116,6 +116,8 @@ ThemeData themeFor(Brightness brightness) {
     fontFamily: 'Manrope',
     fontFamilyFallback: const ['Vazirmatn'],
     splashFactory: InkSparkle.splashFactory,
+    // Where the focus is, plain to see: with a keyboard, or a TV's remote.
+    focusColor: Brand.green.withValues(alpha: brightness == Brightness.dark ? 0.32 : 0.42),
     textSelectionTheme: TextSelectionThemeData(cursorColor: p.ink, selectionColor: Brand.lime.withValues(alpha: 0.55)),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,

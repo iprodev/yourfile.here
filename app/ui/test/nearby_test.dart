@@ -457,12 +457,86 @@ void main() {
     expect(backend.near.declined, ['k1']);
     expect(find.text('111 111'), findsNothing);
 
+    // A button with the focus does its own thing with Enter: Decline declines.
     backend.near.add(NearbyEvent.request, request: request('k2', files: one, code: '222 222'));
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await settle(tester);
+    expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<Pill>()?.label, 'Decline');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(backend.near.declined, ['k1', 'k2']);
+
+    backend.near.add(NearbyEvent.request, request: request('k3', files: one, code: '333 333'));
     await settle(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await settle(tester);
-    expect(backend.near.accepted.keys, ['k2']);
+    expect(backend.near.accepted.keys, ['k3']);
     expect(find.text('Cancel'), findsOneWidget);
+  });
+
+  testWidgets('on a TV: Around you first, a remote to answer, what arrived to open, and what to send from it', (
+    tester,
+  ) async {
+    final backend = FakeBackend();
+    final device = FakeDevice()
+      ..tv = true
+      ..receivedFiles = [
+        ReceivedFile('/storage/Download/yourfile.here/beach.jpg', 'beach.jpg', 2048, DateTime(2026, 12, 3)),
+        ReceivedFile('/storage/Download/yourfile.here/Trip/clip.mp4', 'Trip/clip.mp4', 4096, DateTime(2026, 12, 2)),
+      ];
+    // A TV's screen: wide, 1920 by 1080.
+    await pumpApp(tester, backend: backend, device: device, size: const Size(1920, 1080));
+    await settle(tester);
+    expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex, 1);
+    expect(backend.near.kind, 'desktop');
+    backend.near.add(NearbyEvent.status, status: NearbyStatus.online);
+    backend.near.add(NearbyEvent.devices, devices: [phone]);
+    await settle(tester);
+    await shot(tester, 'tv-around');
+
+    // The remote's middle button takes what's offered.
+    const one = [OfferedFile(name: 'beach.jpg', size: 2048, mime: 'image/jpeg')];
+    backend.near.add(NearbyEvent.request, request: request('t1', files: one));
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await settle(tester);
+    expect(backend.near.accepted.keys, ['t1']);
+    backend.near.add(
+      NearbyEvent.transfer,
+      transfer: transferState('t1', phase: TransferPhase.done, outgoing: false, moved: 2048, total: 2048),
+    );
+    backend.near.add(NearbyEvent.saved, text: 't1', saved: ['/storage/Download/yourfile.here/beach.jpg']);
+    await settle(tester);
+    // It opens, here; a TV has nowhere to share it to.
+    expect(find.text('Share'), findsNothing);
+    await shot(tester, 'tv-received');
+    await tester.tap(find.text('Open'));
+    await settle(tester);
+    expect(device.openedFiles, ['/storage/Download/yourfile.here/beach.jpg']);
+    await tester.tap(find.text('Close'));
+    await settle(tester);
+
+    // What to send comes from what it received: the device's row, under the radar.
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+    await settle(tester);
+    await tester.tap(row('Red Owl'));
+    await settle(tester);
+    expect(find.text('Choose from what you received'), findsOneWidget);
+    await tester.tap(find.text(isolate('Trip/clip.mp4')));
+    await settle(tester);
+    await shot(tester, 'tv-pick');
+    await tester.tap(find.text('Send 1 file'));
+    await settle(tester);
+    final (to, items, _) = backend.near.sent['sid1']!;
+    expect(to, 'd2');
+    expect([for (final item in items) item.path], ['/storage/Download/yourfile.here/Trip/clip.mp4']);
+
+    // Sending by link has nothing to scan with: a TV has no camera.
+    await tester.tap(find.text('Send by link'));
+    await settle(tester);
+    expect(find.byTooltip('Scan QR'), findsNothing);
   });
 
   testWidgets('a paired device’s files are saved without asking, unless that’s turned off', (tester) async {

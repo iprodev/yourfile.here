@@ -6,6 +6,7 @@ import '../device.dart';
 import '../i18n.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'files.dart';
 import 'history.dart';
 import 'receive.dart';
 import 'share.dart';
@@ -30,7 +31,8 @@ class _HomePageState extends State<HomePage> {
     final services = Services.of(context);
     List<SendItem> items = const [];
     try {
-      items = await services.device.pickFiles();
+      // A TV has no file picker: what it received is what it can send.
+      items = services.device.tv ? await pickReceived(context) : await services.device.pickFiles();
     } catch (_) {
       // Nothing picked.
     }
@@ -119,14 +121,17 @@ class _HomePageState extends State<HomePage> {
     return Screen(
       bottomBar: widget.bottomBar,
       actions: [
-        IconButton(
-          onPressed: _scan,
-          icon: const Icon(Icons.qr_code_scanner),
-          tooltip: t('Scan QR'),
-          color: p.ink,
-          style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(40, 40)),
-        ),
-        const SizedBox(width: 8),
+        // A TV has no camera to scan with.
+        if (!Services.of(context).device.tv) ...[
+          IconButton(
+            onPressed: _scan,
+            icon: const Icon(Icons.qr_code_scanner),
+            tooltip: t('Scan QR'),
+            color: p.ink,
+            style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(40, 40)),
+          ),
+          const SizedBox(width: 8),
+        ],
         const HistoryButton(),
       ],
       children: [
@@ -165,7 +170,9 @@ class _HomePageState extends State<HomePage> {
                 runSpacing: 8,
                 children: [
                   Pill(t('Choose files'), onPressed: _picking ? null : _chooseFiles),
-                  Pill(t('Folder'), kind: PillKind.outline, onPressed: _picking ? null : _chooseFolder),
+                  // (A TV can't pick a folder.)
+                  if (!Services.of(context).device.tv)
+                    Pill(t('Folder'), kind: PillKind.outline, onPressed: _picking ? null : _chooseFolder),
                   Pill(t('Text'), kind: PillKind.outline, onPressed: _writeText),
                 ],
               ),

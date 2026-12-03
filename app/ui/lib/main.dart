@@ -12,6 +12,7 @@ Future<void> main(List<String> arguments) async {
   Device.arguments = arguments;
   await RustLib.init();
   final device = Device();
+  await device.detect();
   // The language the person chose, or the device's when the app has it.
   final chosen = await device.chosenLanguage();
   await i18n.setLanguage(chosen ?? detectLanguage(WidgetsBinding.instance.platformDispatcher.locales));

@@ -34,6 +34,18 @@ class SaveFolder {
   final String shown;
 }
 
+/// A file this device received, in its folder for them.
+class ReceivedFile {
+  const ReceivedFile(this.path, this.name, this.size, this.modified);
+
+  final String path;
+
+  /// Its path in the folder ("Trip/beach.jpg").
+  final String name;
+  final int size;
+  final DateTime modified;
+}
+
 /// What the app was opened with, or handed while open: a link to receive
 /// from, or files or a text another app shared to send.
 class Incoming {
@@ -101,6 +113,49 @@ class Device {
   /// Send to, a file manager's Open with) and `--hidden` when it started
   /// with the computer. Set by main.
   static List<String> arguments = const [];
+
+  /// An Android TV: it opens on Around you, picks what to send from what it
+  /// received (a TV has no file picker), and opens what arrives. Set by [detect].
+  bool tv = false;
+
+  /// Finds out what kind of device this is, before the app starts.
+  Future<void> detect() async {
+    if (!Platform.isAndroid) return;
+    try {
+      tv = await _channel.invokeMethod<bool>('tv') ?? false;
+    } catch (_) {
+      // A phone, then.
+    }
+  }
+
+  /// Opens a received file in an app that shows it; false if nothing could.
+  Future<bool> openFile(String path) async {
+    if (!Platform.isAndroid) return open(Uri.file(path).toString());
+    try {
+      return await _channel.invokeMethod<bool>('openFile', {'path': path}) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// What this device has received: the files in its folder for them, the newest first.
+  Future<List<ReceivedFile>> received() async {
+    final folder = Directory((await saveFolder()).path);
+    final found = <ReceivedFile>[];
+    try {
+      await for (final entity in folder.list(recursive: true, followLinks: false)) {
+        if (entity is! File) continue;
+        final stat = await entity.stat();
+        final name = entity.path.startsWith(folder.path) ? entity.path.substring(folder.path.length + 1) : entity.path;
+        found.add(ReceivedFile(entity.path, name, stat.size, stat.modified));
+        if (found.length >= 2000) break;
+      }
+    } catch (_) {
+      // A folder that isn't there yet, or can't be read: what was found so far.
+    }
+    found.sort((a, b) => b.modified.compareTo(a.modified));
+    return found;
+  }
   final _incoming = StreamController<Incoming>.broadcast();
   final _hotspotEnded = StreamController<void>.broadcast();
   bool _listening = false;

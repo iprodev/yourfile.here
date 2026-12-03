@@ -2,10 +2,12 @@ package app.yourfile.here
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.UiModeManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.net.wifi.p2p.WifiP2pManager
@@ -19,6 +21,7 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.system.Os
 import android.system.OsConstants
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -42,6 +45,9 @@ import kotlin.concurrent.thread
  *   background (TransferService).
  * - forget: lets go of the copies in the cache.
  * - wifiSettings: Android's Wi-Fi settings ("Don't see a device?").
+ * - tv: whether this is a TV (it opens on Around you, and picks from what it
+ *   received: a TV has no file picker of its own).
+ * - openFile: a received file, opened in an app that shows it.
  * - hotspot / hotspotStop: a Wi-Fi network of this phone's own for another
  *   device to join, with no internet behind it: a local-only hotspot, or a
  *   Wi-Fi Direct group where the phone won't make one. Its name and password
@@ -94,6 +100,8 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "hotspot" -> startHotspot(result)
+                    "tv" -> result.success(tv())
+                    "openFile" -> result.success(openFile(call.argument<String>("path")))
                     "wifiSettings" -> {
                         try {
                             startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
@@ -142,6 +150,30 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         read(intent)
+    }
+
+    private fun tv(): Boolean {
+        val mode = (getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.currentModeType
+        return mode == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+
+    /** Opens a received file in an app that shows it (a photo, a video, a document); false if none can. */
+    private fun openFile(path: String?): Boolean {
+        path ?: return false
+        return try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.files", File(path))
+            val view = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, contentResolver.getType(uri) ?: "*/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(view)
+            true
+        } catch (_: IllegalArgumentException) {
+            // Not in a folder the provider gives out.
+            false
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
     }
 
     /** What an intent hands the app, if anything: a link, a text, or files (read on another thread). */

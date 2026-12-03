@@ -11,6 +11,7 @@ import '../theme.dart';
 import '../updates.dart';
 import '../widgets.dart';
 import 'about.dart';
+import 'files.dart';
 import 'history.dart';
 import 'relay.dart';
 
@@ -180,6 +181,15 @@ class _DevicePageState extends State<DevicePage> {
             ),
             const SizedBox(height: 10),
           ],
+        ],
+        // On Android: what arrived, to open (a computer shows its folder instead).
+        if (Platform.isAndroid || services.device.tv) ...[
+          SettingsRow(
+            icon: Icons.download_outlined,
+            title: t('Received files'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReceivedPage())),
+          ),
+          const SizedBox(height: 10),
         ],
         SettingsRow(
           icon: Icons.language,
