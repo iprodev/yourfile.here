@@ -64,7 +64,7 @@ int compareVersions(String a, String b) {
 
 /// The newest release that's newer than `running` and has a file for this
 /// device: the first of `packages` it has, each the end of a file's name
-/// after the version (`android-arm64-v8a.apk`, `windows-x64.zip`). Test
+/// after the version (`android-arm64-v8a.apk`, `windows-x64-setup.exe`). Test
 /// versions count only when `pre` (a copy that is one, or a build between
 /// releases).
 Newer? newerVersion({

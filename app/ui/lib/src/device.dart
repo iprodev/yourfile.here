@@ -431,9 +431,11 @@ class Device {
       'android_arm64' => const ['android-arm64-v8a.apk', 'android-universal.apk'],
       'android_arm' => const ['android-armeabi-v7a.apk', 'android-universal.apk'],
       'android_x64' => const ['android-x86_64.apk', 'android-universal.apk'],
-      'windows_x64' => const ['windows-x64.zip'],
+      'windows_x64' => const ['windows-x64-setup.exe'],
+      // Windows on Arm runs the Intel/AMD one too, more slowly.
+      'windows_arm64' => const ['windows-arm64-setup.exe', 'windows-x64-setup.exe'],
       'linux_x64' => const ['linux-x64.tar.gz'],
-      'macos_arm64' || 'macos_x64' => const ['macos.zip'],
+      'macos_arm64' || 'macos_x64' => const ['macos.dmg'],
       _ => Platform.isAndroid ? const ['android-universal.apk'] : const [],
     };
   }

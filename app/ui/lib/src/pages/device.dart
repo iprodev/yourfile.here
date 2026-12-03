@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
@@ -233,7 +235,7 @@ class _VersionState extends State<_Version> {
       _Check.newest => t('This is the newest version.'),
       _Check.failed => t('Couldn’t check for a newer version. Are you online?'),
       _Check.found => '${t('Version {version} is out.', {'version': newer!.version})} '
-          '${device.desktop ? t('Download it and use it in place of this one.') : t('Download it, then open the file to install it.')}',
+          '${device.desktop && Platform.isLinux ? t('Download it and use it in place of this one.') : t('Download it, then open the file to install it.')}',
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

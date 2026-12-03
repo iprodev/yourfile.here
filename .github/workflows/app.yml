@@ -151,14 +151,15 @@ jobs:
   desktop:
     name: ${{ matrix.name }} build
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         include:
           - { name: Linux, os: ubuntu-latest, package: linux-x64.tar.gz }
-          - { name: Windows, os: windows-latest, package: windows-x64.zip }
-          - { name: macOS, os: macos-latest, package: macos.zip }
+          - { name: Windows, os: windows-latest, arch: x64, package: windows-x64-setup.exe }
+          - { name: Windows arm64, os: windows-11-arm, arch: arm64, package: windows-arm64-setup.exe }
+          - { name: macOS, os: macos-latest, package: macos.dmg }
     defaults:
       run:
         shell: bash
@@ -166,10 +167,55 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: subosito/flutter-action@v2
+        if: matrix.os != 'windows-11-arm'
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+
+      # Flutter's downloads for Windows are for Intel/AMD; on Arm, Flutter
+      # from its own repository fetches the Dart made for Arm, and builds
+      # for Arm with it.
+      - name: Flutter for Windows on Arm
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        run: |
+          git config --system core.longpaths true
+          $flutter = "$env:RUNNER_TEMP\flutter"
+          git clone --quiet --depth 1 --branch $env:FLUTTER_VERSION https://github.com/flutter/flutter.git $flutter
+          Add-Content $env:GITHUB_PATH "$flutter\bin"
+          $dart = & "$flutter\bin\dart.bat" --version 2>&1 | Out-String
+          Write-Host $dart
+          if ($dart -notmatch 'windows_arm64') { throw "This Dart isn't the one for Arm." }
+
+      - name: Rust for Windows on Arm
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        run: |
+          $rustup = (Get-Command rustup -ErrorAction SilentlyContinue).Source
+          if (-not $rustup) {
+            Invoke-WebRequest https://static.rust-lang.org/rustup/dist/aarch64-pc-windows-msvc/rustup-init.exe -OutFile "$env:RUNNER_TEMP\rustup-init.exe"
+            & "$env:RUNNER_TEMP\rustup-init.exe" -y --profile minimal --default-toolchain stable
+            if ($LASTEXITCODE -ne 0) { throw "rustup-init failed." }
+            Add-Content $env:GITHUB_PATH "$env:USERPROFILE\.cargo\bin"
+            $rustup = "$env:USERPROFILE\.cargo\bin\rustup.exe"
+          }
+          & $rustup target add aarch64-pc-windows-msvc
+
+      # The setup program is made with Inno Setup 6, which Windows on Intel/AMD
+      # machines have; the Arm ones may not.
+      - name: Inno Setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") { exit 0 }
+          if (Get-Command choco -ErrorAction SilentlyContinue) {
+            choco install innosetup -y --no-progress
+          } else {
+            Invoke-WebRequest https://jrsoftware.org/download.php/is.exe -OutFile "$env:RUNNER_TEMP\is.exe"
+            Start-Process "$env:RUNNER_TEMP\is.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait
+          }
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { throw "Inno Setup didn't install." }
 
       - name: What a Linux build needs
         if: runner.os == 'Linux'
@@ -188,7 +234,7 @@ jobs:
       # itself, as the app would.
       - name: Its hotspot says when it can't be made (Windows)
         if: runner.os == 'Windows'
-        run: app/ui/build/windows/x64/checks/Release/hotspot_check.exe
+        run: app/ui/build/windows/${{ matrix.arch }}/checks/Release/hotspot_check.exe
 
       - name: It starts (Linux)
         if: runner.os == 'Linux'
@@ -201,22 +247,45 @@ jobs:
             import -window root screen.png || true
             kill $app'
 
-      - name: It starts (macOS)
+      # As a person would: open the disk image, drag the app out of it, start it.
+      - name: It opens, installs and starts (macOS)
         if: runner.os == 'macOS'
         working-directory: app/ui/build/desktop
+        env:
+          PACKAGE: yourfile.here-dev-${{ matrix.package }}
         run: |
-          open yourfile.here.app
+          disk=$(mktemp -d)
+          hdiutil attach "$PACKAGE" -nobrowse -readonly -mountpoint "$disk"
+          test -d "$disk/yourfile.here.app" || { echo "The app isn't on the disk image." >&2; exit 1; }
+          test -L "$disk/Applications" || { echo "The way to Applications isn't on it." >&2; exit 1; }
+          mkdir -p "$HOME/Applications"
+          cp -R "$disk/yourfile.here.app" "$HOME/Applications/"
+          hdiutil detach "$disk"
+          # Both kinds of Mac, in the app and in its core.
+          find "$HOME/Applications/yourfile.here.app/Contents" -type f \( -name yourfile.here -o -name rust_lib_yourfile \) \
+            -exec lipo -archs {} \; -print
+          open "$HOME/Applications/yourfile.here.app"
           sleep 20
           pgrep -x yourfile.here >/dev/null || { echo "The app stopped." >&2; exit 1; }
           screencapture -x screen.png || true
           pkill -x yourfile.here || true
 
-      - name: It starts (Windows)
+      # As a person would: run the setup program (for this person only, with
+      # no questions), start what it installed, then uninstall it.
+      - name: It installs, starts and uninstalls (Windows)
         if: runner.os == 'Windows'
         working-directory: app/ui/build/desktop
         shell: pwsh
+        env:
+          PACKAGE: yourfile.here-dev-${{ matrix.package }}
         run: |
-          $app = Start-Process -FilePath yourfile.here/yourfile.exe -PassThru
+          $setup = Start-Process -FilePath ".\$env:PACKAGE" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/LOG=install.log' -PassThru -Wait
+          if ($setup.ExitCode -ne 0) { Get-Content install.log -Tail 40; throw "The setup program failed: $($setup.ExitCode)" }
+          $installed = "$env:LOCALAPPDATA\Programs\yourfile.here"
+          if (-not (Test-Path "$installed\yourfile.exe")) { Get-Content install.log -Tail 40; throw "The app isn't where it was installed." }
+          $entry = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\yourfile.here.lnk"
+          if (-not (Test-Path $entry)) { throw "No Start menu entry." }
+          $app = Start-Process -FilePath "$installed\yourfile.exe" -PassThru
           Start-Sleep -Seconds 20
           if ($app.HasExited) { throw "The app stopped: $($app.ExitCode)" }
           try {
@@ -227,6 +296,12 @@ jobs:
             $picture.Save("$PWD/screen.png")
           } catch { Write-Host "No picture of the screen: $_" }
           Stop-Process -Id $app.Id
+          Start-Sleep -Seconds 2
+          Start-Process -FilePath "$installed\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          # The uninstaller hands over to a copy of itself and returns: wait for it.
+          for ($i = 0; $i -lt 60 -and (Test-Path "$installed\yourfile.exe"); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path "$installed\yourfile.exe") { throw "Uninstalling left the app behind." }
+          if (Test-Path $entry) { throw "Uninstalling left the Start menu entry." }
 
       - uses: actions/upload-artifact@v4
         with:

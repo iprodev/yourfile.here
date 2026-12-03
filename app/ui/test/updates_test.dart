@@ -32,7 +32,8 @@ void main() {
     ]);
     expect([for (final r in releases) (r.version, r.pre)], [('0.10.2', true), ('0.10.1', false)]);
     expect(releases.first.files, {
-      'yourfile.here-0.10.2-android-arm64-v8a.apk': 'https://github.com/x/v0.10.2/yourfile.here-0.10.2-android-arm64-v8a.apk',
+      'yourfile.here-0.10.2-android-arm64-v8a.apk':
+          'https://github.com/x/v0.10.2/yourfile.here-0.10.2-android-arm64-v8a.apk',
     });
     expect(Release.listFrom({'message': 'API rate limit exceeded'}), isEmpty);
   });
@@ -43,7 +44,10 @@ void main() {
       release('v0.11.1', pre: true, files: ['yourfile.here-0.11.1-android-arm64-v8a.apk']),
       // Its APKs aren't there yet.
       release('v0.11.0', files: ['yourfile.here-v0.11.0.tar.gz']),
-      release('v0.10.2', files: ['yourfile.here-0.10.2-android-armeabi-v7a.apk', 'yourfile.here-0.10.2-android-universal.apk']),
+      release(
+        'v0.10.2',
+        files: ['yourfile.here-0.10.2-android-armeabi-v7a.apk', 'yourfile.here-0.10.2-android-universal.apk'],
+      ),
       release('v0.10.1', files: ['yourfile.here-0.10.1-android-arm64-v8a.apk']),
     ]);
     Newer? newer(String running, {bool pre = false, String abi = 'arm64-v8a'}) => newerVersion(
@@ -64,15 +68,20 @@ void main() {
 
   test('on a computer: the file for it, and none where there isn’t one', () {
     final releases = Release.listFrom([
-      release('v0.12.0', files: ['yourfile.here-0.12.0-android-universal.apk', 'yourfile.here-0.12.0-windows-x64.zip']),
-      release('v0.11.0', files: ['yourfile.here-0.11.0-linux-x64.tar.gz', 'yourfile.here-0.11.0-macos.zip']),
+      release(
+        'v0.12.0',
+        files: ['yourfile.here-0.12.0-android-universal.apk', 'yourfile.here-0.12.0-windows-x64-setup.exe'],
+      ),
+      release('v0.11.0', files: ['yourfile.here-0.11.0-linux-x64.tar.gz', 'yourfile.here-0.11.0-macos.dmg']),
     ]);
     Newer? newer(List<String> packages) =>
         newerVersion(running: '0.10.0', releases: releases, pre: false, packages: packages);
 
-    expect(newer(['windows-x64.zip'])?.url, endsWith('0.12.0-windows-x64.zip'));
+    expect(newer(['windows-x64-setup.exe'])?.url, endsWith('0.12.0-windows-x64-setup.exe'));
+    // Windows on Arm: its own first, else the Intel/AMD one.
+    expect(newer(['windows-arm64-setup.exe', 'windows-x64-setup.exe'])?.url, endsWith('0.12.0-windows-x64-setup.exe'));
     expect(newer(['linux-x64.tar.gz'])?.version, '0.11.0');
-    expect(newer(['macos.zip'])?.url, endsWith('0.11.0-macos.zip'));
+    expect(newer(['macos.dmg'])?.url, endsWith('0.11.0-macos.dmg'));
     expect(newer(const []), isNull);
   });
 }

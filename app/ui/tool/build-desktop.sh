@@ -1,19 +1,22 @@
 #!/bin/sh
-# Builds the app for the computer this runs on into build/desktop, packed as
-# a release has it:
+# Builds the app for the computer this runs on into build/desktop, as a
+# release has it:
 #
-#   yourfile.here-<version>-linux-x64.tar.gz    unpack it, then run yourfile.here/yourfile
-#   yourfile.here-<version>-windows-x64.zip     unpack it, then run yourfile.here\yourfile.exe
-#   yourfile.here-<version>-macos.zip           yourfile.here.app, for both kinds of Mac
+#   yourfile.here-<version>-windows-x64-setup.exe     the setup program, for Windows on
+#   yourfile.here-<version>-windows-arm64-setup.exe   Intel/AMD or on Arm (built on that kind)
+#   yourfile.here-<version>-macos.dmg                 yourfile.here.app to drag into Applications,
+#                                                     for both kinds of Mac
+#   yourfile.here-<version>-linux-x64.tar.gz          unpack it, then run yourfile.here/yourfile
 #
 #   tool/build-desktop.sh [version]     the version defaults to the repository's VERSION
 #
-# What was built stays beside the archive (build/desktop/yourfile.here, or
-# yourfile.here.app), to start it where it is.
+# What was built stays beside it (build/desktop/yourfile.here, or
+# yourfile.here.app), to start it where it is. The setup program is made
+# with Inno Setup 6 (iscc), from windows/installer.iss.
 #
 # The app checks GitHub for a newer one when asked (This device, Check for
 # updates): UPDATES=pre makes it see pre-releases too. NAMED names the
-# archive something other than the version (a build between releases: dev).
+# files something other than the version (a build between releases: dev).
 #
 # None of them is signed with a developer's certificate: Windows and macOS
 # ask before they open one the first time.
@@ -49,17 +52,34 @@ case $(uname -s) in
   Darwin)
     build macos
     cp -R build/macos/Build/Products/Release/yourfile.here.app "$out/yourfile.here.app"
-    ditto -c -k --sequesterRsrc --keepParent "$out/yourfile.here.app" "$out/yourfile.here-$named-macos.zip"
+    # The disk image: the app, and a way to Applications to drag it to.
+    staging=$(mktemp -d)
+    cp -R "$out/yourfile.here.app" "$staging/"
+    ln -s /Applications "$staging/Applications"
+    hdiutil create -volname yourfile.here -srcfolder "$staging" -fs HFS+ -format UDZO -ov \
+      "$out/yourfile.here-$named-macos.dmg"
+    rm -rf "$staging"
     ;;
   MINGW* | MSYS* | CYGWIN*)
     build windows
-    cp -R build/windows/x64/runner/Release "$out/yourfile.here"
+    # Flutter builds for the kind of processor it runs on.
+    if [ -d build/windows/arm64/runner/Release ]; then arch=arm64; else arch=x64; fi
+    cp -R "build/windows/$arch/runner/Release" "$out/yourfile.here"
     # What Visual C++ programs need to start, for a computer that doesn't have it.
     for dll in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
       if [ -f "/c/Windows/System32/$dll" ]; then cp "/c/Windows/System32/$dll" "$out/yourfile.here/"; fi
     done
-    powershell -NoProfile -Command \
-      "Compress-Archive -Path '$out/yourfile.here' -DestinationPath '$out/yourfile.here-$named-windows-x64.zip'"
+    iscc=$(command -v iscc || command -v ISCC || true)
+    for found in "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/c/Program Files/Inno Setup 6/ISCC.exe"; do
+      if [ -z "$iscc" ] && [ -f "$found" ]; then iscc=$found; fi
+    done
+    if [ -z "$iscc" ]; then
+      echo "Inno Setup 6 (iscc) makes the setup program: https://jrsoftware.org/isdl.php" >&2
+      exit 1
+    fi
+    "$iscc" /Q "/DAppVersion=$version" "/DVersionNumbers=$numbers" "/DArch=$arch" \
+      "/DPayload=$(cygpath -w "$PWD/$out/yourfile.here")" "/DOutputDir=$(cygpath -w "$PWD/$out")" \
+      "/DOutputName=yourfile.here-$named-windows-$arch-setup" windows/installer.iss
     ;;
   *)
     echo "The app isn't built for this system." >&2

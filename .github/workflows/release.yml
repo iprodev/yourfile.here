@@ -4,8 +4,9 @@ name: Release
 # or publish a release with a new tag on GitHub's Releases page: the files
 # are then added to that release. The source with the installer comes
 # first (servers build from it: sudo ./yourfile install or update); the app's
-# Android APKs and its builds for Linux, Windows and macOS are added when
-# they're built.
+# Android APKs and its builds for computers (setup programs for Windows on
+# Intel/AMD and on Arm, a disk image for macOS, a folder for Linux) are
+# added when they're built.
 #
 # An annotated tag whose first line says "pre-release" publishes a test
 # version (a pre-release), and the rest of its message goes before GitHub's
@@ -202,23 +203,26 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/yourfile-release.jks" app/ui/android/key.properties
 
-  # The app for a computer, added to the same release: a folder to unpack for
-  # Linux and for Windows, and an app for both kinds of Mac. None is signed
+  # The app for a computer, added to the same release: a setup program for
+  # Windows on Intel/AMD and one for Windows on Arm, a disk image with an app
+  # for both kinds of Mac, and a folder to unpack for Linux. None is signed
   # with a developer's certificate.
   desktop:
     needs: release
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         include:
           - { name: Linux, os: ubuntu-latest }
           - { name: Windows, os: windows-latest }
+          - { name: Windows arm64, os: windows-11-arm }
           - { name: macOS, os: macos-latest }
     env:
       TAG: ${{ needs.release.outputs.tag }}
+      FLUTTER_VERSION: '3.50.1'
     defaults:
       run:
         shell: bash
@@ -228,10 +232,55 @@ jobs:
           ref: ${{ needs.release.outputs.tag }}
 
       - uses: subosito/flutter-action@v2
+        if: matrix.os != 'windows-11-arm'
         with:
-          flutter-version: '3.50.1'
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+
+      # Flutter's downloads for Windows are for Intel/AMD; on Arm, Flutter
+      # from its own repository fetches the Dart made for Arm, and builds
+      # for Arm with it.
+      - name: Flutter for Windows on Arm
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        run: |
+          git config --system core.longpaths true
+          $flutter = "$env:RUNNER_TEMP\flutter"
+          git clone --quiet --depth 1 --branch $env:FLUTTER_VERSION https://github.com/flutter/flutter.git $flutter
+          Add-Content $env:GITHUB_PATH "$flutter\bin"
+          $dart = & "$flutter\bin\dart.bat" --version 2>&1 | Out-String
+          Write-Host $dart
+          if ($dart -notmatch 'windows_arm64') { throw "This Dart isn't the one for Arm." }
+
+      - name: Rust for Windows on Arm
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        run: |
+          $rustup = (Get-Command rustup -ErrorAction SilentlyContinue).Source
+          if (-not $rustup) {
+            Invoke-WebRequest https://static.rust-lang.org/rustup/dist/aarch64-pc-windows-msvc/rustup-init.exe -OutFile "$env:RUNNER_TEMP\rustup-init.exe"
+            & "$env:RUNNER_TEMP\rustup-init.exe" -y --profile minimal --default-toolchain stable
+            if ($LASTEXITCODE -ne 0) { throw "rustup-init failed." }
+            Add-Content $env:GITHUB_PATH "$env:USERPROFILE\.cargo\bin"
+            $rustup = "$env:USERPROFILE\.cargo\bin\rustup.exe"
+          }
+          & $rustup target add aarch64-pc-windows-msvc
+
+      # The setup program is made with Inno Setup 6, which Windows on Intel/AMD
+      # machines have; the Arm ones may not.
+      - name: Inno Setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") { exit 0 }
+          if (Get-Command choco -ErrorAction SilentlyContinue) {
+            choco install innosetup -y --no-progress
+          } else {
+            Invoke-WebRequest https://jrsoftware.org/download.php/is.exe -OutFile "$env:RUNNER_TEMP\is.exe"
+            Start-Process "$env:RUNNER_TEMP\is.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait
+          }
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { throw "Inno Setup didn't install." }
 
       - name: What a Linux build needs
         if: runner.os == 'Linux'
@@ -255,9 +304,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd app/ui/build/desktop
-          # Whichever this system made: a .tar.gz or a .zip.
+          # Whichever this system made: a setup program, a disk image or a folder to unpack.
           # shellcheck disable=SC2046
-          gh release upload "$TAG" $(ls yourfile.here-*.tar.gz yourfile.here-*.zip 2>/dev/null) \
+          gh release upload "$TAG" $(ls yourfile.here-*-setup.exe yourfile.here-*.dmg yourfile.here-*.tar.gz 2>/dev/null) \
             --clobber --repo "$GITHUB_REPOSITORY"
 
   # The checksums of everything the release ends up with, written once more
