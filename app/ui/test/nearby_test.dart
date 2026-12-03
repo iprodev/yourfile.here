@@ -743,9 +743,9 @@ void main() {
     await tester.tap(find.text('Done'));
     await settle(tester);
 
-    // It's a device to send to now, like the others.
-    await tester.scrollUntilVisible(find.byType(Radar), -200);
-    expect(onRadar('Laptop'), findsOneWidget);
+    // It's a device to send to now, like the others: in sight, however far
+    // down the page was scrolled to reach Connect offline.
+    expect(onRadar('Laptop').hitTestable(), findsOneWidget);
     expect(find.text('Computer · Connected offline'), findsOneWidget);
     device.picks = ['/photos/a.jpg'];
     await tester.tap(row('Laptop'));
@@ -759,6 +759,88 @@ void main() {
     backend.offline!.add(OfflineEvent.closed);
     await settle(tester);
     expect(find.text('Laptop'), findsNothing);
+  });
+
+  testWidgets('connected through this phone’s hotspot with nobody in sight: the device is in sight on Around you', (
+    tester,
+  ) async {
+    final backend = FakeBackend();
+    final device = FakeDevice();
+    await pumpApp(tester, backend: backend, device: device);
+    await tester.tap(find.text('Around you'));
+    await settle(tester);
+    backend.near.add(NearbyEvent.status, status: NearbyStatus.online);
+    await settle(tester);
+    expect(find.text('Nobody here yet'), findsOneWidget);
+
+    // Down the page to Connect offline, a hotspot, then the two codes.
+    await reach(tester, find.text('Connect offline'));
+    await tester.tap(find.text('Connect offline'));
+    await settle(tester);
+    await tester.tap(find.text('Make a hotspot'));
+    await settle(tester);
+    expect(device.hotspotOn, isTrue);
+    await tester.scrollUntilVisible(find.text('Done'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Done'));
+    await settle(tester);
+    await tester.tap(find.text('Show my code'));
+    await settle(tester);
+    device.scans = 'YF1|a|their-reply';
+    await tester.tap(find.text('Scan their code'));
+    await settle(tester);
+    backend.offline!.add(OfflineEvent.open);
+    backend.offline!.add(OfflineEvent.hello, name: 'Pocket', device: 'mobile', platform: 'iphone');
+    await settle(tester);
+    await tester.tap(find.text('Done'));
+    await settle(tester);
+
+    // Back on Around you, it's on the radar and in the list, with no scrolling
+    // back up (or going to another section and back) to see it.
+    await shot(tester, 'offline-back');
+    expect(onRadar('Pocket').hitTestable(), findsOneWidget);
+    expect(find.text('iPhone · Connected offline').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('the first device in sight brings the page back up to it; one more joining a list leaves it be', (
+    tester,
+  ) async {
+    final backend = FakeBackend();
+    final device = FakeDevice();
+    await pumpApp(tester, backend: backend, device: device);
+    await tester.tap(find.text('Around you'));
+    await settle(tester);
+    backend.near.add(NearbyEvent.status, status: NearbyStatus.online);
+    await settle(tester);
+
+    // Down at the other ways to send, nobody in sight yet: then someone is.
+    await reach(tester, find.text('Add a device by address'));
+    expect(find.byType(Radar).hitTestable(), findsNothing);
+    backend.near.add(NearbyEvent.devices, devices: [desk]);
+    await settle(tester);
+    expect(onRadar('Desk').hitTestable(), findsOneWidget);
+
+    // A second device joining doesn't move the page from where it was scrolled to.
+    await reach(tester, find.text('Add a device by address'));
+    backend.near.add(NearbyEvent.devices, devices: [desk, phone]);
+    await settle(tester);
+    expect(find.text('Add a device by address').hitTestable(), findsOneWidget);
+    expect(onRadar('Red Owl').hitTestable(), findsNothing);
+
+    // One that came while a sheet was open over the page is in sight once it's closed.
+    await tester.tap(find.text('Add a device by address'));
+    await settle(tester);
+    backend.near.add(
+      NearbyEvent.devices,
+      devices: const [
+        desk,
+        phone,
+        NearbyDevice(id: 'd3', name: 'Attic PC', device: 'desktop', platform: 'windows', via: ['network'], room: ''),
+      ],
+    );
+    await settle(tester);
+    await tester.tapAt(const Offset(10, 10));
+    await settle(tester);
+    expect(onRadar('Attic PC').hitTestable(), findsOneWidget);
   });
 
   testWidgets('connect offline: this device scans first and shows its reply', (tester) async {

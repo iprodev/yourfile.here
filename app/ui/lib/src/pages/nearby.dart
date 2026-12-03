@@ -20,7 +20,7 @@ import 'radar.dart';
 /// Around you: the devices this one can send to, and the other ways to be in
 /// sight (a connection with no server, pairing, a room). What a device offers
 /// this one comes up in a sheet, over whatever is on screen (request.dart).
-class NearbyPage extends StatelessWidget {
+class NearbyPage extends StatefulWidget {
   const NearbyPage({super.key, required this.nearby, this.pending, this.onSent, this.bottomBar});
 
   final NearbyController nearby;
@@ -29,6 +29,82 @@ class NearbyPage extends StatelessWidget {
   final Incoming? pending;
   final VoidCallback? onSent;
   final Widget? bottomBar;
+
+  @override
+  State<NearbyPage> createState() => _NearbyPageState();
+}
+
+class _NearbyPageState extends State<NearbyPage> {
+  final _scroll = ScrollController();
+
+  /// The devices this page has shown, and how many are in sight now.
+  final _seen = <String>{};
+  var _count = 0;
+
+  ModalRoute<Object?>? _route;
+  var _still = false;
+
+  NearbyController get nearby => widget.nearby;
+  Incoming? get pending => widget.pending;
+  VoidCallback? get onSent => widget.onSent;
+
+  @override
+  void initState() {
+    super.initState();
+    _seen.addAll([for (final device in nearby.devices) device.id]);
+    _count = nearby.devices.length;
+    nearby.addListener(_onDevices);
+  }
+
+  @override
+  void didUpdateWidget(NearbyPage old) {
+    super.didUpdateWidget(old);
+    if (old.nearby != widget.nearby) {
+      old.nearby.removeListener(_onDevices);
+      widget.nearby.addListener(_onDevices);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+    _still = MediaQuery.disableAnimationsOf(context);
+  }
+
+  @override
+  void dispose() {
+    nearby.removeListener(_onDevices);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// The ways to bring a device into sight (Connect offline, pairing, a room,
+  /// an address) are under the radar, so the page is scrolled down to reach
+  /// them: a device that comes into sight is shown, not left above the screen.
+  /// One that came while something was open over the page (Connect offline,
+  /// a sheet) is there when it's closed; the first one in sight brings the page
+  /// back up to it. Not while someone is scrolling it, and not for each device
+  /// that joins a list that already had some.
+  void _onDevices() {
+    final devices = nearby.devices;
+    final before = _count;
+    _count = devices.length;
+    var arrived = false;
+    for (final device in devices) {
+      if (_seen.add(device.id)) arrived = true;
+    }
+    if (!arrived || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    if (!position.hasContentDimensions || position.isScrollingNotifier.value) return;
+    if (position.pixels <= position.minScrollExtent) return;
+    final covered = !(_route?.isCurrent ?? true);
+    if (covered || (before == 0 && _still)) {
+      position.jumpTo(position.minScrollExtent);
+    } else if (before == 0) {
+      position.animateTo(position.minScrollExtent, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
+    }
+  }
 
   Future<void> _send(BuildContext context, DeviceEntry to) async {
     nearby.clear(to);
@@ -92,7 +168,8 @@ class NearbyPage extends StatelessWidget {
       final devices = nearby.devices;
       final offline = nearby.status == NearbyStatus.offline;
       return Screen(
-        bottomBar: bottomBar,
+        controller: _scroll,
+        bottomBar: widget.bottomBar,
         actions: const [HistoryButton()],
         children: [
           Row(

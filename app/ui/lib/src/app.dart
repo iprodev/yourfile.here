@@ -107,9 +107,19 @@ class _YourfileAppState extends State<YourfileApp> {
 
 /// A screen: the app's mark and name (or a way back) on top, its content under it.
 class Screen extends StatelessWidget {
-  const Screen({super.key, required this.children, this.back = false, this.actions = const [], this.bottomBar});
+  const Screen({
+    super.key,
+    required this.children,
+    this.back = false,
+    this.actions = const [],
+    this.bottomBar,
+    this.controller,
+  });
 
   final List<Widget> children;
+
+  /// For a page that scrolls itself (Around you, back up to a device that came into sight).
+  final ScrollController? controller;
 
   /// The app's sections, under the first screens.
   final Widget? bottomBar;
@@ -128,6 +138,7 @@ class Screen extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: ListView(
+              controller: controller,
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
               children: [
                 SizedBox(

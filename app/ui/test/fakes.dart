@@ -316,13 +316,20 @@ class FakeOffline implements OfflineSession {
   final sent = <(List<SendItem>, String?)>[];
   bool closed = false;
 
-  void add(OfflineEvent event, {String? name, String? device, TransferRequest? request, TransferState? transfer}) =>
+  void add(
+    OfflineEvent event, {
+    String? name,
+    String? device,
+    String? platform,
+    TransferRequest? request,
+    TransferState? transfer,
+  }) =>
       updates.add(
         OfflineUpdate(
           event: event,
           name: name,
           device: device,
-          platform: null,
+          platform: platform,
           request: request,
           transfer: transfer,
           text: null,
