@@ -254,8 +254,10 @@ Open the app on two devices on the same Wi-Fi and they appear in each other's **
 
 - **Tap a device** to send files, or drop files on it. Use **Send a message** for text, like a link or a password.
 - Each device is shown with its type, such as *iPhone* or *Windows PC*.
-- The other device is asked first. Both screens show the **same six-digit code**; if the codes differ, decline.
+- The other device is asked first. Both screens show the **same six-digit code**; if the codes differ, decline. On a computer, Enter accepts and Escape declines.
+- Files from a device you paired with (below) arrive without asking; more than 2 GB at once still asks first, since a browser holds them in memory until they're saved. Turn that off in **This device → Receiving**.
 - When the files are there, the other device shows them with a preview, to **Share** or **Download**.
+- A device missing? **Don't see a device?** under the list goes through what to check, with a way to each fix.
 
 For devices that aren't on the same network:
 
@@ -277,6 +279,7 @@ The clock button at the top opens **History**: what this device sent and receive
 - **Android (Chrome)**: menu ⋮ → **Install app**. It then also appears in the **Share** menu of other apps, so you can share photos straight into it.
 - **iPhone and iPad**: tap **Install** at the top of the app (or **This device → Install yourfile.here**) for the steps in Safari or Chrome: Share → **Add to Home Screen** (in Safari 26, Share is under **•••**). iOS has no install prompt for web apps, so the app shows the steps instead; the button at the top goes once they've been shown.
 - **Computer (Chrome or Edge)**: the install icon at the right of the address bar, or **This device → Install yourfile.here**.
+- **Chromebook**: as on a computer. It then appears in the **Share** menu, and in the Files app's **Open with** for photos, videos, music, documents and archives, which makes a link for them.
 
 The installed app opens in its own window, like any other app.
 
@@ -363,7 +366,7 @@ make e2e        # end-to-end tests in Chrome
 
 For hot reload, run `npm --prefix web run dev` next to `make run`.
 
-To release: change `VERSION` (it's the version people see in **About**), commit, then `git tag v0.2.0 && git push origin v0.2.0`, or publish a release with the new tag `v0.2.0` on GitHub's Releases page, or run the Release workflow on `main` (Actions → Release → Run workflow), which tags the commit with `VERSION` itself. GitHub publishes the release with the source and the installer, the Android app (an APK per kind of phone and an AAB for Google Play), the app for computers (a setup program for Windows on Intel/AMD and one for Windows on Arm, a disk image for macOS, a folder for Linux), and checksums; servers install it with `sudo ./yourfile update`, and the apps offer it under This device, **Check for updates**. Details, configuration options and a manual install guide are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+To release: change `VERSION` (it's the version people see in **About**), commit, then `git tag v0.2.0 && git push origin v0.2.0`, or publish a release with the new tag `v0.2.0` on GitHub's Releases page, or run the Release workflow on `main` (Actions → Release → Run workflow), which tags the commit with `VERSION` itself. GitHub publishes the release with the source and the installer, the Android app (an APK per kind of phone and an AAB for Google Play; the same app runs on Android TV and Chromebooks), the app for computers (a setup program for Windows on Intel/AMD and one for Windows on Arm, a disk image for macOS, a folder for Linux), and checksums; servers install it with `sudo ./yourfile update`, and the apps offer it under This device, **Check for updates**. Details, configuration options and a manual install guide are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 
