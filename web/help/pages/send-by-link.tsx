@@ -5,6 +5,7 @@ import type { HelpPage } from './types'
 
 export const sendByLink: HelpPage = {
   id: 'send-by-link',
+  group: 'send',
   icon: 'upload',
   tile: 'lime',
   title: () => t('Send files by link'),

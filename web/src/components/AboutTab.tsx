@@ -1,4 +1,4 @@
-import { msg, t } from '../lib/i18n'
+import { msg, t, useLang } from '../lib/i18n'
 import { applyUpdate, checkForUpdate, type UpdateState, useUpdate } from '../lib/update'
 import { ABOUT_PAGES, type AboutPage } from './AboutPages'
 import { Pip } from './Pip'
@@ -12,6 +12,7 @@ const ROWS: { page: AboutPage; hint: string }[] = [
 /** The About tab: what the app is, its pages and its version. Each page opens in a sheet. */
 export function AboutTab() {
   const update = useUpdate()
+  const lang = useLang()
   return (
     <div className="tab about">
       <header className="about__head">
@@ -26,20 +27,21 @@ export function AboutTab() {
       </header>
 
       <nav className="menu card" aria-label={t('About')}>
-        {ROWS.map(({ page, hint }) => (
-          <a key={page} className="menu__item" href={`#about/${page}`}>
-            <span className={`menu__icon menu__icon--${page}`} aria-hidden="true">
-              <PageIcon page={page} />
-            </span>
-            <span className="menu__text">
-              <span className="menu__label">{t(ABOUT_PAGES[page])}</span>
-              <span className="menu__hint">{t(hint)}</span>
-            </span>
-            <svg className="menu__chevron" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m9.5 6 6 6-6 6" />
-            </svg>
-          </a>
-        ))}
+        {ROWS.map(({ page, hint }, i) => [
+          <Row key={page} href={`#about/${page}`} icon={page} label={t(ABOUT_PAGES[page])} hint={t(hint)} />,
+          // After what yourfile.here is, how to use it: the help pages, a site
+          // of their own, opened beside the app so nothing under way stops.
+          i === 0 && (
+            <Row
+              key="help"
+              href={`/help/${lang}/`}
+              away
+              icon="help"
+              label={t('Help')}
+              hint={t('Step by step, with pictures')}
+            />
+          ),
+        ])}
       </nav>
 
       <section className="panel-section version" aria-live="polite">
@@ -85,9 +87,44 @@ function describe({ status, latest, waiting }: UpdateState): string {
   }
 }
 
-function PageIcon({ page }: { page: AboutPage }) {
+function Row({
+  href,
+  away = false,
+  icon,
+  label,
+  hint,
+}: {
+  href: string
+  away?: boolean
+  icon: AboutPage | 'help'
+  label: string
+  hint: string
+}) {
+  return (
+    <a className="menu__item" href={href} {...(away ? { target: '_blank', rel: 'noopener' } : {})}>
+      <span className={`menu__icon menu__icon--${icon}`} aria-hidden="true">
+        <PageIcon page={icon} />
+      </span>
+      <span className="menu__text">
+        <span className="menu__label">{label}</span>
+        <span className="menu__hint">{hint}</span>
+      </span>
+      <svg className="menu__chevron" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m9.5 6 6 6-6 6" />
+      </svg>
+    </a>
+  )
+}
+
+function PageIcon({ page }: { page: AboutPage | 'help' }) {
   return (
     <svg viewBox="0 0 24 24">
+      {page === 'help' && (
+        <>
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.6v.2" />
+        </>
+      )}
       {page === 'what' && (
         <>
           <path d="M7.5 3.5h6.5l4.5 4.5v10.5a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z" />

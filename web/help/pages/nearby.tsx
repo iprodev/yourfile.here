@@ -5,6 +5,7 @@ import type { HelpPage } from './types'
 
 export const nearby: HelpPage = {
   id: 'nearby',
+  group: 'send',
   icon: 'nearby',
   tile: 'mint',
   title: () => t('Send to a device around you'),
@@ -35,6 +36,11 @@ export const nearby: HelpPage = {
               message: <Ui>{t('Message')}</Ui>,
             })}
           </p>
+          <p>
+            {tx('Changed your mind? Until it has arrived, {cancel} beside the device stops it.', {
+              cancel: <Ui>{t('Cancel')}</Ui>,
+            })}
+          </p>
         </Step>
         <Step
           title={t('Check the code, then accept')}
@@ -61,7 +67,7 @@ export const nearby: HelpPage = {
       <Notes title={t('Good to know')}>
         <li>
           {tx('Not on the same network? {pair} once, and the two find each other wherever they are. Or {room}: everyone in it sees each other, for as long as they stay.', {
-            pair: <Ui>{t('Pair a device')}</Ui>,
+            pair: <a href={helpPath(site.lang, 'pair')}>{t('Pair a device')}</a>,
             room: <Ui>{t('Join a room')}</Ui>,
           })}
         </li>
@@ -73,12 +79,12 @@ export const nearby: HelpPage = {
         </li>
         <li>
           {tx('No internet? {offline} connects two devices on the same Wi-Fi or hotspot without it.', {
-            offline: <Ui>{t('Connect offline')}</Ui>,
+            offline: <a href={helpPath(site.lang, 'offline')}>{t('Connect offline')}</a>,
           })}
         </li>
         <li>
           {tx('A device missing from the list? {help}, under it, goes through what to check.', {
-            help: <Ui>{t('Don’t see a device?')}</Ui>,
+            help: <a href={helpPath(site.lang, 'troubleshooting')}>{t('Don’t see a device?')}</a>,
           })}
         </li>
         <li>

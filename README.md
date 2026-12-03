@@ -238,6 +238,8 @@ Start with `sudo ./yourfile doctor`. If that doesn't solve it, find what you see
 
 ## Using the app
 
+The site has help pages for all of this, in every language the app speaks, with pictures of the app in that language: `/help` (in the app, **About → Help**).
+
 ### Send a link
 
 1. On the **Home** tab, pick files (or drop them on the page). On a computer, **Folder** sends a whole folder, and its folders arrive with it; dropping a folder does the same. **Text** sends a message instead.

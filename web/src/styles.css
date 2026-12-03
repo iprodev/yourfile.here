@@ -2745,6 +2745,11 @@ summary.history__line::-webkit-details-marker {
   background: var(--tile-peach);
 }
 
+.menu__icon--help {
+  background: var(--tile-grey);
+  color: var(--ink);
+}
+
 .menu__icon svg,
 .menu__chevron {
   width: 1.375rem;

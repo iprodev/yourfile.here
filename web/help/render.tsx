@@ -6,10 +6,10 @@
  * picked in the app.
  */
 import { renderToStaticMarkup } from 'react-dom/server'
-import { Icon } from '../src/components/Icon'
 import { Pip, PipMark } from '../src/components/Pip'
 import { type Catalog, LANGUAGES, type Lang, setCatalog, t } from '../src/lib/i18n'
-import { type HelpPage, PAGES } from './pages'
+import { TopicIcon } from './icons'
+import { type HelpGroup, type HelpPage, PAGES } from './pages'
 import { type Site, helpPath, site } from './site'
 
 export { PAGES }
@@ -113,8 +113,16 @@ function Bar({ page }: { page?: HelpPage }) {
   )
 }
 
+/** The topics' groups: what most come for, as tiles, then the rest as rows. */
+const GROUPS: { id: HelpGroup; title: () => string }[] = [
+  { id: 'send', title: () => t('Sending files') },
+  { id: 'devices', title: () => t('Apps and devices') },
+  { id: 'more', title: () => t('More') },
+]
+
 /** The front page of the help: what yourfile.here is for, and every topic. */
 function Topics() {
+  const [send, ...rest] = GROUPS
   return (
     <main className="help-main help-main--topics" id="help-content">
       <section className="help-hero">
@@ -126,19 +134,49 @@ function Topics() {
         </div>
         <Pip mood="wave" size={112} />
       </section>
-      <ul className="help-tiles">
-        {PAGES.map((page) => (
-          <li key={page.id}>
-            <a className={`help-tile help-tile--${page.tile}`} href={helpPath(site.lang, page.id)}>
-              <span className="help-tile__icon">
-                <Icon name={page.icon} />
-              </span>
-              <span className="help-tile__title">{page.title()}</span>
-              <span className="help-tile__summary">{page.summary()}</span>
-            </a>
-          </li>
+      <section className="help-group" aria-labelledby="group-send">
+        <h2 className="help-group__title" id="group-send">
+          {send.title()}
+        </h2>
+        <ul className="help-tiles">
+          {PAGES.filter((page) => page.group === send.id).map((page) => (
+            <li key={page.id}>
+              <a className={`help-tile help-tile--${page.tile}`} href={helpPath(site.lang, page.id)}>
+                <span className="help-tile__icon">
+                  <TopicIcon name={page.icon} />
+                </span>
+                <span className="help-tile__title">{page.title()}</span>
+                <span className="help-tile__summary">{page.summary()}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <div className="help-groups">
+        {rest.map((group) => (
+          <section key={group.id} className="help-group" aria-labelledby={`group-${group.id}`}>
+            <h2 className="help-group__title" id={`group-${group.id}`}>
+              {group.title()}
+            </h2>
+            <ul className="help-rows">
+              {PAGES.filter((page) => page.group === group.id).map((page) => (
+                <li key={page.id}>
+                  <a className="help-row" href={helpPath(site.lang, page.id)}>
+                    <span className={`help-row__icon help-tile--${page.tile}`}>
+                      <TopicIcon name={page.icon} />
+                    </span>
+                    <span className="help-row__text">
+                      <span className="help-row__title">{page.title()}</span>
+                      <span className="help-row__summary">{page.summary()}</span>
+                    </span>
+                    <Chevron />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
         ))}
-      </ul>
+      </div>
     </main>
   )
 }
@@ -157,7 +195,7 @@ function Article({ page }: { page: HelpPage }) {
         </a>
         <header className="help-head">
           <span className={`help-head__icon help-tile--${page.tile}`}>
-            <Icon name={page.icon} />
+            <TopicIcon name={page.icon} />
           </span>
           <h1 className="help-head__title">{page.title()}</h1>
           <p className="help-head__lead">{page.summary()}</p>

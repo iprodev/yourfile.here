@@ -77,6 +77,17 @@ try {
   await page.waitForFunction(() => document.querySelector('.version .muted')?.textContent.includes('newest version'))
   ok('the About tab shows the version and that it is the newest')
 
+  // The help pages: About links them, in the app's language, beside the app;
+  // the server sends them, and /help goes to the visitor's language.
+  const help = await page.$eval('.menu__item[target=_blank]', (a) => a.getAttribute('href'))
+  assert.equal(help, '/help/en/')
+  const topics = await fetch(`${BASE}${help}`)
+  assert.equal(topics.status, 200)
+  assert.ok((await topics.text()).includes('>How to use yourfile.here</h1>'))
+  const persianHelp = await fetch(`${BASE}/help`, { redirect: 'manual', headers: { 'Accept-Language': 'fa-IR,fa;q=0.9' } })
+  assert.equal(persianHelp.headers.get('location'), '/help/fa/')
+  ok('About links the help pages in the app’s language, and /help goes to the visitor’s')
+
   // The language follows the browser's, and This device can pick another.
   const speaking = async (languages) => {
     const p = await newPage(await browser.createBrowserContext())

@@ -1,5 +1,5 @@
 import { Modal } from './Modal'
-import { t } from '../lib/i18n'
+import { t, useLang } from '../lib/i18n'
 
 /**
  * "Don't see a device?": what keeps two devices from seeing each other, in
@@ -18,6 +18,7 @@ export function NearbyHelp({
   onPair(): void
   onOffline(): void
 }) {
+  const lang = useLang()
   return (
     <Modal open={open} variant="page" title={t('Don’t see a device?')} onClose={onClose} className="nearby-help">
       <article className="prose">
@@ -53,6 +54,13 @@ export function NearbyHelp({
 
         <h3>{t('Still nothing? Send a link')}</h3>
         <p>{t('A link works anywhere: make one on Send by link and open it on the other device.')}</p>
+
+        <p>
+          {/* Beside the app, so nothing under way here stops. */}
+          <a href={`/help/${lang}/troubleshooting/`} target="_blank" rel="noopener">
+            {t('More help, step by step')}
+          </a>
+        </p>
       </article>
     </Modal>
   )

@@ -72,6 +72,13 @@ class AboutPage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 26),
+        // The site's help pages, in the app's language.
+        Linked(
+          t('Step by step, with pictures: {help}.'),
+          links: {'help': (t('Help'), () => services.device.open('$site/help/${i18n.language.code}/'))},
+          style: meta,
+        ),
+        const SizedBox(height: 8),
         Linked(
           t('How your data is handled: {privacy}. The rules for using it: {terms}.'),
           links: {
