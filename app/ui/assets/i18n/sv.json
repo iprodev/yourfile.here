@@ -340,5 +340,15 @@
  "18nm0dp": "yourfile.here behöver det för att hitta enheter på ditt nätverk. Om det är avstängt, slå på det under Systeminställningar, Integritet och säkerhet, Lokalt nätverk.",
  "5bx4nq": "Öppna inställningar",
  "954kjf": "Windows brandvägg",
- "1xcmzke": "Om Windows frågade om yourfile.here får använda ditt nätverk och det inte tilläts, tillåt det för privata nätverk i Windows-säkerhet, under Brandvägg och nätverksskydd."
+ "1xcmzke": "Om Windows frågade om yourfile.here får använda ditt nätverk och det inte tilläts, tillåt det för privata nätverk i Windows-säkerhet, under Brandvägg och nätverksskydd.",
+ "4rkhwu": "Öppna yourfile.here",
+ "pjgr4p": "Avsluta yourfile.here",
+ "1qqgbl4": "yourfile.here körs fortfarande och är redo att ta emot. Klicka på dess ikon här för att öppna den, eller högerklicka för att avsluta.",
+ "v3ee6": "Fortsätt köra när fönstret stängs",
+ "19dq8ez": "Den stannar i meddelandefältet, redo att ta emot. Högerklicka på dess ikon för att avsluta.",
+ "1aaz7fp": "Den stannar i menyraden, redo att ta emot.",
+ "11y1g28": "Den fortsätter köra, redo att ta emot. Öppna yourfile.here igen för att få tillbaka fönstret.",
+ "1qqi9n3": "Starta med datorn",
+ "7gcaoa": "Den startar i bakgrunden när du loggar in.",
+ "1hchpga": "Håll det här fönstret överst"
 }

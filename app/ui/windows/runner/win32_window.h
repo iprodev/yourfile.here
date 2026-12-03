@@ -7,6 +7,10 @@
 #include <memory>
 #include <string>
 
+// The class of the app's window: a second copy of the app finds the first
+// one's window by it, to hand over its command line (main.cpp).
+inline constexpr wchar_t kWindowClassName[] = L"app.yourfile.here.window";
+
 // A class abstraction for a high DPI-aware Win32 Window. Intended to be
 // inherited from by classes that wish to specialize with custom
 // rendering and input handling

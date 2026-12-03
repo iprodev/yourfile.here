@@ -5,10 +5,12 @@
 ;
 ; Arch is x64 or arm64. It installs for the person running it (no
 ; administrator needed), or for everyone if they choose so, into its own
-; folder, with a Start menu entry and, if asked, one on the desktop. A newer
-; one installs over an older one (same AppId), and it closes the app first if
-; it's open. Uninstalling removes what it installed and the firewall rules
-; Windows made for the app.
+; folder, with a Start menu entry, one in Explorer's Send to menu (files sent
+; there are files to send, in the app) and, if asked, one on the desktop. A
+; newer one installs over an older one (same AppId), and it closes the app
+; first if it's open, in the background too. Uninstalling removes what it
+; installed, the app's start when the person signs in (if it was set), and
+; the firewall rules Windows made for the app.
 
 #ifndef AppVersion
   #error AppVersion is needed: /DAppVersion=...
@@ -51,6 +53,8 @@ DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+; Send to is the person's own, even in an install for everyone.
+UsedUserAreasWarning=no
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputName}
 SetupIconFile=runner\resources\app_icon.ico
@@ -90,6 +94,12 @@ Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+Name: "{usersendto}\{#AppName}"; Filename: "{app}\{#AppExe}"
+
+[Registry]
+; The app sets this itself when it's to start with Windows (This device);
+; nothing is made here, it's only taken away with the app.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#AppName}"; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent

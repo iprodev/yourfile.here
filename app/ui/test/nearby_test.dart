@@ -475,8 +475,10 @@ void main() {
     const one = [OfferedFile(name: 'a.zip', size: 9, mime: '')];
     backend.near.add(NearbyEvent.request, request: request('p1', files: one, paired: true));
     await settle(tester);
-    // No code to compare and nothing to answer: it's being saved.
+    // No code to compare and nothing to answer: it's being saved, and on a
+    // computer in the background the window would show.
     expect(backend.near.accepted, {'p1': '/storage/Download/yourfile.here'});
+    expect(device.desktopCalls, ['attention']);
     expect(find.textContaining('Receiving from'), findsOneWidget);
     expect(find.text('482 913'), findsNothing);
     expect(find.text('Accept'), findsNothing);

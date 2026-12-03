@@ -302,12 +302,16 @@ function PrivacyPage({ onOpen }: PageProps) {
         </li>
         <li>
           While a transfer is under way, the Android app shows a notification, so that Android lets it carry on in the
-          background.
+          background. On a computer, closing the window leaves the app running in the background unless you turn that
+          off (on Linux, only if you turn it on), so it stays in Nearby, seen by the devices around it and ready to
+          receive, until you quit it. If you ask it to start with the computer, it adds an entry for that to your
+          account (on macOS a LaunchAgent, on Linux an autostart entry), which turning it off, or on Windows
+          uninstalling, removes.
         </li>
         <li>
           It keeps your device’s name, your light or dark choice, the language you picked, the devices you paired with,
-          the addresses you found devices at, and your own relay’s address, username and password in its own storage
-          on your device, which other apps
+          the addresses you found devices at, how it runs on a computer, and your own relay’s address, username and
+          password in its own storage on your device, which other apps
           can’t read on Android. Its history is kept there too, and for what you received it also notes where the
           files were saved, so that it can show them to you again. Uninstalling the app removes all of it on Android;
           on a computer, the app’s own folder stays until you delete it.

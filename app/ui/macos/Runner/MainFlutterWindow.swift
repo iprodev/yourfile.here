@@ -10,6 +10,10 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
+    // What the interface asks of macOS, and files dragged onto the window
+    // (AppDelegate.swift).
+    (NSApp.delegate as? AppDelegate)?.attach(window: self, controller: flutterViewController)
+
     super.awakeFromNib()
   }
 }

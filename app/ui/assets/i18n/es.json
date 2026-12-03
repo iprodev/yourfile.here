@@ -340,5 +340,15 @@
  "18nm0dp": "yourfile.here la necesita para encontrar dispositivos en tu red. Si está desactivada, actívala en Ajustes del Sistema, Privacidad y seguridad, Red local.",
  "5bx4nq": "Abrir ajustes",
  "954kjf": "El firewall de Windows",
- "1xcmzke": "Si Windows preguntó si yourfile.here podía usar tu red y no se permitió, permítelo para redes privadas en Seguridad de Windows, en Firewall y protección de red."
+ "1xcmzke": "Si Windows preguntó si yourfile.here podía usar tu red y no se permitió, permítelo para redes privadas en Seguridad de Windows, en Firewall y protección de red.",
+ "4rkhwu": "Abrir yourfile.here",
+ "pjgr4p": "Salir de yourfile.here",
+ "1qqgbl4": "yourfile.here sigue funcionando, listo para recibir. Haz clic en su icono aquí para abrirlo, o clic derecho para salir.",
+ "v3ee6": "Seguir funcionando al cerrar la ventana",
+ "19dq8ez": "Se queda en el área de notificaciones, listo para recibir. Haz clic derecho en su icono para salir.",
+ "1aaz7fp": "Se queda en la barra de menús, listo para recibir.",
+ "11y1g28": "Sigue funcionando, listo para recibir. Vuelve a abrir yourfile.here para que reaparezca la ventana.",
+ "1qqi9n3": "Iniciar con el ordenador",
+ "7gcaoa": "Se inicia en segundo plano al iniciar sesión.",
+ "1hchpga": "Mantener esta ventana encima"
 }

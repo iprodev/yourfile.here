@@ -219,7 +219,7 @@ jobs:
 
       - name: What a Linux build needs
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev xvfb imagemagick
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev xvfb imagemagick dbus
 
       # One app for both kinds of Mac.
       - name: Rust for both kinds of Mac
@@ -236,15 +236,21 @@ jobs:
         if: runner.os == 'Windows'
         run: app/ui/build/windows/${{ matrix.arch }}/checks/Release/hotspot_check.exe
 
+      # With a session bus, as on a desktop: one copy runs, and a second one
+      # started with a file hands it over and leaves.
       - name: It starts (Linux)
         if: runner.os == 'Linux'
         working-directory: app/ui/build/desktop
         run: |
-          xvfb-run -a -s "-screen 0 1280x1024x24" sh -c '
+          echo "a file to send" > "$RUNNER_TEMP/to-send.txt"
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1280x1024x24" sh -c '
             LIBGL_ALWAYS_SOFTWARE=1 yourfile.here/yourfile & app=$!
             sleep 20
             kill -0 $app || { echo "The app stopped." >&2; exit 1; }
             import -window root screen.png || true
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 20 yourfile.here/yourfile "$RUNNER_TEMP/to-send.txt" ||
+              { echo "A second copy stayed, or failed." >&2; exit 1; }
+            kill -0 $app || { echo "The first copy stopped." >&2; exit 1; }
             kill $app'
 
       # As a person would: open the disk image, drag the app out of it, start it.
@@ -268,6 +274,11 @@ jobs:
           sleep 20
           pgrep -x yourfile.here >/dev/null || { echo "The app stopped." >&2; exit 1; }
           screencapture -x screen.png || true
+          # A file opened with it goes to the copy that's running.
+          echo "a file to send" > "$RUNNER_TEMP/to-send.txt"
+          open -a "$HOME/Applications/yourfile.here.app" "$RUNNER_TEMP/to-send.txt"
+          sleep 5
+          [ "$(pgrep -x yourfile.here | wc -l | tr -d ' ')" = 1 ] || { echo "Opening a file with it started another copy." >&2; exit 1; }
           pkill -x yourfile.here || true
 
       # As a person would: run the setup program (for this person only, with
@@ -285,6 +296,8 @@ jobs:
           if (-not (Test-Path "$installed\yourfile.exe")) { Get-Content install.log -Tail 40; throw "The app isn't where it was installed." }
           $entry = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\yourfile.here.lnk"
           if (-not (Test-Path $entry)) { throw "No Start menu entry." }
+          $sendTo = "$env:APPDATA\Microsoft\Windows\SendTo\yourfile.here.lnk"
+          if (-not (Test-Path $sendTo)) { throw "No Send to entry." }
           $app = Start-Process -FilePath "$installed\yourfile.exe" -PassThru
           Start-Sleep -Seconds 20
           if ($app.HasExited) { throw "The app stopped: $($app.ExitCode)" }
@@ -295,6 +308,24 @@ jobs:
             [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
             $picture.Save("$PWD/screen.png")
           } catch { Write-Host "No picture of the screen: $_" }
+          # A second copy (Send to) hands its file to the first and leaves.
+          Set-Content -Path "$env:RUNNER_TEMP\to-send.txt" -Value "a file to send"
+          $second = Start-Process -FilePath "$installed\yourfile.exe" -ArgumentList "`"$env:RUNNER_TEMP\to-send.txt`"" -PassThru
+          if (-not $second.WaitForExit(20000)) { throw "A second copy of the app stayed." }
+          if ($app.HasExited) { throw "The first copy stopped when the second started." }
+          if (@(Get-Process -Name yourfile -ErrorAction SilentlyContinue).Count -ne 1) { throw "Not exactly one copy is running." }
+          # Closing the window leaves it running, in the notification area.
+          Add-Type -Namespace Win -Name User -MemberDefinition @'
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string className, string title);
+          [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
+          [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+          '@
+          $window = [Win.User]::FindWindowW('app.yourfile.here.window', $null)
+          if ($window -eq [IntPtr]::Zero) { throw "The app's window isn't there." }
+          [void][Win.User]::PostMessageW($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+          Start-Sleep -Seconds 3
+          if ($app.HasExited) { throw "Closing the window ended the app." }
+          if ([Win.User]::IsWindowVisible($window)) { throw "Closing didn't hide the window." }
           Stop-Process -Id $app.Id
           Start-Sleep -Seconds 2
           Start-Process -FilePath "$installed\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
@@ -302,6 +333,7 @@ jobs:
           for ($i = 0; $i -lt 60 -and (Test-Path "$installed\yourfile.exe"); $i++) { Start-Sleep -Seconds 1 }
           if (Test-Path "$installed\yourfile.exe") { throw "Uninstalling left the app behind." }
           if (Test-Path $entry) { throw "Uninstalling left the Start menu entry." }
+          if (Test-Path $sendTo) { throw "Uninstalling left the Send to entry." }
 
       - uses: actions/upload-artifact@v4
         with:

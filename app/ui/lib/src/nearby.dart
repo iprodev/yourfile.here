@@ -256,6 +256,8 @@ class NearbyController extends ChangeNotifier {
           final request = Request(offered, auto: offered.paired && acceptPaired && offered.files.isNotEmpty);
           requests.add(request);
           if (request.auto) unawaited(accept(request));
+          // On a computer running in the background, the window shows.
+          unawaited(device.attention());
         }
       case NearbyEvent.transfer:
         if (update.transfer != null) _onTransfer(update.transfer!);
@@ -526,7 +528,10 @@ class NearbyController extends ChangeNotifier {
           );
           _offline.add(entry!);
         case OfflineEvent.request:
-          if (update.request != null) requests.add(Request(update.request!, offline: session));
+          if (update.request != null) {
+            requests.add(Request(update.request!, offline: session));
+            unawaited(device.attention());
+          }
         case OfflineEvent.transfer:
           if (update.transfer != null) _onTransfer(update.transfer!);
         case OfflineEvent.saved:

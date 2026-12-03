@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../backend.dart';
+import '../device.dart';
 import '../i18n.dart';
 import '../names.dart';
 import '../theme.dart';
@@ -13,9 +14,25 @@ import 'about.dart';
 import 'history.dart';
 import 'relay.dart';
 
+/// How the app runs on a computer, told to it in the app's language: in the
+/// background or not (with the words of its icon's menu, and what the first
+/// close says), and above other windows or not.
+Future<void> applyDesktop(Device device) async {
+  if (!device.desktop) return;
+  await device.runInBackground(
+    await device.keepsRunning(),
+    open: t('Open yourfile.here'),
+    quit: t('Quit yourfile.here'),
+    note: await device.backgroundNoted()
+        ? ''
+        : t('yourfile.here is still running, ready to receive. Click its icon here to open it, or right-click it to quit.'),
+  );
+  await device.keepOnTop(await device.staysOnTop());
+}
+
 /// This device, the app's third section: its name among the others, how the
-/// app looks and reads, whether a history is kept, its own relay, and what
-/// yourfile.here is.
+/// app looks and reads, how it receives (and on a computer, how it runs),
+/// whether a history is kept, its own relay, and what yourfile.here is.
 class DevicePage extends StatefulWidget {
   const DevicePage({super.key, this.bottomBar});
 
@@ -31,6 +48,10 @@ class _DevicePageState extends State<DevicePage> {
   String _appearance = 'system';
   RelaySetting? _relay;
   bool _loaded = false;
+  // On a computer.
+  bool _background = false;
+  bool _startsWithSystem = false;
+  bool _onTop = false;
 
   @override
   void didChangeDependencies() {
@@ -46,12 +67,43 @@ class _DevicePageState extends State<DevicePage> {
     final name = Services.of(context).kept.nearby?.name ?? await device.name() ?? '';
     final look = await device.appearance();
     final relay = await device.relay();
+    final background = device.desktop && await device.keepsRunning();
+    final starts = device.desktop && await device.startsWithSystem();
+    final onTop = device.desktop && await device.staysOnTop();
     if (!mounted) return;
     setState(() {
       _name = name;
       _appearance = look;
       _relay = relay;
+      _background = background;
+      _startsWithSystem = starts;
+      _onTop = onTop;
     });
+  }
+
+  Future<void> _setBackground(bool on) async {
+    final device = Services.of(context).device;
+    setState(() => _background = on);
+    await device.setKeepsRunning(on);
+    await applyDesktop(device);
+  }
+
+  Future<void> _setStartsWithSystem(bool on) async {
+    final device = Services.of(context).device;
+    setState(() => _startsWithSystem = on);
+    // It starts in the background: so it keeps running there.
+    if (on && !_background) await _setBackground(true);
+    await device.setStartsWithSystem(on);
+    // As it stands now, whatever came of it.
+    final now = await device.startsWithSystem();
+    if (mounted) setState(() => _startsWithSystem = now);
+  }
+
+  Future<void> _setOnTop(bool on) async {
+    final device = Services.of(context).device;
+    setState(() => _onTop = on);
+    await device.setStaysOnTop(on);
+    await device.keepOnTop(on);
   }
 
   Future<void> _rename() async {
@@ -145,28 +197,54 @@ class _DevicePageState extends State<DevicePage> {
         ),
         const SizedBox(height: 8),
         Text(t('Automatic follows your device: light during the day, dark at night if it’s set that way.'), style: hint),
-        if (services.kept.nearby case final nearby?) ...[
+        if (services.kept.nearby != null || services.device.desktop) ...[
           const SizedBox(height: 22),
           Text(t('Receiving'), style: heading),
+        ],
+        if (services.kept.nearby case final nearby?) ...[
           const SizedBox(height: 10),
           ListenableBuilder(
             listenable: nearby,
-            builder: (context, _) => Material(
-              color: p.surface,
-              borderRadius: BorderRadius.circular(24),
-              clipBehavior: Clip.antiAlias,
-              child: SwitchListTile(
-                value: nearby.acceptPaired,
-                onChanged: nearby.setAcceptPaired,
-                title: Text(t('Accept from paired devices without asking'), style: type(16, 700, color: p.ink)),
-                activeThumbColor: Brand.onGreen,
-                activeTrackColor: Brand.green,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-              ),
+            builder: (context, _) => _Toggle(
+              value: nearby.acceptPaired,
+              onChanged: nearby.setAcceptPaired,
+              title: t('Accept from paired devices without asking'),
             ),
           ),
           const SizedBox(height: 8),
           Text(t('Files from devices you paired with arrive without asking. Everyone else still asks first.'), style: hint),
+        ],
+        if (services.device.desktop) ...[
+          const SizedBox(height: 10),
+          _Toggle(
+            value: _background,
+            onChanged: _setBackground,
+            title: t('Keep running when the window is closed'),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            Platform.isWindows
+                ? t('It stays in the notification area, ready to receive. Right-click its icon to quit.')
+                : Platform.isMacOS
+                ? t('It stays in the menu bar, ready to receive.')
+                : t('It keeps running, ready to receive. Open yourfile.here again to bring the window back.'),
+            style: hint,
+          ),
+          const SizedBox(height: 10),
+          _Toggle(value: _startsWithSystem, onChanged: _setStartsWithSystem, title: t('Start with the computer')),
+          const SizedBox(height: 8),
+          Text(t('It starts in the background when you sign in.'), style: hint),
+          const SizedBox(height: 10),
+          _Toggle(value: _onTop, onChanged: _setOnTop, title: t('Keep this window on top')),
+          if (_background) ...[
+            const SizedBox(height: 12),
+            Pill(
+              t('Quit yourfile.here'),
+              kind: PillKind.line,
+              icon: Icons.power_settings_new,
+              onPressed: services.device.quit,
+            ),
+          ],
         ],
         const SizedBox(height: 22),
         Text(t('History'), style: heading),
@@ -229,6 +307,33 @@ class _DevicePageState extends State<DevicePage> {
         ),
         if (services.device.version.isNotEmpty) ...[const SizedBox(height: 22), const _Version()],
       ],
+    );
+  }
+}
+
+/// A setting that's on or off.
+class _Toggle extends StatelessWidget {
+  const _Toggle({required this.value, required this.onChanged, required this.title});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Material(
+      color: p.surface,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
+      child: SwitchListTile(
+        value: value,
+        onChanged: onChanged,
+        title: Text(title, style: type(16, 700, color: p.ink)),
+        activeThumbColor: Brand.onGreen,
+        activeTrackColor: Brand.green,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      ),
     );
   }
 }

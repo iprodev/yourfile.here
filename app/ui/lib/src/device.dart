@@ -18,7 +18,8 @@ import 'package:flutter/widgets.dart' show BuildContext, Navigator;
 import 'package:material_ui/material_ui.dart' show MaterialPageRoute;
 
 import 'app.dart' show appVersion;
-import 'backend.dart' show RelayMode, RelaySetting, SendItem;
+import 'backend.dart' show RelayMode, RelaySetting, SendItem, itemAt;
+import 'desktop.dart';
 import 'pages/scan.dart';
 import 'updates.dart';
 
@@ -91,9 +92,15 @@ class Pairing {
 }
 
 class Device {
-  // The Android side: android/app/src/main/kotlin/…/MainActivity.kt. Windows
-  // answers the hotspot's two calls on it too (windows/runner/flutter_window.cpp).
+  // The Android side: android/app/src/main/kotlin/…/MainActivity.kt; a
+  // computer's: windows/runner/flutter_window.cpp, macos/Runner/AppDelegate.swift
+  // and linux/runner/my_application.cc.
   static const _channel = MethodChannel('app.yourfile.here/device');
+
+  /// What the app was started with on a computer: files to send (Windows'
+  /// Send to, a file manager's Open with) and `--hidden` when it started
+  /// with the computer. Set by main.
+  static List<String> arguments = const [];
   final _incoming = StreamController<Incoming>.broadcast();
   final _hotspotEnded = StreamController<void>.broadcast();
   bool _listening = false;
@@ -132,8 +139,24 @@ class Device {
     return FolderPick(_items(picked['items']), tooMany: picked['tooMany'] == true);
   }
 
-  /// What the app was opened with: a link that was tapped, or what another app shared to it.
+  /// What the app was opened with: a link that was tapped, or what another
+  /// app shared to it; on a computer, the files it was started with or handed
+  /// before the interface was there to take them.
   Future<Incoming?> opening() async {
+    if (desktop) {
+      final paths = [
+        for (final argument in arguments)
+          if (!argument.startsWith('-') && FileSystemEntity.typeSync(argument) != FileSystemEntityType.notFound)
+            argument,
+      ];
+      try {
+        final handed = await _channel.invokeMethod<Object?>('opening');
+        if (handed is Map) paths.addAll(_strings(handed['paths']));
+      } catch (_) {
+        // A computer that doesn't hand anything over: its own command line only.
+      }
+      return paths.isEmpty ? null : Incoming(items: [for (final path in paths) itemAt(path)]);
+    }
     if (!Platform.isAndroid) return null;
     final incoming = _incomingOf(await _channel.invokeMethod<Object?>('opening'));
     return incoming.isEmpty ? null : incoming;
@@ -145,10 +168,10 @@ class Device {
     return _incoming.stream;
   }
 
-  /// What the system tells the app unasked: something handed to it (Android),
-  /// or its hotspot gone.
+  /// What the system tells the app unasked: something handed to it, its
+  /// hotspot gone, or (Windows) that the first close's note was shown.
   void _listen() {
-    if (_listening || !(Platform.isAndroid || Platform.isWindows)) return;
+    if (_listening || !(Platform.isAndroid || desktop)) return;
     _listening = true;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'incoming') {
@@ -156,6 +179,8 @@ class Device {
         if (!incoming.isEmpty) _incoming.add(incoming);
       } else if (call.method == 'hotspotEnded') {
         _hotspotEnded.add(null);
+      } else if (call.method == 'noted') {
+        await _set('backgroundNoted', true);
       }
     });
   }
@@ -242,11 +267,16 @@ class Device {
         ),
   ];
 
+  static List<String> _strings(Object? list) => [
+    for (final item in (list as List?) ?? const [])
+      if (item is String) item,
+  ];
+
   static Incoming _incomingOf(Object? value) {
     if (value is! Map) return const Incoming();
     return Incoming(
       link: value['link'] as String?,
-      items: _items(value['items']),
+      items: [..._items(value['items']), for (final path in _strings(value['paths'])) itemAt(path)],
       text: value['text'] as String?,
       nearby: value['tab'] == 'nearby',
     );
@@ -384,6 +414,121 @@ class Device {
   ];
 
   Future<void> setAddresses(List<String> addresses) => _set('addresses', addresses.isEmpty ? null : addresses);
+
+  // ---- How the app runs on a computer
+
+  /// Whether closing the window leaves the app running, to receive: on unless
+  /// turned off on Windows and macOS, which show it in the notification area
+  /// or the menu bar; off unless turned on on Linux, which may have nowhere
+  /// to show it.
+  Future<bool> keepsRunning() async => (await _settings())['background'] as bool? ?? !Platform.isLinux;
+
+  Future<void> setKeepsRunning(bool on) => _set('background', on);
+
+  /// Whether the window stays above the others.
+  Future<bool> staysOnTop() async => (await _settings())['onTop'] == true;
+
+  Future<void> setStaysOnTop(bool on) => _set('onTop', on ? true : null);
+
+  /// Whether the note the first close shows (Windows) has been shown.
+  Future<bool> backgroundNoted() async => (await _settings())['backgroundNoted'] == true;
+
+  /// Tells the computer how the app runs: in the background or not, with the
+  /// words its icon's menu shows, and what the first close says.
+  Future<void> runInBackground(bool on, {required String open, required String quit, String note = ''}) async {
+    if (!desktop) return;
+    try {
+      await _channel.invokeMethod<void>('background', {
+        'on': on,
+        'tip': 'yourfile.here',
+        'open': open,
+        'quit': quit,
+        'note': note,
+      });
+    } catch (_) {
+      // A computer without it: the window closes the app, as before.
+    }
+  }
+
+  /// Keeps the window above the others, or no longer.
+  Future<void> keepOnTop(bool on) async {
+    if (!desktop) return;
+    try {
+      await _channel.invokeMethod<void>('onTop', {'on': on});
+    } catch (_) {
+      // A computer without it.
+    }
+  }
+
+  /// Something arrived: a hidden window shows, without taking the focus, and
+  /// asks for the person's attention.
+  Future<void> attention() async {
+    if (!desktop) return;
+    try {
+      await _channel.invokeMethod<void>('attention');
+    } catch (_) {
+      // A computer without it.
+    }
+  }
+
+  /// Ends the app on a computer, in the background or not.
+  Future<void> quit() async {
+    try {
+      await _channel.invokeMethod<void>('quit');
+    } catch (_) {
+      exit(0);
+    }
+  }
+
+  /// Whether the app starts, in the background, when the person signs in to
+  /// this computer: Windows' Run entry, a LaunchAgent on macOS, an autostart
+  /// entry on Linux.
+  Future<bool> startsWithSystem() async {
+    try {
+      if (Platform.isWindows) return await _channel.invokeMethod<bool>('startsWithSystem') ?? false;
+      if (Platform.isMacOS) return await _launchAgent().exists();
+      if (Platform.isLinux) return await _autostart().exists();
+    } catch (_) {
+      // Unknown: as if it doesn't.
+    }
+    return false;
+  }
+
+  Future<void> setStartsWithSystem(bool on) async {
+    try {
+      if (Platform.isWindows) {
+        await _channel.invokeMethod<bool>('startWithSystem', {'on': on});
+        return;
+      }
+      final File file;
+      final String content;
+      if (Platform.isMacOS) {
+        file = _launchAgent();
+        content = launchAgent(macBundle(Platform.resolvedExecutable));
+      } else if (Platform.isLinux) {
+        file = _autostart();
+        content = autostartEntry(Platform.resolvedExecutable);
+      } else {
+        return;
+      }
+      if (on) {
+        await file.parent.create(recursive: true);
+        await file.writeAsString(content, flush: true);
+      } else if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (_) {
+      // Left as it was: the switch shows how it stands when it's opened again.
+    }
+  }
+
+  File _launchAgent() => File('${Platform.environment['HOME']}/Library/LaunchAgents/$appId.plist');
+
+  File _autostart() {
+    final config = Platform.environment['XDG_CONFIG_HOME'] ?? '';
+    final base = config.isNotEmpty ? config : '${Platform.environment['HOME']}/.config';
+    return File('$base/autostart/$appId.desktop');
+  }
 
   /// Whether a history of what was sent and received is kept (it is unless turned off).
   Future<bool> keepsHistory() async => (await _settings())['history'] != false;

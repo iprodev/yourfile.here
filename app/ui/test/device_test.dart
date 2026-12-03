@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yourfile/src/app.dart';
 import 'package:yourfile/src/backend.dart';
+import 'package:yourfile/src/desktop.dart';
 import 'package:yourfile/src/i18n.dart';
 import 'package:yourfile/src/pages/about.dart';
 import 'package:yourfile/src/pages/device.dart';
@@ -23,9 +24,15 @@ Future<void> settle(WidgetTester tester) async {
   }
 }
 
-/// Taps a text, scrolling to it first: the page is longer than the screen.
+/// Taps a text, scrolling to it first (clear of the sections' bar): the page
+/// is longer than the screen.
 Future<void> tapText(WidgetTester tester, String text) async {
-  await tester.scrollUntilVisible(find.text(text), 150, scrollable: find.byType(Scrollable).first);
+  // Built already (on screen, or just off it either way), or further down.
+  if (find.text(text, skipOffstage: false).evaluate().isEmpty) {
+    await tester.scrollUntilVisible(find.text(text), 150, scrollable: find.byType(Scrollable).first);
+  }
+  await tester.ensureVisible(find.text(text, skipOffstage: false));
+  await tester.pump();
   await tester.tap(find.text(text));
   await settle(tester);
 }
@@ -73,6 +80,65 @@ void main() {
     await settle(tester);
     expect(i18n.language.code, 'fr');
     expect(device.language, 'fr');
+  });
+
+  testWidgets('on a computer: running in the background, starting with it, on top, and quitting', (tester) async {
+    final device = FakeDevice()..desktop = true;
+    await pumpApp(tester, backend: FakeBackend(), device: device);
+    await settle(tester);
+    // Said at the start, with the words of its icon's menu.
+    expect(device.desktopCalls, ['background true: Open yourfile.here / Quit yourfile.here', 'on top false']);
+    await tester.tap(find.text('This device'));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('Keep this window on top'), 150, scrollable: find.byType(Scrollable).first);
+    await shot(tester, 'device-computer');
+
+    await tapText(tester, 'Keep this window on top');
+    expect(device.onTop, isTrue);
+    expect(device.desktopCalls.last, 'on top true');
+    await tapText(tester, 'Start with the computer');
+    expect(device.startsWith, isTrue);
+    await tapText(tester, 'Quit yourfile.here');
+    expect(device.desktopCalls.last, 'quit');
+
+    // Not in the background: closing the window ends the app, and there's
+    // no Quit to look for.
+    await tester.scrollUntilVisible(
+      find.text('Keep running when the window is closed'),
+      -150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tapText(tester, 'Keep running when the window is closed');
+    expect(device.running, isFalse);
+    expect(device.desktopCalls, contains('background false: Open yourfile.here / Quit yourfile.here'));
+    expect(find.text('Quit yourfile.here'), findsNothing);
+
+    // Starting with the computer is starting in the background: it keeps running.
+    device.startsWith = false;
+    await tapText(tester, 'Start with the computer');
+    expect(device.startsWith, isFalse);
+    await tapText(tester, 'Start with the computer');
+    expect([device.startsWith, device.running], [true, true]);
+    await tapText(tester, 'Keep running when the window is closed');
+    expect(device.running, isFalse);
+
+    // The menu's words follow the language.
+    device.desktopCalls.clear();
+    useLanguage('de');
+    await settle(tester);
+    expect(device.desktopCalls.first, startsWith('background false: '));
+    expect(device.desktopCalls.first, isNot(contains('Open yourfile.here')));
+  });
+
+  test('starting with a computer: the entries macOS and Linux start the app from', () {
+    expect(macBundle('/Applications/yourfile.here.app/Contents/MacOS/yourfile.here'), '/Applications/yourfile.here.app');
+    final agent = launchAgent('/Users/a/Apps & Tools/yourfile.here.app');
+    expect(agent, contains('<string>app.yourfile.here</string>'));
+    expect(agent, contains('<string>/Users/a/Apps &amp; Tools/yourfile.here.app</string>'));
+    expect(agent, contains('<string>--hidden</string>'));
+    expect(autostartEntry('/opt/your file/yourfile'), contains('Exec="/opt/your file/yourfile" --hidden\n'));
+    // What the Exec key's quoting asks escaped, and the file's own escaping on top.
+    expect(autostartEntry(r'/home/a/50% "off"/\$x'), contains(r'Exec="/home/a/50%% \\"off\\"/\\\\\\$x" --hidden'));
   });
 
   testWidgets('about, and the site’s privacy and terms in the browser', (tester) async {

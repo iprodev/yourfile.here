@@ -31,6 +31,7 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   NearbyController? _nearby;
   StreamSubscription<Incoming>? _incoming;
+  Device? _desktop;
   int _tab = 0;
   int _waiting = 0;
 
@@ -58,10 +59,22 @@ class _ShellState extends State<Shell> {
     services.device.opening().then((incoming) {
       if (incoming != null && mounted) _handle(incoming);
     });
+    // On a computer: how the app runs, said again in a new language (its
+    // icon's menu has words too).
+    if (services.device.desktop) {
+      _desktop = services.device;
+      _applyDesktop();
+      i18n.addListener(_applyDesktop);
+    }
+  }
+
+  void _applyDesktop() {
+    if (_desktop != null) applyDesktop(_desktop!);
   }
 
   @override
   void dispose() {
+    if (_desktop != null) i18n.removeListener(_applyDesktop);
     _incoming?.cancel();
     _nearby?.removeListener(_onNearby);
     super.dispose();

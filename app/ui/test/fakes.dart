@@ -411,6 +411,35 @@ class FakeDevice extends Device {
   Future<void> setPairings(List<Pairing> pairings) async => paired = pairings;
   bool acceptPaired = true;
   List<String> foundAt = const [];
+
+  /// On a computer: how it runs, as last saved, and what the app told it.
+  bool running = true;
+  bool onTop = false;
+  bool startsWith = false;
+  final desktopCalls = <String>[];
+  @override
+  Future<bool> keepsRunning() async => running;
+  @override
+  Future<void> setKeepsRunning(bool on) async => running = on;
+  @override
+  Future<bool> staysOnTop() async => onTop;
+  @override
+  Future<void> setStaysOnTop(bool on) async => onTop = on;
+  @override
+  Future<bool> backgroundNoted() async => false;
+  @override
+  Future<void> runInBackground(bool on, {required String open, required String quit, String note = ''}) async =>
+      desktopCalls.add('background $on: $open / $quit');
+  @override
+  Future<void> keepOnTop(bool on) async => desktopCalls.add('on top $on');
+  @override
+  Future<void> attention() async => desktopCalls.add('attention');
+  @override
+  Future<void> quit() async => desktopCalls.add('quit');
+  @override
+  Future<bool> startsWithSystem() async => startsWith;
+  @override
+  Future<void> setStartsWithSystem(bool on) async => startsWith = on;
   @override
   Future<bool> acceptsPaired() async => acceptPaired;
   @override
