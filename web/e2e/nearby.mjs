@@ -57,6 +57,20 @@ try {
   await chooser.cancel()
   ok('tapping a device on the radar opens its file picker')
 
+  // "Don't see a device?": what to check, with the fixes it can open.
+  await clickText(alpha, 'Don’t see a device?')
+  await alpha.waitForSelector('dialog.nearby-help[open] ::-p-text(On the same network?)')
+  await new Promise((r) => setTimeout(r, 500))
+  // The button, not the paragraph that names it.
+  await alpha.$$eval('dialog.nearby-help[open] button', (buttons) =>
+    buttons.find((b) => b.textContent === 'Connect offline').click(),
+  )
+  await alpha.waitForSelector('dialog.offline[open]')
+  await new Promise((r) => setTimeout(r, 500))
+  await alpha.keyboard.press('Escape')
+  await alpha.waitForSelector('dialog.offline[open]', { hidden: true })
+  ok('“Don’t see a device?” explains, and opens Connect offline')
+
   // Files, with a code both screens must agree on.
   const files = [makeFile(dir, 'a.bin', 2_000_000), makeFile(dir, 'b.txt', 777)]
   const betaOnAlpha = await tileFor(alpha, 'Beta Owl')

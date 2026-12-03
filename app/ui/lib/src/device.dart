@@ -434,6 +434,28 @@ class Device {
     }
   }
 
+  /// Whether [openWifiSettings] can open this device's Wi-Fi settings.
+  bool get canOpenWifiSettings => Platform.isAndroid || Platform.isWindows || Platform.isMacOS;
+
+  /// Opens this device's Wi-Fi settings.
+  Future<void> openWifiSettings() async {
+    if (Platform.isAndroid) {
+      try {
+        await _channel.invokeMethod<void>('wifiSettings');
+      } catch (_) {
+        // A device without them: nothing opens.
+      }
+    } else if (Platform.isWindows) {
+      await open('ms-settings:network-wifi');
+    } else if (Platform.isMacOS) {
+      await open('x-apple.systempreferences:com.apple.wifi-settings-extension');
+    }
+  }
+
+  /// Opens where a Mac lets apps use the local network.
+  Future<void> openLocalNetworkSettings() =>
+      open('x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork');
+
   /// This copy's version (the repository's VERSION when it was built).
   String get version => appVersion;
 

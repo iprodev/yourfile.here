@@ -8,6 +8,7 @@ import { Icon, type IconName } from '../components/Icon'
 import { InstallGuide } from '../components/InstallGuide'
 import { Modal } from '../components/Modal'
 import { NearbyStrip, Radar } from '../components/Nearby'
+import { NearbyHelp } from '../components/NearbyHelp'
 import { IncomingDialog, MessageComposer } from '../components/NearbyDialogs'
 import { OfflineConnect } from '../components/OfflineConnect'
 import { Pip } from '../components/Pip'
@@ -395,6 +396,7 @@ function NearbyTab({
   onOpenDevice(): void
 }) {
   const [offlineOpen, setOfflineOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const count = nearby.peers.length
   const offline = nearby.status === 'offline'
   return (
@@ -478,8 +480,23 @@ function NearbyTab({
               <span className="row__sub">{t('Same Wi-Fi or hotspot, no internet needed')}</span>
             </span>
           </button>
+          <button className="link-button nearby-help__open" onClick={() => setHelpOpen(true)}>
+            {t('Don’t see a device?')}
+          </button>
         </section>
         <OfflineConnect open={offlineOpen} onClose={() => setOfflineOpen(false)} nearby={nearby} />
+        <NearbyHelp
+          open={helpOpen}
+          onClose={() => setHelpOpen(false)}
+          onPair={() => {
+            setHelpOpen(false)
+            onOpenDevice()
+          }}
+          onOffline={() => {
+            setHelpOpen(false)
+            setOfflineOpen(true)
+          }}
+        />
       </div>
     </div>
   )

@@ -11,6 +11,7 @@ import '../nearby.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'device.dart';
+import 'help.dart';
 import 'history.dart';
 import 'offline.dart';
 import 'radar.dart';
@@ -50,6 +51,24 @@ class NearbyPage extends StatelessWidget {
         ..showSnackBar(SnackBar(content: Text(t('Too many files at once. Zip them first.'))));
     } else if (picked.items.isNotEmpty) {
       await nearby.sendTo(to, items: picked.items);
+    }
+  }
+
+  /// "Don't see a device?", and what its buttons lead to here.
+  Future<void> _help(BuildContext context) async {
+    final action = await Navigator.of(context).push<HelpAction>(
+      MaterialPageRoute<HelpAction>(builder: (_) => const NearbyHelpPage()),
+    );
+    if (action == null || !context.mounted) return;
+    switch (action) {
+      case HelpAction.address:
+        await showSheet<void>(context, AddressSheet(nearby: nearby));
+      case HelpAction.pair:
+        await showSheet<void>(context, _PairSheet(nearby: nearby));
+      case HelpAction.room:
+        await showSheet<void>(context, _RoomSheet(nearby: nearby));
+      case HelpAction.offline:
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OfflinePage(nearby: nearby)));
     }
   }
 
@@ -122,6 +141,14 @@ class NearbyPage extends StatelessWidget {
             ],
             const SizedBox(height: 6),
           ],
+          Center(
+            child: TextButton.icon(
+              onPressed: () => _help(context),
+              icon: Icon(Icons.help_outline, size: 19, color: p.accent),
+              label: Text(t('Don’t see a device?'), style: type(15, 650, color: p.accent)),
+            ),
+          ),
+          const SizedBox(height: 10),
           _Row(
             icon: Icons.badge_outlined,
             title: t('This device: {name}', {'name': isolate(nearby.name)}),

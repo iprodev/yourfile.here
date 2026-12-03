@@ -16,6 +16,7 @@ import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.system.Os
 import android.system.OsConstants
 import io.flutter.embedding.android.FlutterActivity
@@ -40,6 +41,7 @@ import kotlin.concurrent.thread
  * - busy: a transfer is under way, so the app must keep running in the
  *   background (TransferService).
  * - forget: lets go of the copies in the cache.
+ * - wifiSettings: Android's Wi-Fi settings ("Don't see a device?").
  * - hotspot / hotspotStop: a Wi-Fi network of this phone's own for another
  *   device to join, with no internet behind it: a local-only hotspot, or a
  *   Wi-Fi Direct group where the phone won't make one. Its name and password
@@ -92,6 +94,14 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "hotspot" -> startHotspot(result)
+                    "wifiSettings" -> {
+                        try {
+                            startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+                        } catch (_: ActivityNotFoundException) {
+                            // A device without them (a TV, say): nothing opens.
+                        }
+                        result.success(null)
+                    }
                     "hotspotStop" -> {
                         stopHotspot()
                         result.success(null)

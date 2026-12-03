@@ -1771,6 +1771,13 @@ a {
   gap: 0.625rem;
 }
 
+/* "Don't see a device?", under the ways to send. */
+.nearby-help__open {
+  justify-self: center;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.9375rem;
+}
+
 .devices {
   display: grid;
   gap: 0.5rem;

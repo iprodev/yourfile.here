@@ -43,6 +43,13 @@ TransferRequest request(
   paired: paired,
 );
 
+/// Scrolls the page until `finder` is on screen, clear of the sections' bar.
+Future<void> reach(WidgetTester tester, Finder finder) async {
+  await tester.scrollUntilVisible(finder, 200);
+  await tester.ensureVisible(finder);
+  await settle(tester);
+}
+
 /// A device's row in the list, under the radar (which shows its name too).
 Finder row(String name) => find.text(name).last;
 
@@ -82,9 +89,11 @@ void main() {
     backend.near.add(NearbyEvent.status, status: NearbyStatus.offline);
     await settle(tester);
     expect(find.text('You’re offline'), findsOneWidget);
+    await reach(tester, find.text('No internet? Connect offline'));
     expect(find.text('No internet? Connect offline'), findsOneWidget);
 
     // A new name is kept, and the others are told.
+    await tester.scrollUntilVisible(find.textContaining('This device:'), -200);
     await tester.tap(find.textContaining('This device:'));
     await settle(tester);
     await tester.enterText(find.byType(EditableText), '  Kitchen   tablet ');
@@ -394,7 +403,7 @@ void main() {
     final backend = FakeBackend();
     final device = FakeDevice();
     await around(tester, backend, device);
-    await tester.scrollUntilVisible(find.text('Pair a device'), 200);
+    await reach(tester, find.text('Pair a device'));
     await tester.tap(find.text('Pair a device'));
     await settle(tester);
     await tester.tap(find.text('Show a pairing code'));
@@ -511,10 +520,7 @@ void main() {
     await around(tester, backend, device);
     // The addresses found before are asked at again as soon as it's running.
     expect(backend.near.said, contains('ask-at 10.0.0.7'));
-    await tester.scrollUntilVisible(find.text('Add a device by address'), 200);
-    // Past the sections' bar.
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
-    await settle(tester);
+    await reach(tester, find.text('Add a device by address'));
     await tester.tap(find.text('Add a device by address'));
     await settle(tester);
     expect(find.text('This device’s address: ${ltr('192.168.1.5')}'), findsOneWidget);
@@ -744,6 +750,36 @@ void main() {
     await tester.tap(find.text('Make a link'));
     await settle(tester);
     expect(backend.sharedPaths, ['/cache/report.pdf']);
+  });
+
+  testWidgets('don’t see a device? what to check, with a way to each fix', (tester) async {
+    final backend = FakeBackend();
+    final device = FakeDevice();
+    await around(tester, backend, device);
+    await tester.scrollUntilVisible(find.text('Don’t see a device?'), 200);
+    await tester.tap(find.text('Don’t see a device?'));
+    await settle(tester);
+    expect(find.text('On the same Wi-Fi?'), findsOneWidget);
+    await shot(tester, 'nearby-help');
+    await tester.tap(find.text('Wi-Fi settings'));
+    expect(device.opened, ['wifi-settings']);
+    // A fix that's on Around you closes the help and opens it there.
+    await tester.scrollUntilVisible(find.text('Add a device by address'), 200);
+    await tester.tap(find.text('Add a device by address'));
+    await settle(tester);
+    expect(find.text('This device’s address: ${ltr('192.168.1.5')}'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await settle(tester);
+
+    await tester.scrollUntilVisible(find.text('Don’t see a device?'), -200);
+    await tester.tap(find.text('Don’t see a device?'));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('Connect offline'), 200);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+    await settle(tester);
+    await tester.tap(find.text('Connect offline'));
+    await settle(tester);
+    expect(find.text('Start here on one device'), findsOneWidget);
   });
 
   testWidgets('opened from the Quick Settings tile: Around you', (tester) async {

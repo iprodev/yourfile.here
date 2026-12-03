@@ -438,6 +438,11 @@ class FakeDevice extends Device {
     opened.add(url);
     return true;
   }
+
+  @override
+  bool get canOpenWifiSettings => true;
+  @override
+  Future<void> openWifiSettings() async => opened.add('wifi-settings');
   String? sharedText;
   List<String>? sharedFiles;
   String? language;
