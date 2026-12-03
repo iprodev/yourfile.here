@@ -4,10 +4,15 @@
 // translations (app/ui/assets/i18n/), which are made from these catalogs and
 // checked against them: they're translated here, once, for both.
 //
-//   node scripts/i18n.mjs              check every catalog (fails on a gap)
-//   node scripts/i18n.mjs missing fa   print fa's missing texts, to translate
-//   node scripts/i18n.mjs texts        print every text with its id
-//   node scripts/i18n.mjs app          write the app's catalogs from these
+// The help pages (help/) have catalogs of their own (help/i18n/*.json), for
+// the texts only they say, so the app doesn't carry them; a button's name
+// they mention comes from the app's catalog, as the app says it.
+//
+//   node scripts/i18n.mjs                   check every catalog (fails on a gap)
+//   node scripts/i18n.mjs missing fa        print fa's missing texts, to translate
+//   node scripts/i18n.mjs help-missing fa   the same for the help pages
+//   node scripts/i18n.mjs texts             print every text with its id
+//   node scripts/i18n.mjs app               write the app's catalogs from these
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,6 +23,8 @@ const SRC = join(WEB, 'src')
 const APP = join(WEB, '../app/ui/lib')
 const CATALOGS = join(SRC, 'i18n')
 const APP_CATALOGS = join(WEB, '../app/ui/assets/i18n')
+const HELP = join(WEB, 'help')
+const HELP_CATALOGS = join(HELP, 'i18n')
 const FORMS = new Set(['zero', 'one', 'two', 'few', 'many', 'other'])
 
 /** Same as idOf in src/lib/i18n.ts. */
@@ -47,12 +54,14 @@ function unescape(body) {
   })
 }
 
-/** Every text the code shows, by id. */
+/** Every text the code shows, by id; `help` marks the ones only the help pages say. */
 function texts() {
   const found = new Map()
   const call = /\b(?:t|tx|msg)\(\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`((?:\\.|[^`\\$])*)`)/g
   const app = new Set(files(APP, /\.dart$/, 'rust'))
-  for (const path of [...files(SRC), ...app]) {
+  const help = new Set(files(HELP))
+  const site = new Set()
+  for (const path of [...files(SRC), ...app, ...help]) {
     const source = readFileSync(path, 'utf8')
     for (const m of source.matchAll(call)) {
       const text = unescape(m[1] ?? m[2] ?? m[3])
@@ -62,8 +71,10 @@ function texts() {
       if (seen) seen.where.add(relative(WEB, path))
       else found.set(id, { text, where: new Set([relative(WEB, path)]) })
       if (app.has(path)) found.get(id).app = true
+      if (!help.has(path)) site.add(id)
     }
   }
+  for (const [id, text] of found) if (!site.has(id)) text.help = true
   return found
 }
 
@@ -76,11 +87,14 @@ function appCatalog(catalog) {
 const placeholders = (s) => [...new Set([...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort().join(',')
 const withoutN = (s) => placeholders(s).split(',').filter((p) => p && p !== 'n').join(',')
 
-const all = texts()
+const every = texts()
+// The app's catalogs have what the app and the site say; the help pages' the rest.
+const all = new Map([...every].filter(([, text]) => !text.help))
+const help = new Map([...every].filter(([, text]) => text.help))
 const [mode, lang] = process.argv.slice(2)
 
 if (mode === 'texts') {
-  for (const [id, { text }] of all) console.log(`${id}\t${JSON.stringify(text)}`)
+  for (const [id, { text }] of every) console.log(`${id}\t${JSON.stringify(text)}`)
   process.exit(0)
 }
 
@@ -89,9 +103,11 @@ const langs = readdirSync(CATALOGS)
   .map((n) => n.slice(0, -5))
   .sort()
 
-if (mode === 'missing') {
-  const catalog = langs.includes(lang) ? JSON.parse(readFileSync(join(CATALOGS, `${lang}.json`), 'utf8')) : {}
-  const missing = Object.fromEntries([...all].filter(([id]) => !(id in catalog)).map(([id, { text }]) => [id, text]))
+if (mode === 'missing' || mode === 'help-missing') {
+  const [dir, texts] = mode === 'missing' ? [CATALOGS, all] : [HELP_CATALOGS, help]
+  const path = join(dir, `${lang}.json`)
+  const catalog = langs.includes(lang) && existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {}
+  const missing = Object.fromEntries([...texts].filter(([id]) => !(id in catalog)).map(([id, { text }]) => [id, text]))
   console.log(JSON.stringify(missing, null, 1))
   process.exit(0)
 }
@@ -112,12 +128,11 @@ const problem = (message) => {
   problems++
   console.log(`  ${message}`)
 }
-for (const code of langs) {
-  const catalog = JSON.parse(readFileSync(join(CATALOGS, `${code}.json`), 'utf8'))
-  console.log(`${code}: ${Object.keys(catalog).length} of ${all.size}`)
-  for (const [id, { text }] of all) {
+/** A catalog against the texts it should have: every one, translated, with the same placeholders, and nothing else. */
+function check(catalog, texts, where) {
+  for (const [id, { text }] of texts) {
     if (!(id in catalog)) {
-      problem(`missing ${id} ${JSON.stringify(text)}`)
+      problem(`${where}missing ${id} ${JSON.stringify(text)}`)
       continue
     }
     const value = catalog[id]
@@ -130,10 +145,20 @@ for (const code of langs) {
           ? placeholders(translated) !== placeholders(text)
           : withoutN(translated) !== withoutN(text)
       )
-        problem(`${id}: placeholders {${placeholders(translated)}} instead of {${placeholders(text)}} in ${JSON.stringify(translated)}`)
+        problem(`${where}${id}: placeholders {${placeholders(translated)}} instead of {${placeholders(text)}} in ${JSON.stringify(translated)}`)
     }
   }
-  for (const id of Object.keys(catalog)) if (!all.has(id)) problem(`unused ${id} ${JSON.stringify(catalog[id])}`)
+  for (const id of Object.keys(catalog)) if (!texts.has(id)) problem(`${where}unused ${id} ${JSON.stringify(catalog[id])}`)
+}
+
+for (const code of langs) {
+  const catalog = JSON.parse(readFileSync(join(CATALOGS, `${code}.json`), 'utf8'))
+  console.log(`${code}: ${Object.keys(catalog).length} of ${all.size}`)
+  check(catalog, all, '')
+  const helpPath = join(HELP_CATALOGS, `${code}.json`)
+  const helpCatalog = existsSync(helpPath) ? JSON.parse(readFileSync(helpPath, 'utf8')) : {}
+  console.log(`${code} (help pages): ${Object.keys(helpCatalog).length} of ${help.size}`)
+  check(helpCatalog, help, 'help: ')
   if (existsSync(APP)) {
     const path = join(APP_CATALOGS, `${code}.json`)
     if (!existsSync(path) || readFileSync(path, 'utf8') !== appCatalog(catalog))
@@ -147,4 +172,4 @@ if (problems) {
   console.log(`${problems} problem(s). "node scripts/i18n.mjs missing <lang>" lists what to translate.`)
   process.exit(1)
 }
-console.log(`${all.size} texts, translated into ${langs.length} languages`)
+console.log(`${all.size} texts and ${help.size} for the help pages, translated into ${langs.length} languages`)

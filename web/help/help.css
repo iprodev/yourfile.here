@@ -1,0 +1,488 @@
+/*
+ * The help pages (help/render.tsx), on top of the app's own stylesheet: its
+ * fonts, colours and themes. A page you read rather than an app you work
+ * in: it scrolls as one, and zooms. The lime card and the pastel tiles are
+ * the app's; each step is a card with what to do and how it looks.
+ */
+
+.help-root {
+  /* Pictures can be zoomed into, here. */
+  touch-action: auto;
+}
+
+body.help {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  height: auto;
+}
+
+.help-skip {
+  position: absolute;
+  inset-inline-start: 1rem;
+  top: -4rem;
+  z-index: 10;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background: var(--sheet);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.help-skip:focus {
+  top: 1rem;
+}
+
+/* The bar ------------------------------------------------------------------------ */
+
+.help-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  max-width: 72rem;
+  margin-inline: auto;
+  padding: calc(env(safe-area-inset-top) + 0.875rem) 1.25rem 0.75rem;
+}
+
+.help-bar__end {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.help-lang > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0 1rem;
+  border-radius: 999px;
+  background: var(--quiet);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.help-lang > summary:hover {
+  background: var(--quiet-hover);
+}
+
+.help-lang {
+  position: relative;
+}
+
+.help-lang > summary {
+  list-style: none;
+}
+
+.help-lang > summary::-webkit-details-marker {
+  display: none;
+}
+
+.help-lang__list {
+  position: absolute;
+  top: calc(100% + 0.375rem);
+  inset-inline-end: 0;
+  z-index: 5;
+  min-width: 13rem;
+  margin: 0;
+  padding: 0.375rem;
+  list-style: none;
+  border-radius: 1.125rem;
+  background: var(--sheet);
+  box-shadow: 0 1.25rem 2.5rem rgb(0 0 0 / 0.28);
+}
+
+.help-lang__list a {
+  display: block;
+  padding: 0.5rem 0.875rem;
+  border-radius: 0.75rem;
+  color: #ffffff;
+  text-decoration: none;
+}
+
+.help-lang__list a:hover {
+  background: var(--sheet-2);
+}
+
+.help-lang__list a[aria-current] {
+  background: var(--sheet-3);
+  font-weight: 700;
+}
+
+/* The page ----------------------------------------------------------------------- */
+
+.help-main {
+  flex: 1;
+  width: 100%;
+  max-width: 72rem;
+  margin-inline: auto;
+  padding: 0.75rem 1.25rem 2rem;
+}
+
+.help-main a:not([class]) {
+  color: var(--accent);
+  font-weight: 700;
+  text-underline-offset: 0.2em;
+}
+
+/* A button, tab or setting the text names, drawn like the app's buttons. */
+.ui {
+  padding: 0.05em 0.45em;
+  border: 1px solid var(--field-border);
+  border-radius: 0.5em;
+  background: var(--bg);
+  font-weight: 700;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.ui--short {
+  white-space: nowrap;
+}
+
+/* The topics: the lime card, then a tile for each. */
+.help-hero {
+  --pip-outline: #101511;
+  --pip-limb: #101511;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 2rem 1.75rem 1.75rem;
+  border-radius: 2rem;
+  background: var(--gradient);
+  color: var(--on-gradient);
+}
+
+.help-hero__title {
+  max-width: 12ch;
+  margin: 0 0 0.75rem;
+  font-size: clamp(2.125rem, 7vw, 3.5rem);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+}
+
+.help-hero__lead {
+  max-width: 32rem;
+  margin: 0;
+  color: var(--on-gradient-soft);
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.help-hero .pip {
+  flex: none;
+}
+
+.help-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 0.875rem;
+  margin: 0.875rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.help-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  height: 100%;
+  padding: 1.375rem 1.375rem 1.5rem;
+  border-radius: 1.75rem;
+  color: #101511;
+  text-decoration: none;
+  transition: transform 0.15s ease;
+}
+
+.help-tile:hover {
+  transform: translateY(-2px);
+}
+
+.help-tile--lime {
+  background: var(--tile-lime);
+}
+
+.help-tile--mint {
+  background: var(--tile-mint);
+}
+
+.help-tile--peach {
+  background: var(--tile-peach);
+}
+
+.help-tile--grey {
+  background: var(--tile-grey);
+  color: var(--ink);
+}
+
+.help-tile__icon {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-bottom: 0.625rem;
+  border-radius: 50%;
+  background: #101511;
+  color: #c9f06a;
+}
+
+.help-tile__title {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+
+.help-tile__summary {
+  opacity: 0.72;
+}
+
+/* A topic. */
+.help-article {
+  max-width: 58rem;
+  margin-inline: auto;
+}
+
+.help-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.5rem;
+  color: var(--ink-soft);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.help-back:hover {
+  color: var(--ink);
+}
+
+.help-head {
+  padding: 0.75rem 0 1.75rem;
+}
+
+.help-head__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  margin-bottom: 1.125rem;
+  border-radius: 1.125rem;
+  color: #101511;
+}
+
+.help-head__title {
+  margin: 0 0 0.75rem;
+  font-size: clamp(2rem, 6vw, 3rem);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+
+.help-head__lead {
+  max-width: 38rem;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 1.1875rem;
+}
+
+/* Steps: a card each, the number in the app's lime, the phone beside the text. */
+.steps {
+  display: grid;
+  gap: 0.875rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.step {
+  display: grid;
+  gap: 1.5rem;
+  padding: 1.5rem 1.375rem;
+  border-radius: 1.75rem;
+  background: var(--surface);
+  counter-increment: step;
+}
+
+.step__text::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-bottom: 1rem;
+  border-radius: 50%;
+  background: var(--nav-active);
+  color: var(--nav-active-ink);
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+:lang(fa) .step__text::before {
+  content: counter(step, persian);
+}
+
+:is(:lang(ckb), :lang(ar)) .step__text::before {
+  content: counter(step, arabic-indic);
+}
+
+.step__title {
+  margin: 0 0 0.5rem;
+  font-size: 1.375rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
+.step__text p {
+  max-width: 34rem;
+  margin: 0 0 0.75rem;
+  font-size: 1.0625rem;
+}
+
+.step__text p:last-child {
+  margin-bottom: 0;
+}
+
+.phone {
+  justify-self: center;
+  width: min(100%, 17rem);
+  margin: 0;
+  padding: 0.5rem;
+  border-radius: 2.25rem;
+  background: #101511;
+  outline: 1px solid var(--line);
+  box-shadow: 0 1.5rem 3rem -1.5rem rgb(16 21 17 / 0.5);
+}
+
+.phone img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 1.75rem;
+}
+
+@media (min-width: 46rem) {
+  .step {
+    grid-template-columns: minmax(0, 1fr) 15rem;
+    align-items: start;
+    gap: 3rem;
+    padding: 2.25rem 2.5rem;
+  }
+
+  .step .phone {
+    width: 15rem;
+  }
+}
+
+/* Worth knowing. */
+.notes {
+  margin-top: 1.5rem;
+  padding: 1.5rem 1.375rem;
+  border: 1px solid var(--line);
+  border-radius: 1.75rem;
+}
+
+.notes__title {
+  margin: 0 0 0.875rem;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.notes__list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.notes__list li::marker {
+  color: var(--accent);
+}
+
+/* The topics before and after. */
+.help-pager {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.help-pager__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding: 0.75rem 1.125rem;
+  border-radius: 1.125rem;
+  background: var(--quiet);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.help-pager__link:hover {
+  background: var(--quiet-hover);
+}
+
+.help-pager__link--next {
+  margin-inline-start: auto;
+}
+
+.help-chevron {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.help-chevron--back,
+[dir='rtl'] .help-chevron {
+  transform: scaleX(-1);
+}
+
+[dir='rtl'] .help-chevron--back {
+  transform: none;
+}
+
+.help-foot {
+  padding: 1rem 1.25rem calc(env(safe-area-inset-bottom) + 2.5rem);
+  text-align: center;
+}
+
+.help-foot__open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 3.25rem;
+  padding: 0 1.75rem;
+  border-radius: 999px;
+  background: var(--green);
+  color: var(--on-green);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.help-foot__open:hover {
+  background: var(--green-hover);
+}
+
+/* Arabic script needs room above and below its letters. */
+:is(:lang(fa), :lang(ckb), :lang(ar)) .help-main {
+  line-height: 1.85;
+}
+
+:is(:lang(fa), :lang(ckb), :lang(ar)) :is(.help-hero__title, .help-head__title, .step__title, .help-tile__title) {
+  line-height: 1.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .help-tile {
+    transition: none;
+  }
+}

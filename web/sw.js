@@ -82,6 +82,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return
   if (url.pathname.startsWith('/ws') || url.pathname.startsWith('/api/')) return
   if (url.pathname === '/healthz' || url.pathname === '/version.json') return
+  // The help pages are pages of their own, not the app: never its saved copy.
+  if (url.pathname === '/help' || url.pathname.startsWith('/help/')) return
 
   // Pages: the network first, so an online visit always gets the newest
   // version; the saved copy of this version when offline.

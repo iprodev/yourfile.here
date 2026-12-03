@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -217,11 +218,15 @@ var certFingerprint = regexp.MustCompile(`^[0-9A-F]{2}(:[0-9A-F]{2}){31}$`)
 
 // appHandler serves built assets and falls back to index.html, so share
 // links like /k9x4 load the app. With previews, the page carries the link
-// preview's tags (preview.go).
+// preview's tags (preview.go). The help pages are its own (helpPage).
 func appHandler(static fs.FS, previews *previews) http.Handler {
 	files := http.FileServerFS(static)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if name == "help" || strings.HasPrefix(name, "help/") {
+			helpPage(w, r, static, files, previews, name)
+			return
+		}
 		if name != "" && name != "index.html" {
 			if info, err := fs.Stat(static, name); err == nil && !info.IsDir() {
 				switch {
@@ -254,6 +259,78 @@ func appHandler(static fs.FS, previews *previews) http.Handler {
 		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = w.Write(index)
 	})
+}
+
+// helpOrigin stands for the site's address in the help pages and their
+// sitemap (web/scripts/help.mjs), which are made before it's known.
+const helpOrigin = "__ORIGIN__"
+
+// helpPage serves the help pages (web/help): a folder for each, with its
+// index.html, in /help/<lang>/. /help goes to the topics in the visitor's
+// language, and an address that isn't a page there goes to the topics too.
+// Their stylesheet, script and screenshots, in /help/assets/, are named by
+// what's in them, so they're kept for good.
+func helpPage(w http.ResponseWriter, r *http.Request, static fs.FS, files http.Handler, previews *previews, name string) {
+	origin := originOf(r)
+	if previews != nil && previews.origin != "" {
+		origin = previews.origin
+	}
+	made := func(dir string) bool {
+		_, err := fs.Stat(static, dir+"/index.html")
+		return err == nil
+	}
+	if name == "help" {
+		lang := "en"
+		if previews != nil {
+			lang, _ = previews.langFor(r)
+		}
+		if !made("help/" + lang) {
+			lang = "en"
+		}
+		if !made("help/" + lang) {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Vary", "Accept-Language")
+		w.Header().Set("Cache-Control", "no-cache")
+		http.Redirect(w, r, "/help/"+lang+"/", http.StatusFound)
+		return
+	}
+	info, err := fs.Stat(static, name)
+	switch {
+	case err == nil && !info.IsDir() && strings.HasPrefix(name, "help/assets/"):
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		files.ServeHTTP(w, r)
+		return
+	case err == nil && !info.IsDir() && name == "help/sitemap.xml":
+		sitemap, err := fs.ReadFile(static, name)
+		if err != nil {
+			break
+		}
+		w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(bytes.ReplaceAll(sitemap, []byte(helpOrigin), []byte(origin)))
+		return
+	case err == nil && info.IsDir():
+		page, err := fs.ReadFile(static, name+"/index.html")
+		if err != nil {
+			break
+		}
+		if !strings.HasSuffix(r.URL.Path, "/") {
+			http.Redirect(w, r, "/"+name+"/", http.StatusMovedPermanently)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(bytes.ReplaceAll(page, []byte(helpOrigin), []byte(origin)))
+		return
+	}
+	// Not a page: the topics, where there are any.
+	if made("help/en") {
+		http.Redirect(w, r, "/help", http.StatusFound)
+		return
+	}
+	http.NotFound(w, r)
 }
 
 func securityHeaders(next http.Handler) http.Handler {

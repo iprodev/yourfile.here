@@ -24,7 +24,7 @@ export const LANGUAGES = {
 
 export type Lang = keyof typeof LANGUAGES
 type Plural = Partial<Record<Intl.LDMLPluralRule, string>>
-type Catalog = Record<string, string | Plural>
+export type Catalog = Record<string, string | Plural>
 
 const KEY = 'yourfile.lang'
 const loaders = import.meta.glob<Catalog>('../i18n/*.json', { import: 'default' })
@@ -77,8 +77,21 @@ export function currentLang(): Lang {
 export async function setLang(next: Lang): Promise<void> {
   const loaded = next === 'en' ? {} : await loaders[`../i18n/${next}.json`]?.().catch(() => null)
   if (next !== 'en' && !loaded) return
+  setCatalog(next, loaded ?? {})
+  const root = document.documentElement
+  root.lang = next
+  root.dir = LANGUAGES[next].dir
+  version++
+  listeners.forEach((l) => l())
+}
+
+/**
+ * Switches to a language whose catalog is at hand, without a page to change:
+ * the help pages are made this way, ahead of time (help/render.tsx).
+ */
+export function setCatalog(next: Lang, loaded: Catalog): void {
   lang = next
-  catalog = loaded ?? {}
+  catalog = loaded
   // Intl knows Kurmanji as "ku".
   const intl = next === 'kmr' ? 'ku' : next
   numbers = safe(() => new Intl.NumberFormat(intl, { maximumFractionDigits: 1 }), new Intl.NumberFormat('en'))
@@ -89,11 +102,6 @@ export async function setLang(next: Lang): Promise<void> {
   plurals = safe(() => new Intl.PluralRules(intl), new Intl.PluralRules('en'))
   days = safe(() => new Intl.DateTimeFormat(intl, { dateStyle: 'medium' }), new Intl.DateTimeFormat('en', { dateStyle: 'medium' }))
   clocks = safe(() => new Intl.DateTimeFormat(intl, { timeStyle: 'short' }), new Intl.DateTimeFormat('en', { timeStyle: 'short' }))
-  const root = document.documentElement
-  root.lang = next
-  root.dir = LANGUAGES[next].dir
-  version++
-  listeners.forEach((l) => l())
 }
 
 /** Remembers the person's pick (null: follow the browser) and switches to it. */

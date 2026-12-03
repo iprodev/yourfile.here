@@ -47,6 +47,79 @@ func TestAppHandlerCaching(t *testing.T) {
 	}
 }
 
+func TestHelpPages(t *testing.T) {
+	static := fstest.MapFS{
+		"index.html":                      {Data: []byte("<!doctype html><title>app</title>")},
+		"help/en/index.html":              {Data: []byte(`<title>Help</title><link rel="canonical" href="__ORIGIN__/help/en/">`)},
+		"help/en/nearby/index.html":       {Data: []byte("<title>Nearby</title>")},
+		"help/fa/index.html":              {Data: []byte("<title>راهنما</title>")},
+		"help/assets/help-0123456789.css": {Data: []byte("body{}")},
+		"help/sitemap.xml":                {Data: []byte("<loc>__ORIGIN__/help/en/</loc>")},
+		"og.json":                         {Data: []byte(`{"image":{"path":"/og.jpg"},"langs":{"en":{},"fa":{}}}`)},
+	}
+	previews, err := loadPreviews(static, "https://yourfile.here")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := appHandler(static, previews)
+	get := func(path, language string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if language != "" {
+			req.Header.Set("Accept-Language", language)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// A page: its folder's index.html, with the site's address filled in.
+	rec := get("/help/en/", "")
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("/help/en/: %d, Cache-Control %q", rec.Code, rec.Header().Get("Cache-Control"))
+	}
+	if body := rec.Body.String(); !strings.Contains(body, `href="https://yourfile.here/help/en/"`) || strings.Contains(body, "__ORIGIN__") {
+		t.Errorf("/help/en/: %q", body)
+	}
+	if rec := get("/help/en/nearby/", ""); !strings.Contains(rec.Body.String(), "<title>Nearby</title>") {
+		t.Errorf("/help/en/nearby/: %q", rec.Body.String())
+	}
+	// Without the slash, the address with it.
+	if rec := get("/help/en/nearby", ""); rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/help/en/nearby/" {
+		t.Errorf("/help/en/nearby: %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+	// /help: the topics in the visitor's language, or English.
+	for language, want := range map[string]string{"fa-IR,fa;q=0.9": "/help/fa/", "sv-SE": "/help/en/", "": "/help/en/"} {
+		for _, path := range []string{"/help", "/help/"} {
+			if rec := get(path, language); rec.Code != http.StatusFound || rec.Header().Get("Location") != want {
+				t.Errorf("%s in %q: %d to %q, want %q", path, language, rec.Code, rec.Header().Get("Location"), want)
+			}
+		}
+	}
+	// Not a page: the topics.
+	for _, path := range []string{"/help/en/gone/", "/help/xx/", "/help/../help/zz"} {
+		if rec := get(path, ""); rec.Code != http.StatusFound || rec.Header().Get("Location") != "/help" {
+			t.Errorf("%s: %d to %q", path, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	// Its files are named by what's in them: kept for good.
+	if rec := get("/help/assets/help-0123456789.css", ""); rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
+		t.Errorf("help asset: %d, Cache-Control %q", rec.Code, rec.Header().Get("Cache-Control"))
+	}
+	if rec := get("/help/sitemap.xml", ""); !strings.Contains(rec.Body.String(), "<loc>https://yourfile.here/help/en/</loc>") {
+		t.Errorf("sitemap: %q", rec.Body.String())
+	}
+
+	// A build without help pages answers 404, rather than going round in circles.
+	bare := appHandler(fstest.MapFS{"index.html": {Data: []byte("<title>app</title>")}}, nil)
+	for _, path := range []string{"/help", "/help/en/"} {
+		rec := httptest.NewRecorder()
+		bare.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("no help pages, %s: %d", path, rec.Code)
+		}
+	}
+}
+
 func TestSecurityHeaders(t *testing.T) {
 	h := securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	rec := httptest.NewRecorder()
