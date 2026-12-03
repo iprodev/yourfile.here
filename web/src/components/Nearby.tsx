@@ -15,13 +15,15 @@ interface StripProps {
   outgoing: Record<string, OutgoingView>
   onFiles(peerId: string, files: File[]): void
   onMessage(peer: NearbyPeer): void
+  /** Stop what's being sent to this device. */
+  onCancel(peerId: string): void
   /** Try again for a direct path, for the transfer with this id. */
   onRetry?(sid: string): Promise<boolean>
   /** Allow the camera, so later connections can go directly. */
   onAllow?(): Promise<boolean>
 }
 
-export function NearbyStrip({ peers, outgoing, onFiles, onMessage, onRetry, onAllow }: StripProps) {
+export function NearbyStrip({ peers, outgoing, onFiles, onMessage, onCancel, onRetry, onAllow }: StripProps) {
   // A transfer to a device on the same network that isn't going straight there.
   const detour = peers.find((p) => {
     const status = outgoing[p.id]
@@ -40,6 +42,7 @@ export function NearbyStrip({ peers, outgoing, onFiles, onMessage, onRetry, onAl
             status={outgoing[peer.id]}
             onFiles={(files) => onFiles(peer.id, files)}
             onMessage={() => onMessage(peer)}
+            onCancel={() => onCancel(peer.id)}
           />
         ))}
       </ul>
@@ -157,9 +160,10 @@ interface TileProps {
   status?: OutgoingView
   onFiles(files: File[]): void
   onMessage(): void
+  onCancel(): void
 }
 
-function DeviceTile({ peer, status, onFiles, onMessage }: TileProps) {
+function DeviceTile({ peer, status, onFiles, onMessage, onCancel }: TileProps) {
   const [over, setOver] = useState(false)
   const busy = status !== undefined && ['connecting', 'offered', 'sending'].includes(status.phase)
   const state = over ? 'over' : (status?.phase ?? 'idle')
@@ -219,9 +223,16 @@ function DeviceTile({ peer, status, onFiles, onMessage }: TileProps) {
           )}
         </span>
       </label>
-      <button className="device__message" onClick={onMessage} disabled={busy} aria-label={t('Send a message to {name}', { name: peer.name })}>
-        <Icon name="message" />
-        <span>{t('Message')}</span>
+      {/* While something is on its way there, the same button stops it (and keeps the focus). */}
+      <button
+        className="device__message"
+        onClick={busy ? onCancel : onMessage}
+        aria-label={
+          busy ? t('Cancel sending to {name}', { name: peer.name }) : t('Send a message to {name}', { name: peer.name })
+        }
+      >
+        <Icon name={busy ? 'stop' : 'message'} />
+        <span>{busy ? t('Cancel') : t('Message')}</span>
       </button>
       {status?.phase === 'sending' && (
         <progress className="meter" max={status.total || 1} value={status.confirmed} aria-label={t('Progress to {name}', { name: peer.name })} />

@@ -505,5 +505,7 @@
  "15l6gfu": "Envoyer 1 fichier",
  "1t9nb9o": "Envoyer {n} fichiers",
  "1eq3u5j": "Ce que les autres appareils envoient à celui-ci est enregistré ici.",
- "1jije2k": "Rien ici pour l’instant."
+ "1jije2k": "Rien ici pour l’instant.",
+ "awhjz7": "Annuler l’envoi à {name}",
+ "1wlieru": "{name} a arrêté l’envoi avant la fin des fichiers."
 }

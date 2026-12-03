@@ -15,14 +15,13 @@ import { asciiDigits, speedometer } from '../lib/bytes'
 import { offered, record } from '../lib/history'
 import { LobbyClient, type LobbyStatus, type NearbyPeer } from '../lib/nearby/lobby'
 import { type OfflineLink, offlineIceServers } from '../lib/nearby/offline'
-import { type DirectFix, type NearbySignal, NearbySession, type SessionError } from '../lib/nearby/session'
+import { type DirectFix, type NearbySignal, NearbySession, type SessionError, type SessionSignal } from '../lib/nearby/session'
 import { type Route, allowLocalAddresses } from '../lib/rtc'
-import { type SignalData, loadIceServers } from '../lib/signaling'
+import { loadIceServers } from '../lib/signaling'
 import type { OutgoingPhase } from '../lib/transfer/outgoing'
 import { type Offer, entryOf, totalSize } from '../lib/transfer/protocol'
 import { type Received, type Sink, chooseSink, memorySink } from '../lib/transfer/sinks'
 import { msg, t } from '../lib/i18n'
-import type { LaneSignal } from '../lib/transfer/lanes'
 
 export interface OutgoingView {
   sid: string
@@ -75,6 +74,9 @@ export interface PairCode {
 
 const MAX_WAITING_REQUESTS = 3
 
+/** How many transfers that ended here are remembered (see forget). */
+const MAX_ENDED = 64
+
 /**
  * Up to this much from a paired device is taken without asking. It's held in
  * memory until it's saved (a place on disk can only be chosen with a click),
@@ -94,8 +96,6 @@ function sameDevice(a: NearbyPeer, b: NearbyPeer): boolean {
 export function isNear(peer?: NearbyPeer): boolean {
   return !!peer && (peer.via.includes('network') || peer.via.includes('offline'))
 }
-
-type SessionSignal = SignalData | LaneSignal | { open: number } | { ready: true }
 
 /** Bytes per second over the last few seconds of a transfer. */
 
@@ -127,7 +127,13 @@ export function useNearby() {
   const links = useRef(new Map<string, OfflineLink>())
   // Where each accepted transfer is going, to read back once it's done.
   const sinks = useRef(new Map<string, Sink>())
-  const sessions = useRef(new Map<string, { session: NearbySession | null; pending: SessionSignal[] }>())
+  // Under way, or about to be (session is null while the connection's details load).
+  const sessions = useRef(
+    new Map<string, { session: NearbySession | null; pending: SessionSignal[]; cancelled?: boolean }>(),
+  )
+  // Transfers that ended here: a signal for one is answered that it's over,
+  // and never starts another (see forget).
+  const ended = useRef(new Set<string>())
   // The last details the server gave for each device, so a device we're
   // sending to stays on screen if the connection to the server drops.
   const lastSeen = useRef(new Map<string, NearbyPeer>())
@@ -169,8 +175,17 @@ export function useNearby() {
     setRequests((prev) => prev.map((r) => (r.sid === sid ? { ...r, ...patch } : r)))
   }, [])
 
+  /**
+   * A transfer that ended here. The other device may still send for it (a
+   * connection that went quiet there is brought back with a new offer, which
+   * would look like a new transfer): it's told it's over instead.
+   */
   const forget = useCallback((sid: string, delay = 0) => {
-    setTimeout(() => sessions.current.delete(sid), delay)
+    setTimeout(() => {
+      sessions.current.delete(sid)
+      ended.current.add(sid)
+      if (ended.current.size > MAX_ENDED) ended.current.delete(ended.current.values().next().value!)
+    }, delay)
   }, [])
 
   /** A transfer's setup messages go over the offline link to that device, otherwise through the server. */
@@ -198,8 +213,13 @@ export function useNearby() {
         else known.pending.push(signal)
         return
       }
-      // A lane belongs to a transfer already under way, never starts one.
-      if ('lane' in signal) return
+      if (ended.current.has(sid)) {
+        if (!('gone' in signal)) route(from, { sid, gone: true })
+        return
+      }
+      // A lane belongs to a transfer already under way, never starts one;
+      // nor does word that one is over.
+      if ('lane' in signal || 'gone' in signal) return
       // A new transfer: an offer for a connection of its own, or, from a
       // device connected offline, the channel to open on the existing one.
       const link = links.current.get(from)
@@ -378,7 +398,7 @@ export function useNearby() {
         ...prev,
         [peerId]: { sid, phase: 'connecting', confirmed: 0, total: totalSize(files), isText: files.length === 0 },
       }))
-      const entry = { session: null as NearbySession | null, pending: [] as SessionSignal[] }
+      const entry = { session: null as NearbySession | null, pending: [] as SessionSignal[], cancelled: false }
       sessions.current.set(sid, entry)
       // A device connected offline: a new channel on that connection, if its
       // version takes them.
@@ -390,12 +410,15 @@ export function useNearby() {
         setTimeout(() => setOutgoing((prev) => (prev[peerId]?.sid === sid ? omit(prev, peerId) : prev)), 6000)
       }
       const speed = speedometer()
+      const iceServers = await iceFor(peerId)
+      // Cancelled meanwhile: the other device hasn't heard of it.
+      if (entry.cancelled) return
       const session = new NearbySession({
         role: 'sender',
         sid,
         files,
         text,
-        iceServers: await iceFor(peerId),
+        iceServers,
         over: shared ? { pc: shared.pc, channel: shared.nextChannel() } : undefined,
         near: isNear(peersRef.current.find((p) => p.id === peerId)),
         signal: (d) => route(peerId, d),
@@ -481,6 +504,18 @@ export function useNearby() {
     /** Allows the camera, so this device's later connections show its local addresses (see allowWouldHelp). */
     allowDirect: allowLocalAddresses,
     sendText: (peerId: string, text: string) => sendTo(peerId, [], text),
+    /** Stops what's being sent to a device. The device is told, and this one can send it something else straight away. */
+    cancelSend(peerId: string) {
+      const view = outgoingRef.current[peerId]
+      if (!view || !['connecting', 'offered', 'sending'].includes(view.phase)) return
+      const entry = sessions.current.get(view.sid)
+      if (entry) {
+        entry.cancelled = true
+        entry.session?.close()
+      }
+      forget(view.sid)
+      setOutgoing((prev) => (prev[peerId]?.sid === view.sid ? omit(prev, peerId) : prev))
+    },
 
     /** Call straight from the click: choosing a folder or file needs the gesture. */
     async accept() {
@@ -502,6 +537,7 @@ export function useNearby() {
     dismiss() {
       if (!current) return
       if (current.phase === 'saving') sessions.current.get(current.sid)?.session?.close()
+      forget(current.sid)
       sinks.current.delete(current.sid)
       setRequests((prev) => prev.filter((r) => r.sid !== current.sid))
     },

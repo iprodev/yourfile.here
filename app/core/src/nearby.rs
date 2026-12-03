@@ -9,7 +9,7 @@
 //! drops, and one WebRTC connection per transfer, whose signals carry the
 //! transfer's id (`sid`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -52,6 +52,28 @@ const TICK: Duration = Duration::from_secs(1);
 const LINGER: Duration = Duration::from_millis(1500);
 /// Transfers at once, both ways: more than that and a new one from outside isn't answered.
 const MAX_TRANSFERS: usize = 16;
+
+/// Transfers that ended here, the last few (docs/PROTOCOL.md, `gone`): a
+/// signal for one is answered that it's over, and never starts another. The
+/// other side bringing back a connection that went quiet sends a new offer,
+/// which would otherwise look like a new transfer.
+#[derive(Default)]
+pub(crate) struct Over(VecDeque<String>);
+
+impl Over {
+    const KEPT: usize = 64;
+
+    pub(crate) fn add(&mut self, sid: String) {
+        if self.0.len() == Self::KEPT {
+            self.0.pop_front();
+        }
+        self.0.push_back(sid);
+    }
+
+    pub(crate) fn has(&self, sid: &str) -> bool {
+        self.0.iter().any(|s| s == sid)
+    }
+}
 /// Apps found by address (net/beacon.rs): asked again this often, and no
 /// longer shown after this long without a word.
 const BEACON_TICK: Duration = Duration::from_secs(25);
@@ -271,7 +293,7 @@ pub enum Phase {
     Done,
     /// The receiving side said no.
     Declined,
-    /// This side stopped it.
+    /// This side stopped it; or, receiving, the sending side did before it was answered.
     Stopped,
     Failed,
 }
@@ -489,6 +511,7 @@ pub fn nearby(site: &str, me: Me, events: mpsc::UnboundedSender<NearbyEvent>) ->
         retry: RETRY_FIRST,
         peers: Vec::new(),
         transfers: HashMap::new(),
+        over: Over::default(),
         config: Arc::new(tokio::sync::Mutex::new(IceConfig::default())),
         direct: None,
         found: Vec::new(),
@@ -581,6 +604,7 @@ struct Lobby {
     /// The devices the server lists.
     peers: Vec<Peer>,
     transfers: HashMap<String, mpsc::UnboundedSender<SessionIn>>,
+    over: Over,
     config: Arc<tokio::sync::Mutex<IceConfig>>,
     direct: Option<Direct>,
     /// Other apps found on the network.
@@ -624,6 +648,7 @@ impl Lobby {
                 }
                 In::Ended(sid) => {
                     self.transfers.remove(&sid);
+                    self.over.add(sid);
                 }
                 In::Mdns(MdnsEvent::Seen(found)) => {
                     self.found.retain(|f| f.tag != found.tag);
@@ -1117,6 +1142,13 @@ impl Lobby {
                     let _ = transfer.send(SessionIn::Signal(data));
                     return;
                 }
+                // Over here: the other side is told so (and never told back).
+                if self.over.has(&sid) {
+                    if data["gone"] != true {
+                        self.say(&json!({ "type": "signal", "to": from, "data": { "sid": sid, "gone": true } }));
+                    }
+                    return;
+                }
                 // A new transfer starts with its offer, and nothing else does.
                 if data.get("lane").is_some() || data["sdp"]["type"] != "offer" || self.transfers.len() >= MAX_TRANSFERS
                 {
@@ -1338,6 +1370,7 @@ pub(crate) fn start(start: Start, first: Option<Value>) -> mpsc::UnboundedSender
         sending: None,
         told: None,
         linger: false,
+        they_ended: false,
     };
     tokio::spawn(session.run(rx, first));
     tx
@@ -1384,6 +1417,8 @@ struct Session {
     sending: Option<Sending>,
     told: Option<Instant>,
     linger: bool,
+    /// The other side said it's over (`gone`).
+    they_ended: bool,
 }
 
 impl Session {
@@ -1431,6 +1466,12 @@ impl Session {
         }
         if self.linger {
             tokio::time::sleep(LINGER).await;
+        }
+        // The other side is told it's over unless it knows: its connection may
+        // have gone quiet, and it would wait, or try to bring it back.
+        let they_declined = self.giving.is_some() && self.state.phase == Phase::Declined;
+        if !self.they_ended && !they_declined && self.state.phase != Phase::Done {
+            (self.signal)(json!({ "gone": true }));
         }
         self.lanes = None;
         if let Some(dc) = self.dc.take() {
@@ -1486,7 +1527,9 @@ impl Session {
     async fn on_input(&mut self, input: SessionIn) {
         match input {
             SessionIn::Signal(data) => {
-                if let Some(lane) = data.get("lane") {
+                if data["gone"] == true {
+                    self.gone();
+                } else if let Some(lane) = data.get("lane") {
                     if let Some(lanes) = &self.lanes {
                         lanes.handle(data);
                     } else if data.get("sdp").is_some() {
@@ -1813,6 +1856,18 @@ impl Session {
         }
     }
 
+    /// The other side ended it: stopped or declined it, or gave up on it.
+    fn gone(&mut self) {
+        self.they_ended = true;
+        if self.state.phase == Phase::Asking {
+            // Taken back before anyone answered: the request just goes.
+            self.abort();
+            self.finish(Phase::Stopped);
+        } else {
+            self.fail(Problem::Failed);
+        }
+    }
+
     fn fail(&mut self, problem: Problem) {
         if self.state.phase.finished() {
             return;
@@ -1992,5 +2047,17 @@ mod tests {
             assert_eq!(paths(direct, relay_only, own), want, "{direct} {relay_only} {own:?}");
         }
         assert!(Paths::Everywhere.relay() && Paths::Relayed.relay() && !Paths::Network.relay());
+    }
+
+    #[test]
+    fn transfers_that_ended_are_remembered_the_last_64() {
+        let mut over = Over::default();
+        for n in 0..70 {
+            over.add(format!("{n:016x}"));
+        }
+        assert!(!over.has(&format!("{:016x}", 5)));
+        assert!(over.has(&format!("{:016x}", 6)));
+        assert!(over.has(&format!("{:016x}", 69)));
+        assert!(!over.has("something else"));
     }
 }

@@ -26,7 +26,7 @@ use webrtc::peer_connection::{
     RTCPeerConnectionState, RTCSessionDescription,
 };
 
-use crate::nearby::{Me, SessionEvent, SessionIn, Start, Tell, Transfer, start};
+use crate::nearby::{Me, Over, SessionEvent, SessionIn, Start, Tell, Transfer, start};
 use crate::net::ice::IceConfig;
 use crate::net::peer;
 use crate::offer::Offer;
@@ -247,6 +247,7 @@ struct Link {
     /// The other device's name, for requests.
     name: String,
     transfers: HashMap<String, mpsc::UnboundedSender<SessionIn>>,
+    over: Over,
     config: Arc<tokio::sync::Mutex<IceConfig>>,
     ended: bool,
 }
@@ -270,6 +271,7 @@ impl Link {
             greets: 0,
             name: String::new(),
             transfers: HashMap::new(),
+            over: Over::default(),
             config: Arc::new(tokio::sync::Mutex::new(IceConfig::default())),
             ended: false,
         }
@@ -335,6 +337,7 @@ impl Link {
                 In::Signal(data) => self.say(&json!({ "t": "signal", "data": data })).await,
                 In::Ended(sid) => {
                     self.transfers.remove(&sid);
+                    self.over.add(sid);
                 }
                 In::Close => {
                     self.say(&json!({ "t": "bye" })).await;
@@ -420,6 +423,11 @@ impl Link {
                 }
                 if let Some(transfer) = self.transfers.get(&sid) {
                     let _ = transfer.send(SessionIn::Signal(data));
+                } else if self.over.has(&sid) {
+                    // Over here: the other side is told so (and never told back).
+                    if data["gone"] != true {
+                        let _ = self.inputs.send(In::Signal(json!({ "sid": sid, "gone": true })));
+                    }
                 } else if data.get("lane").is_none() && data["sdp"]["type"] == "offer" && self.transfers.len() < 16 {
                     // A new transfer starts with its offer. (One on a channel
                     // of this connection would start with "open", which only a
