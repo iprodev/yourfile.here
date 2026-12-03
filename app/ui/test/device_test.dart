@@ -139,6 +139,35 @@ void main() {
     expect(autostartEntry('/opt/your file/yourfile'), contains('Exec="/opt/your file/yourfile" --hidden\n'));
     // What the Exec key's quoting asks escaped, and the file's own escaping on top.
     expect(autostartEntry(r'/home/a/50% "off"/\$x'), contains(r'Exec="/home/a/50%% \\"off\\"/\\\\\\$x" --hidden'));
+    // From an AppImage, its own file: what runs is unpacked anew each time.
+    const running = '/tmp/.mount_yourfiAbC123/usr/lib/yourfile.here/yourfile';
+    expect(startingProgram(running, {'APPIMAGE': '/home/a/Apps/yourfile.here.AppImage'}), '/home/a/Apps/yourfile.here.AppImage');
+    expect(startingProgram('/opt/yourfile.here/yourfile', {'APPIMAGE': ''}), '/opt/yourfile.here/yourfile');
+  });
+
+  test('updates on Linux: the same kind of file as this copy, for its processor', () {
+    expect(linuxKind('/tmp/.mount_x/usr/lib/yourfile.here/yourfile', {'APPIMAGE': '/home/a/y.AppImage'}), 'AppImage');
+    expect(linuxKind('/opt/yourfile.here/yourfile', const {}), 'deb');
+    expect(linuxKind('/home/a/yourfile.here/yourfile', const {}), 'tar.gz');
+    expect(linuxPackages('arm64', 'deb'), ['linux-arm64.deb', 'linux-arm64.tar.gz']);
+    expect(linuxPackages('x64', 'AppImage'), ['linux-x64.AppImage', 'linux-x64.tar.gz']);
+    expect(linuxPackages('x64', 'tar.gz'), ['linux-x64.tar.gz']);
+    final releases = [
+      Release(
+        version: '0.14.0',
+        pre: false,
+        files: {
+          for (final end in ['linux-x64.tar.gz', 'linux-arm64.tar.gz', 'linux-arm64.deb', 'linux-arm64.AppImage'])
+            'yourfile.here-0.14.0-$end': 'https://example.com/$end',
+        },
+      ),
+    ];
+    Newer? newer(List<String> packages) =>
+        newerVersion(running: '0.13.0', releases: releases, pre: false, packages: packages);
+    expect(newer(linuxPackages('arm64', 'deb'))?.url, 'https://example.com/linux-arm64.deb');
+    expect(newer(linuxPackages('arm64', 'AppImage'))?.url, 'https://example.com/linux-arm64.AppImage');
+    // A release without that kind still has the folder.
+    expect(newer(linuxPackages('x64', 'deb'))?.url, 'https://example.com/linux-x64.tar.gz');
   });
 
   testWidgets('about, and the site’s privacy and terms in the browser', (tester) async {

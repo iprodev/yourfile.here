@@ -177,7 +177,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Linux, os: ubuntu-latest, package: linux-x64.tar.gz }
+          - { name: Linux, os: ubuntu-latest, arch: x64, package: linux-x64.tar.gz }
+          - { name: Linux arm64, os: ubuntu-24.04-arm, arch: arm64, package: linux-arm64.tar.gz }
           - { name: Windows, os: windows-latest, arch: x64, package: windows-x64-setup.exe }
           - { name: Windows arm64, os: windows-11-arm, arch: arm64, package: windows-arm64-setup.exe }
           - { name: macOS, os: macos-latest, package: macos.dmg }
@@ -188,11 +189,30 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: subosito/flutter-action@v2
-        if: matrix.os != 'windows-11-arm'
+        if: matrix.os != 'windows-11-arm' && matrix.os != 'ubuntu-24.04-arm'
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+
+      # Flutter's downloads for Linux are for Intel/AMD too: on Arm, as on
+      # Windows, Flutter from its own repository fetches the Dart made for Arm.
+      - name: Flutter for Linux on Arm
+        if: matrix.os == 'ubuntu-24.04-arm'
+        run: |
+          flutter="$RUNNER_TEMP/flutter"
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$flutter"
+          echo "$flutter/bin" >> "$GITHUB_PATH"
+          "$flutter/bin/dart" --version 2>&1 | tee "$RUNNER_TEMP/dart-version"
+          grep -q linux_arm64 "$RUNNER_TEMP/dart-version" || { echo "This Dart isn't the one for Arm." >&2; exit 1; }
+
+      - name: Rust for Linux on Arm
+        if: matrix.os == 'ubuntu-24.04-arm'
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
 
       # Flutter's downloads for Windows are for Intel/AMD; on Arm, Flutter
       # from its own repository fetches the Dart made for Arm, and builds
@@ -240,7 +260,21 @@ jobs:
 
       - name: What a Linux build needs
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev xvfb imagemagick dbus
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config g++ libgtk-3-dev libgl1-mesa-dri \
+            xvfb imagemagick dbus desktop-file-utils
+
+      # The AppImage is made with appimagetool, itself an AppImage, which runs
+      # unpacked: runners have no FUSE.
+      - name: appimagetool
+        if: runner.os == 'Linux'
+        run: |
+          tool="$RUNNER_TEMP/appimagetool"
+          curl -fsSL -o "$tool" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$(uname -m).AppImage"
+          chmod +x "$tool"
+          echo "APPIMAGETOOL=$tool" >> "$GITHUB_ENV"
+          echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
 
       # One app for both kinds of Mac.
       - name: Rust for both kinds of Mac
@@ -258,10 +292,13 @@ jobs:
         run: app/ui/build/windows/${{ matrix.arch }}/checks/Release/hotspot_check.exe
 
       # With a session bus, as on a desktop: one copy runs, and a second one
-      # started with a file hands it over and leaves.
+      # started with a file hands it over and leaves. Then the package and the
+      # AppImage, as a person would: installed, started, removed.
       - name: It starts (Linux)
         if: runner.os == 'Linux'
         working-directory: app/ui/build/desktop
+        env:
+          LINUX_ARCH: ${{ matrix.arch }}
         run: |
           echo "a file to send" > "$RUNNER_TEMP/to-send.txt"
           dbus-run-session -- xvfb-run -a -s "-screen 0 1280x1024x24" sh -c '
@@ -272,6 +309,24 @@ jobs:
             LIBGL_ALWAYS_SOFTWARE=1 timeout 20 yourfile.here/yourfile "$RUNNER_TEMP/to-send.txt" ||
               { echo "A second copy stayed, or failed." >&2; exit 1; }
             kill -0 $app || { echo "The first copy stopped." >&2; exit 1; }
+            kill $app'
+          sudo apt-get install -y "./yourfile.here-dev-linux-$LINUX_ARCH.deb"
+          test -x /opt/yourfile.here/yourfile || { echo "The package didn't put the app in /opt/yourfile.here." >&2; exit 1; }
+          desktop-file-validate /usr/share/applications/app.yourfile.here.desktop
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1280x1024x24" sh -c '
+            LIBGL_ALWAYS_SOFTWARE=1 yourfile.here & app=$!
+            sleep 15
+            kill -0 $app || { echo "The installed app stopped." >&2; exit 1; }
+            kill $app'
+          sudo apt-get remove -y yourfile.here
+          if [ -e /opt/yourfile.here ] || [ -e /usr/bin/yourfile.here ]; then
+            echo "Removing the package left the app behind." >&2; exit 1
+          fi
+          chmod +x "yourfile.here-dev-linux-$LINUX_ARCH.AppImage"
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1280x1024x24" sh -c '
+            LIBGL_ALWAYS_SOFTWARE=1 "./yourfile.here-dev-linux-$LINUX_ARCH.AppImage" & app=$!
+            sleep 15
+            kill -0 $app || { echo "The AppImage stopped." >&2; exit 1; }
             kill $app'
 
       # As a person would: open the disk image, drag the app out of it, start it.
@@ -367,6 +422,8 @@ jobs:
           name: yourfile.here-dev-${{ matrix.package }}
           path: |
             app/ui/build/desktop/yourfile.here-dev-${{ matrix.package }}
+            app/ui/build/desktop/yourfile.here-dev-*.deb
+            app/ui/build/desktop/yourfile.here-dev-*.AppImage
             app/ui/build/desktop/screen.png
           retention-days: 14
           compression-level: 0

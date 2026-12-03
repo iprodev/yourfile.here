@@ -6,7 +6,11 @@
 #   yourfile.here-<version>-windows-arm64-setup.exe   Intel/AMD or on Arm (built on that kind)
 #   yourfile.here-<version>-macos.dmg                 yourfile.here.app to drag into Applications,
 #                                                     for both kinds of Mac
-#   yourfile.here-<version>-linux-x64.tar.gz          unpack it, then run yourfile.here/yourfile
+#   yourfile.here-<version>-linux-x64.tar.gz          a folder to unpack, then run yourfile.here/yourfile,
+#   yourfile.here-<version>-linux-x64.deb             a package, and one file to run (with
+#   yourfile.here-<version>-linux-x64.AppImage        APPIMAGETOOL; tool/package-linux.sh), for
+#                                                     Linux on Intel/AMD, or arm64 on Arm (built
+#                                                     on that kind)
 #
 #   tool/build-desktop.sh [version]     the version defaults to the repository's VERSION
 #
@@ -48,6 +52,7 @@ case $(uname -s) in
     build linux
     cp -R "build/linux/$arch/release/bundle" "$out/yourfile.here"
     tar -C "$out" -czf "$out/yourfile.here-$named-linux-$arch.tar.gz" yourfile.here
+    tool/package-linux.sh "$out/yourfile.here" "$version" "$arch" "$out/yourfile.here-$named-linux-$arch"
     ;;
   Darwin)
     build macos

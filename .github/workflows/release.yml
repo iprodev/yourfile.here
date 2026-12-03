@@ -205,8 +205,9 @@ jobs:
 
   # The app for a computer, added to the same release: a setup program for
   # Windows on Intel/AMD and one for Windows on Arm, a disk image with an app
-  # for both kinds of Mac, and a folder to unpack for Linux. None is signed
-  # with a developer's certificate.
+  # for both kinds of Mac, and for Linux on Intel/AMD and on Arm a folder to
+  # unpack, a package (.deb) and an AppImage. None is signed with a
+  # developer's certificate.
   desktop:
     needs: release
     name: ${{ matrix.name }}
@@ -217,6 +218,7 @@ jobs:
       matrix:
         include:
           - { name: Linux, os: ubuntu-latest }
+          - { name: Linux arm64, os: ubuntu-24.04-arm }
           - { name: Windows, os: windows-latest }
           - { name: Windows arm64, os: windows-11-arm }
           - { name: macOS, os: macos-latest }
@@ -232,11 +234,30 @@ jobs:
           ref: ${{ needs.release.outputs.tag }}
 
       - uses: subosito/flutter-action@v2
-        if: matrix.os != 'windows-11-arm'
+        if: matrix.os != 'windows-11-arm' && matrix.os != 'ubuntu-24.04-arm'
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+
+      # Flutter's downloads for Linux are for Intel/AMD too: on Arm, as on
+      # Windows, Flutter from its own repository fetches the Dart made for Arm.
+      - name: Flutter for Linux on Arm
+        if: matrix.os == 'ubuntu-24.04-arm'
+        run: |
+          flutter="$RUNNER_TEMP/flutter"
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$flutter"
+          echo "$flutter/bin" >> "$GITHUB_PATH"
+          "$flutter/bin/dart" --version 2>&1 | tee "$RUNNER_TEMP/dart-version"
+          grep -q linux_arm64 "$RUNNER_TEMP/dart-version" || { echo "This Dart isn't the one for Arm." >&2; exit 1; }
+
+      - name: Rust for Linux on Arm
+        if: matrix.os == 'ubuntu-24.04-arm'
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
 
       # Flutter's downloads for Windows are for Intel/AMD; on Arm, Flutter
       # from its own repository fetches the Dart made for Arm, and builds
@@ -284,7 +305,20 @@ jobs:
 
       - name: What a Linux build needs
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config g++ libgtk-3-dev desktop-file-utils
+
+      # The AppImage is made with appimagetool, itself an AppImage, which runs
+      # unpacked: runners have no FUSE.
+      - name: appimagetool
+        if: runner.os == 'Linux'
+        run: |
+          tool="$RUNNER_TEMP/appimagetool"
+          curl -fsSL -o "$tool" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$(uname -m).AppImage"
+          chmod +x "$tool"
+          echo "APPIMAGETOOL=$tool" >> "$GITHUB_ENV"
+          echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
 
       - name: Rust for both kinds of Mac
         if: runner.os == 'macOS'
@@ -304,10 +338,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd app/ui/build/desktop
-          # Whichever this system made: a setup program, a disk image or a folder to unpack.
+          # Linux has all three kinds, or none goes up.
+          if [ "$RUNNER_OS" = Linux ]; then
+            for kind in tar.gz deb AppImage; do
+              ls yourfile.here-*-linux-*."$kind" >/dev/null || { echo "No $kind was made." >&2; exit 1; }
+            done
+          fi
+          # Whichever this system made: a setup program, a disk image, or for Linux a
+          # folder to unpack, a package and an AppImage.
           # shellcheck disable=SC2046
-          gh release upload "$TAG" $(ls yourfile.here-*-setup.exe yourfile.here-*.dmg yourfile.here-*.tar.gz 2>/dev/null) \
-            --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" $(ls yourfile.here-*-setup.exe yourfile.here-*.dmg yourfile.here-*.tar.gz \
+            yourfile.here-*.deb yourfile.here-*.AppImage 2>/dev/null) --clobber --repo "$GITHUB_REPOSITORY"
 
   # The checksums of everything the release ends up with, written once more
   # when the jobs above are through (whichever of them made it).

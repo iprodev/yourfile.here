@@ -37,6 +37,28 @@ String launchAgent(String bundle) => '''<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 ''';
 
+/// The program that starts this copy again: on Linux from an AppImage, the
+/// AppImage's own file (what runs is unpacked somewhere new each time it
+/// starts, and says where the file is in `APPIMAGE`), else the program.
+String startingProgram(String program, Map<String, String> environment) {
+  final appImage = environment['APPIMAGE'] ?? '';
+  return appImage.isNotEmpty ? appImage : program;
+}
+
+/// How this copy came onto a Linux computer, as the end of its file's name
+/// in a release: an AppImage, a package (a .deb, which puts the app in
+/// /opt/yourfile.here), or a folder unpacked from a .tar.gz.
+String linuxKind(String program, Map<String, String> environment) {
+  if ((environment['APPIMAGE'] ?? '').isNotEmpty) return 'AppImage';
+  if (program.startsWith('/opt/yourfile.here/')) return 'deb';
+  return 'tar.gz';
+}
+
+/// The files of a release a Linux copy can update itself from, the best
+/// first: the same kind it came as, for its kind of processor (`x64`,
+/// `arm64`), then the folder, which every release has.
+List<String> linuxPackages(String arch, String kind) => ['linux-$arch.$kind', if (kind != 'tar.gz') 'linux-$arch.tar.gz'];
+
 /// An autostart entry (XDG) that starts the app in the background.
 String autostartEntry(String program) =>
     '''[Desktop Entry]

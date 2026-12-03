@@ -562,7 +562,7 @@ class Device {
         content = launchAgent(macBundle(Platform.resolvedExecutable));
       } else if (Platform.isLinux) {
         file = _autostart();
-        content = autostartEntry(Platform.resolvedExecutable);
+        content = autostartEntry(startingProgram(Platform.resolvedExecutable, Platform.environment));
       } else {
         return;
       }
@@ -677,7 +677,8 @@ class Device {
       'windows_x64' => const ['windows-x64-setup.exe'],
       // Windows on Arm runs the Intel/AMD one too, more slowly.
       'windows_arm64' => const ['windows-arm64-setup.exe', 'windows-x64-setup.exe'],
-      'linux_x64' => const ['linux-x64.tar.gz'],
+      'linux_x64' => linuxPackages('x64', linuxKind(Platform.resolvedExecutable, Platform.environment)),
+      'linux_arm64' => linuxPackages('arm64', linuxKind(Platform.resolvedExecutable, Platform.environment)),
       'macos_arm64' || 'macos_x64' => const ['macos.dmg'],
       _ => Platform.isAndroid ? const ['android-universal.apk'] : const [],
     };
