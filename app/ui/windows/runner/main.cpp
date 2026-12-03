@@ -39,7 +39,8 @@ bool HandOver(const std::vector<std::string>& arguments) {
   DWORD_PTR answer = 0;
   return ::SendMessageTimeoutW(first, WM_COPYDATA, 0,
                                reinterpret_cast<LPARAM>(&data),
-                               SMTO_ABORTIFHUNG, 5000, &answer) != 0;
+                               SMTO_ABORTIFHUNG, 5000, &answer) != 0 &&
+         answer == TRUE;
 }
 
 }  // namespace
@@ -53,12 +54,16 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   HANDLE single = ::CreateMutexW(nullptr, FALSE, L"Local\\app.yourfile.here");
   if (single != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS) {
     // The first copy may still be starting: its window comes in a moment.
-    for (int tries = 0; tries < 100 && !HandOver(command_line_arguments);
-         tries++) {
+    bool handed = false;
+    for (int tries = 0; tries < 100; tries++) {
+      handed = HandOver(command_line_arguments);
+      if (handed) {
+        break;
+      }
       ::Sleep(100);
     }
     ::CloseHandle(single);
-    return EXIT_SUCCESS;
+    return handed ? EXIT_SUCCESS : EXIT_FAILURE;
   }
 
   // Attach to console when present (e.g., 'flutter run') or create a
