@@ -15,9 +15,27 @@ name: Release
 #
 # A pre-release becomes a full one on the Releases page: Edit, then untick
 # "Set as a pre-release".
+#
+# Or, without pushing a tag: Actions → Release → Run workflow on main (or
+# over the API, as below). The run tags the commit with v<VERSION> itself,
+# then publishes and builds as for a pushed tag. A tag made by the run
+# doesn't start another run, so everything happens in this one.
+#
+#   gh api -X POST repos/iprodev/yourfile.here/actions/workflows/release.yml/dispatches \
+#     -f ref=main -F 'inputs[prerelease]=true' -f 'inputs[notes]=What to know.'
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: A test version (a pre-release)
+        type: boolean
+        default: true
+      notes:
+        description: What to know, before GitHub's own notes (optional)
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -26,20 +44,55 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check the tag matches VERSION
+      # A pushed tag is the release's; run by hand, the release is VERSION's,
+      # tagged here on the commit the run is on.
+      - name: The tag
+        id: tag
+        env:
+          EVENT: ${{ github.event_name }}
+          PRE: ${{ inputs.prerelease }}
+          NOTES: ${{ inputs.notes }}
         run: |
-          if [ "v$(cat VERSION)" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME doesn't match VERSION ($(cat VERSION))." >&2
-            exit 1
+          if [ "$EVENT" = push ]; then
+            tag=$GITHUB_REF_NAME
+            if [ "v$(cat VERSION)" != "$tag" ]; then
+              echo "Tag $tag doesn't match VERSION ($(cat VERSION))." >&2
+              exit 1
+            fi
+          else
+            tag="v$(cat VERSION)"
+            # The commit the tag is on (an annotated tag's ^{} line, sorted last).
+            there=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}" | sort -k2 | tail -1 | cut -f1)
+            if [ -n "$there" ] && [ "$there" != "$(git rev-parse HEAD)" ]; then
+              # Not this commit's: an earlier release's. Raise VERSION first.
+              echo "$tag is already on another commit ($there). Change VERSION for a new release." >&2
+              exit 1
+            fi
+            if [ -z "$there" ]; then
+              subject="yourfile.here $tag"
+              if [ "$PRE" = true ]; then subject="$subject, pre-release"; fi
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              if [ -n "$NOTES" ]; then
+                git tag -a "$tag" -m "$subject" -m "$NOTES"
+              else
+                git tag -a "$tag" -m "$subject"
+              fi
+              git push origin "refs/tags/$tag"
+            fi
           fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
 
       - name: Bundle the source with the installer
         run: |
           mkdir -p dist
-          git archive --format=tar.gz --prefix="yourfile.here-$GITHUB_REF_NAME/" -o "dist/yourfile.here-$GITHUB_REF_NAME.tar.gz" HEAD
+          git archive --format=tar.gz --prefix="yourfile.here-$TAG/" -o "dist/yourfile.here-$TAG.tar.gz" HEAD
 
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS
@@ -48,22 +101,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
             exit 0
           fi
           # The tag's own message, not the commit's: checkout may have left
           # only the commit.
-          git fetch --quiet --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git fetch --quiet --force origin "refs/tags/$TAG:refs/tags/$TAG"
           pre=()
-          if [ "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" = tag ]; then
-            case $(git tag -l --format='%(contents:subject)' "$GITHUB_REF_NAME") in
+          if [ "$(git cat-file -t "refs/tags/$TAG")" = tag ]; then
+            case $(git tag -l --format='%(contents:subject)' "$TAG") in
               *pre-release*) pre=(--prerelease) ;;
             esac
-            git tag -l --format='%(contents:body)' "$GITHUB_REF_NAME" > notes.md
+            git tag -l --format='%(contents:body)' "$TAG" > notes.md
           fi
-          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" --jq .body >> notes.md
-          gh release create "$GITHUB_REF_NAME" dist/* --title "yourfile.here $GITHUB_REF_NAME" --notes-file notes.md "${pre[@]}"
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body >> notes.md
+          gh release create "$TAG" dist/* --title "yourfile.here $TAG" --notes-file notes.md --verify-tag "${pre[@]}"
 
   # The app for Android, added to the same release: an APK per kind of
   # processor (arm64-v8a, armeabi-v7a, x86_64), a universal one, and the
@@ -72,8 +125,12 @@ jobs:
     needs: release
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.tag }}
 
       - uses: actions/setup-java@v4
         with:
@@ -119,7 +176,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          pre=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq .prerelease)
+          pre=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .prerelease)
           if [ "$pre" = true ]; then export UPDATES=pre; fi
           app/ui/tool/build-apks.sh
 
@@ -134,12 +191,12 @@ jobs:
             # Play takes no bundle signed with a throwaway key.
             rm -f *.aab
           fi
-          gh release download "$GITHUB_REF_NAME" --pattern SHA256SUMS --repo "$GITHUB_REPOSITORY"
+          gh release download "$TAG" --pattern SHA256SUMS --repo "$GITHUB_REPOSITORY"
           # Run again, this job replaces its own lines rather than adding to them.
           grep -v '\.apk$\|\.aab$' SHA256SUMS > sums || true
           sha256sum *.apk $(ls *.aab 2>/dev/null) >> sums
           mv sums SHA256SUMS
-          gh release upload "$GITHUB_REF_NAME" *.apk $(ls *.aab 2>/dev/null) SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" *.apk $(ls *.aab 2>/dev/null) SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
 
       - name: Remove the key
         if: always()
@@ -160,11 +217,15 @@ jobs:
           - { name: Linux, os: ubuntu-latest }
           - { name: Windows, os: windows-latest }
           - { name: macOS, os: macos-latest }
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.tag }}
 
       - uses: subosito/flutter-action@v2
         with:
@@ -185,7 +246,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          pre=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq .prerelease)
+          pre=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .prerelease)
           if [ "$pre" = true ]; then export UPDATES=pre; fi
           app/ui/tool/build-desktop.sh
 
@@ -196,7 +257,7 @@ jobs:
           cd app/ui/build/desktop
           # Whichever this system made: a .tar.gz or a .zip.
           # shellcheck disable=SC2046
-          gh release upload "$GITHUB_REF_NAME" $(ls yourfile.here-*.tar.gz yourfile.here-*.zip 2>/dev/null) \
+          gh release upload "$TAG" $(ls yourfile.here-*.tar.gz yourfile.here-*.zip 2>/dev/null) \
             --clobber --repo "$GITHUB_REPOSITORY"
 
   # The checksums of everything the release ends up with, written once more
@@ -206,13 +267,15 @@ jobs:
     if: ${{ always() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
     steps:
       - name: Write SHA256SUMS again
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir files && cd files
-          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY"
           rm -f SHA256SUMS
           sha256sum * > ../SHA256SUMS
-          gh release upload "$GITHUB_REF_NAME" ../SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" ../SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"

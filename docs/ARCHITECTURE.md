@@ -326,7 +326,7 @@ deploy/              coturn config and the nginx site template
 tools/netsim/        a path with delay, loss and a line speed, for web/e2e/relay-bench.mjs and lanes-bench.mjs
 docker-compose.yml   app + coturn, hardened and isolated
 .github/workflows/   tests on every push (ci.yml), the app's interface and an APK to try when the app
-                     changes (app.yml), releases on version tags (release.yml)
+                     changes (app.yml), releases on version tags, or run by hand to tag VERSION (release.yml)
 ```
 
 ## Releasing
