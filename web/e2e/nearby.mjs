@@ -71,6 +71,23 @@ try {
   await alpha.waitForSelector('dialog.offline[open]', { hidden: true })
   ok('“Don’t see a device?” explains, and opens Connect offline')
 
+  // The chime (lib/chime.ts): the notes each page plays, as they start.
+  const listen = (page) =>
+    page.evaluate(() => {
+      window.chimed = []
+      const start = OscillatorNode.prototype.start
+      OscillatorNode.prototype.start = function (...args) {
+        window.chimed.push(Math.round(this.frequency.value))
+        return start.apply(this, args)
+      }
+    })
+  const chimed = (page) => page.evaluate(() => window.chimed.splice(0))
+  const OFFER = [784, 1175]
+  const DONE = [1047, 1319, 1568]
+  await Promise.all([listen(alpha), listen(beta)])
+  // A browser plays sound only once the person has done something on the page.
+  await beta.keyboard.press('Shift')
+
   // Files, with a code both screens must agree on.
   const files = [makeFile(dir, 'a.bin', 2_000_000), makeFile(dir, 'b.txt', 777)]
   const betaOnAlpha = await tileFor(alpha, 'Beta Owl')
@@ -97,6 +114,9 @@ try {
   )
   await waitStatus(alpha, 'Beta Owl', /^Sent$/)
   ok('two files arrived intact in a sheet that asks before dropping them, and the sender saw "Sent"')
+  assert.deepEqual(await chimed(beta), [...OFFER, ...DONE])
+  assert.deepEqual(await chimed(alpha), DONE)
+  ok('a sound when the files were offered, and when they were done, on both devices')
   await clickText(beta, 'Close', 'dialog.received[open]')
 
   // A message.
@@ -113,6 +133,13 @@ try {
   ok('a message arrived exactly as typed')
   await clickText(beta, 'Close', 'dialog.incoming[open]')
 
+  // Sound off on This device: quiet.
+  await chimed(beta)
+  await beta.click('.chip')
+  await clickText(beta, 'Sound', '.settings .switch')
+  assert.equal(await beta.evaluate(() => localStorage.getItem('yourfile.sounds')), 'off')
+  await beta.click('.app-nav__item[href="#nearby"]')
+
   // Declining, with the keyboard's Escape.
   await (await (await tileFor(alpha, 'Beta Owl')).$('input[type=file]')).uploadFile(files[1].path)
   assert.equal(await dialogTitle(beta), 'Alpha Fox wants to send you a file')
@@ -120,6 +147,14 @@ try {
   await beta.keyboard.press('Escape')
   await waitStatus(alpha, 'Beta Owl', /declined/)
   ok('Escape declines, and the sender is told')
+  assert.deepEqual(await chimed(beta), [])
+  await beta.click('.chip')
+  await clickText(beta, 'Sound', '.settings .switch')
+  assert.equal(await beta.evaluate(() => localStorage.getItem('yourfile.sounds')), null)
+  // Turned on, it plays once, to hear how it sounds.
+  assert.deepEqual(await chimed(beta), DONE)
+  await beta.click('.app-nav__item[href="#nearby"]')
+  ok('with the sound turned off, nothing sounds; turned on again, it plays once')
 
   // While a file arrives, Escape (or Android's Back) doesn't cancel it; the
   // Cancel button does, and the sender is told it stopped, not that it

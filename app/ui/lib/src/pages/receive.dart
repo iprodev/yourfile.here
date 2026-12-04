@@ -101,6 +101,7 @@ class _ReceivePageState extends State<ReceivePage> {
           _written = _total;
           _phase = _Phase.done;
           _device?.busy(false);
+          unawaited(Services.of(context).device.chime(Chime.done));
         case ReceiveEvent.failed:
           _phase = _Phase.failed;
           _device?.busy(false);

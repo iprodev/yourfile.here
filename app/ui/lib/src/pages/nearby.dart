@@ -530,6 +530,8 @@ class _PairSheetState extends State<_PairSheet> {
   void initState() {
     super.initState();
     _clock.isActive;
+    // What was said the last time it was open (paired, cancelled) is over.
+    widget.nearby.pairFresh();
   }
 
   @override
@@ -556,6 +558,11 @@ class _PairSheetState extends State<_PairSheet> {
         children: [
           Text(t('Paired devices see each other on any network, not just this one.'), style: body),
           const SizedBox(height: 14),
+          // Paired: said, and the way to pair another device is still there.
+          if (nearby.pairedWith != null && check == null && nearby.pairCode == null) ...[
+            Text(t('Paired with {name}.', {'name': isolate(nearby.pairedWith!)}), style: type(17, 700, color: p.ink)),
+            const SizedBox(height: 12),
+          ],
           if (nearby.pairEnded != null) ...[
             Text(
               nearby.pairEnded == 'cancelled'
@@ -598,9 +605,7 @@ class _PairSheetState extends State<_PairSheet> {
               ],
             ],
             Pill(t('Cancel'), kind: PillKind.line, onPressed: nearby.pairCancel),
-          ] else if (nearby.pairedWith != null)
-            Text(t('Paired with {name}.', {'name': isolate(nearby.pairedWith!)}), style: type(17, 700, color: p.ink))
-          else if (nearby.pairCode != null) ...[
+          ] else if (nearby.pairCode != null) ...[
             Text(
               t('Pairing code {code}', {'code': ltr(nearby.pairCode!)}),
               textAlign: TextAlign.center,

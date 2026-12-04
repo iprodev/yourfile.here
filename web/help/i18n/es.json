@@ -229,5 +229,6 @@
  "mmuub8": "Comprueba que los dos muestran el mismo código",
  "1c28gn": "Si el segundo código es el mismo en los dos, toca {pair} en cada uno. Luego los dos dicen con quién están vinculados. Si los códigos no coinciden, toca {cancel}.",
  "1u8f6qf": "El segundo código se hace con lo que los dos dispositivos se enviaron, así que solo coincide en los dos si nada se metió entre ellos. Lo que los vincula se queda en los dos dispositivos: el servidor nunca lo sabe.",
- "1ixblv6": "Un dispositivo vinculado con una versión anterior de yourfile.here pregunta antes de que lleguen sus archivos. Vincula los dos de nuevo para cambiarlo."
+ "1ixblv6": "Un dispositivo vinculado con una versión anterior de yourfile.here pregunta antes de que lleguen sus archivos. Vincula los dos de nuevo para cambiarlo.",
+ "1tmy9yd": "Un sonido, y en un teléfono Android una vibración corta, avisa cuando te ofrecen algo y cuando ha llegado. Para que no suene, desactiva {setting} en {device}."
 }

@@ -229,5 +229,6 @@
  "mmuub8": "İkisinin de aynı kodu gösterdiğini kontrol edin",
  "1c28gn": "İkinci kod ikisinde de aynıysa, her birinde {pair} düğmesine dokunun. Ardından ikisi de kiminle eşleştiğini söyler. Kodlar farklıysa {cancel} düğmesine dokunun.",
  "1u8f6qf": "İkinci kod, iki cihazın birbirine gönderdiklerinden yapılır; bu yüzden ancak araya hiçbir şey girmediyse ikisinde de aynıdır. Onları eşleştiren şey iki cihazda kalır: sunucu bunu asla öğrenmez.",
- "1ixblv6": "yourfile.here’in eski bir sürümüyle eşleştirilmiş bir cihaz, dosyaları gelmeden önce sorar. Bunu değiştirmek için iki cihazı yeniden eşleştirin."
+ "1ixblv6": "yourfile.here’in eski bir sürümüyle eşleştirilmiş bir cihaz, dosyaları gelmeden önce sorar. Bunu değiştirmek için iki cihazı yeniden eşleştirin.",
+ "1tmy9yd": "Bir şey gönderilmek istendiğinde ve geldiğinde bir ses, Android telefonda da kısa bir titreşim haber verir. Sessiz kalmak için {device} içinde {setting} seçeneğini kapatın."
 }

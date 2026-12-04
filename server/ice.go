@@ -12,11 +12,13 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -60,6 +62,10 @@ type iceConfig struct {
 	live func(kind string, fields []string) bool
 	// sites caps the networks of one IPv6 /48 that get credentials.
 	sites *siteNetworks
+	// log says when the relay's credentials are turned down (without an
+	// address: the app doesn't log them), and refused counts those answers.
+	log     *slog.Logger
+	refused atomic.Int64
 }
 
 // sessionHeader names the sessions a device has open (docs/PROTOCOL.md,
@@ -84,7 +90,8 @@ func newICEConfig(staticJSON string, turnURLs []string, turnSecret string, turnT
 		turnSecret: turnSecret,
 		turnTTL:    turnTTL,
 		limiter:    newLimiter(credentialBurst, credentialEvery),
-		sites:      newSiteNetworks(maxNetworksPerSite, turnTTL),
+		sites:      newSiteNetworks(defaultNetworksPerSite, turnTTL),
+		log:        slog.New(slog.DiscardHandler),
 	}, nil
 }
 
@@ -123,7 +130,20 @@ func (c *iceConfig) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		withTURN = c.inSession(r)
 	}
 	if len(c.turnURLs) > 0 && c.ipFor != nil && withTURN {
-		withTURN = c.sites.allow(network, now) && c.limiter.allow(network, now)
+		site, first := c.sites.allow(network, now)
+		switch {
+		case !site:
+			withTURN = false
+			if first {
+				c.log.Warn("relay turned down for a block of networks (an IPv6 /48): too many of its networks asked within a credential's lifetime; TURN_NETWORKS_PER_SITE raises the limit",
+					"networks", c.sites.max, "window", c.sites.ttl)
+			}
+		case !c.limiter.allow(network, now):
+			withTURN = false
+		}
+		if !withTURN {
+			c.refused.Add(1)
+		}
 	}
 	servers, lanes := c.servers(now, withTURN, network)
 	body := map[string]any{"iceServers": servers}
@@ -159,11 +179,14 @@ func (c *iceConfig) inSession(r *http.Request) bool {
 // maxNamedSessions is as many sessions as a request's header is looked at for.
 const maxNamedSessions = 4
 
-// maxNetworksPerSite is how many networks (IPv6 /64s) of one IPv6 /48 get TURN
-// credentials within a credential's lifetime. A household or an office has a
-// few; someone with a block of addresses has a /64 for every request, and so
-// a place of its own in coturn's quota (user-quota, per network) for each.
-const maxNetworksPerSite = 16
+// defaultNetworksPerSite is how many networks (IPv6 /64s) of one IPv6 /48 get
+// TURN credentials within a credential's lifetime, unless
+// TURN_NETWORKS_PER_SITE says otherwise (0: no limit). A household or an
+// office has a few; a mobile network can give many of its customers' phones
+// a /64 of the same /48; someone with a block of addresses has a /64 for every
+// request, and so a place of its own in coturn's quota (user-quota, per
+// network) for each. coturn's total-quota is the ceiling for everyone.
+const defaultNetworksPerSite = 64
 
 // siteNetworks remembers which networks of each IPv6 /48 got credentials, and
 // when, to cap how many do.
@@ -172,18 +195,22 @@ type siteNetworks struct {
 	max   int
 	ttl   time.Duration
 	sites map[string]map[string]time.Time
+	// told: when a /48 was last turned down, to say so once per window.
+	told map[string]time.Time
 }
 
+// newSiteNetworks caps each /48 at max networks (0 or less: no cap).
 func newSiteNetworks(max int, ttl time.Duration) *siteNetworks {
-	return &siteNetworks{max: max, ttl: ttl, sites: map[string]map[string]time.Time{}}
+	return &siteNetworks{max: max, ttl: ttl, sites: map[string]map[string]time.Time{}, told: map[string]time.Time{}}
 }
 
-// allow says whether a network may get credentials now, and remembers it if so.
-// A network that isn't in an IPv6 /48 always may.
-func (s *siteNetworks) allow(network string, now time.Time) bool {
+// allow says whether a network may get credentials now, and remembers it if
+// so; first, when it may not, that its /48 wasn't turned down before in this
+// window. A network that isn't in an IPv6 /48 always may.
+func (s *siteNetworks) allow(network string, now time.Time) (ok, first bool) {
 	site := siteOf(network)
-	if site == "" {
-		return true
+	if site == "" || s.max <= 0 {
+		return true, false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -194,7 +221,14 @@ func (s *siteNetworks) allow(network string, now time.Time) bool {
 		}
 	}
 	if _, known := nets[network]; !known && len(nets) >= s.max {
-		return false
+		if at, told := s.told[site]; told && now.Sub(at) <= s.ttl {
+			return false, false
+		}
+		if len(s.told) >= limiterMaxKeys {
+			s.sweepLocked(now)
+		}
+		s.told[site] = now
+		return false, true
 	}
 	if nets == nil {
 		if len(s.sites) >= limiterMaxKeys {
@@ -204,8 +238,12 @@ func (s *siteNetworks) allow(network string, now time.Time) bool {
 		s.sites[site] = nets
 	}
 	nets[network] = now
-	return true
+	return true, false
 }
+
+// Refused says how many answers went without the relay's credentials, since
+// the app started, because one network or one block of them asked too often.
+func (c *iceConfig) Refused() int64 { return c.refused.Load() }
 
 func (s *siteNetworks) sweepLocked(now time.Time) {
 	for site, nets := range s.sites {
@@ -216,6 +254,11 @@ func (s *siteNetworks) sweepLocked(now time.Time) {
 		}
 		if len(nets) == 0 {
 			delete(s.sites, site)
+		}
+	}
+	for site, at := range s.told {
+		if now.Sub(at) > s.ttl {
+			delete(s.told, site)
 		}
 	}
 }

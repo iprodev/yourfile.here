@@ -48,6 +48,7 @@ func main() {
 	laneURLs := flag.String("turn-lane-urls", env("TURN_LANE_URLS", ""), "comma-separated TURN URLs of the relay for transfers' extra lanes (same credentials as -turn-urls)")
 	turnSecret := flag.String("turn-secret", env("TURN_SECRET", ""), "shared secret with coturn (static-auth-secret); prefer the env var")
 	turnTTL := flag.Duration("turn-ttl", envDuration("TURN_TTL", time.Hour), "lifetime of issued TURN credentials")
+	networksPerSite := flag.Int("turn-networks-per-site", envInt("TURN_NETWORKS_PER_SITE", defaultNetworksPerSite), "networks (IPv6 /64s) of one IPv6 /48 that get TURN credentials within their lifetime (0: no limit)")
 	p2pURLs := flag.String("p2p-relay-urls", env("P2P_RELAY_URLS", ""), "comma-separated addresses of the relay for apps' own connections (an iroh relay), like https://turn.yourfile.here:3340")
 	p2pQUICPort := flag.Int("p2p-relay-quic-port", envInt("P2P_RELAY_QUIC_PORT", 0), "its UDP port for QUIC address discovery (0: none)")
 	p2pCert := flag.String("p2p-relay-cert", env("P2P_RELAY_CERT", ""), "its certificate (PEM file), when it's one of its own rather than a public one")
@@ -82,6 +83,8 @@ func main() {
 		os.Exit(1)
 	}
 	ice.laneURLs = splitList(*laneURLs)
+	ice.sites = newSiteNetworks(*networksPerSite, ice.turnTTL)
+	ice.log = log
 	if len(ice.turnURLs) > 0 {
 		log.Info("TURN enabled", "urls", ice.turnURLs, "lane_urls", ice.laneURLs, "credential_ttl", ice.turnTTL)
 	}
@@ -183,6 +186,9 @@ func newMux(hub *Hub, lobby *Lobby, static fs.FS, ice *iceConfig, previews *prev
 			health["links"] = rooms
 			health["recipients"] = peers
 			health["nearby_devices"] = lobby.Stats()
+			// Answers without the relay's credentials because one network,
+			// or one IPv6 /48, asked too often (since the app started).
+			health["relay_refused"] = ice.Refused()
 		}
 		_ = json.NewEncoder(w).Encode(health)
 	})

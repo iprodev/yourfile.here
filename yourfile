@@ -1632,8 +1632,14 @@ cmd_doctor() {
   given=$(app_config "$port")
 
   if docker info >/dev/null 2>&1; then ok "Docker is running"; else problem "Docker isn't running." "sudo systemctl start docker"; fi
-  if curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/healthz" >/dev/null 2>&1; then
+  local health refused
+  if health=$(curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/healthz" 2>/dev/null); then
     ok "App is up on 127.0.0.1:$port"
+    # Answers without the relay because one network, or one IPv6 /48, asked too often.
+    refused=$(sed -n 's/.*"relay_refused":\([0-9]*\).*/\1/p' <<<"$health")
+    if [[ -n "$refused" && "$refused" != 0 ]]; then
+      note "Since the app started, it answered $refused time(s) without the relay because one network or block of networks asked too often. If its log says a block of networks (an IPv6 /48) was turned down, that may be a mobile network: TURN_NETWORKS_PER_SITE in .env raises the limit (then sudo ./yourfile update)."
+    fi
   else
     problem "The app isn't answering." "sudo ./yourfile logs   (then: cd $ROOT && sudo docker compose up -d)"
   fi

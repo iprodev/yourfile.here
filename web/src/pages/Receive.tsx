@@ -5,6 +5,7 @@ import { Pip } from '../components/Pip'
 import { ReceivedSheet } from '../components/Received'
 import { FilesCard, Placeholder, Slot } from '../components/Slot'
 import { formatBytes, speedAndRoute, speedometer } from '../lib/bytes'
+import { chime } from '../lib/chime'
 import { decodeLinkKey } from '../lib/crypto'
 import { offered, record } from '../lib/history'
 import { msg, t } from '../lib/i18n'
@@ -160,6 +161,7 @@ export function Receive({ code }: { code: string }) {
                   },
                   onDone: () => {
                     signaling?.close()
+                    if (asked?.files.length) chime('done')
                     if (asked) record({ sent: false, ...offered(asked) })
                     asked = null
                     void (sinkRef.current?.received() ?? Promise.resolve(null)).then((got) => {

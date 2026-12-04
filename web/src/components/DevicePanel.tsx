@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { asciiDigits, isolate } from '../lib/bytes'
+import { canVibrate, chime, loadSounds, saveSounds } from '../lib/chime'
 import { LANGUAGES, type Lang, chooseLang, chosenLang, detectLang, msg, t, useLang } from '../lib/i18n'
 import { useInstall } from '../lib/pwa'
 import { type ThemePref, useThemePref } from '../lib/theme'
@@ -201,6 +202,7 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
 
       <section className="panel-section">
         <h2 className="panel-section__title">{t('Receiving')}</h2>
+        <SoundSetting />
         <label className="switch">
           <input
             className="switch__input"
@@ -293,5 +295,31 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
 
       <OwnRelaySection />
     </div>
+  )
+}
+
+/** Whether a sound (and a vibration, where the device has one) says something is offered or done. */
+function SoundSetting() {
+  const [on, setOn] = useState(loadSounds)
+  return (
+    <>
+      <label className="switch">
+        <input
+          className="switch__input"
+          type="checkbox"
+          role="switch"
+          checked={on}
+          onChange={(e) => {
+            saveSounds(e.target.checked)
+            setOn(e.target.checked)
+            // Turned on: how it sounds.
+            if (e.target.checked) chime('done')
+          }}
+        />
+        <span className="switch__track" aria-hidden="true" />
+        <span className="switch__label">{canVibrate() ? t('Sound and vibration') : t('Sound')}</span>
+      </label>
+      <p className="muted">{t('When something is offered to this device, and when a transfer is done.')}</p>
+    </>
   )
 }

@@ -215,19 +215,37 @@ function askConfig(named = namedSessions()): Promise<SiteConfig | null> {
 // asked for before a session was open (without the relay) is asked for again
 // once there is one.
 const ICE_CACHE_MS = 5 * 60_000
-let iceCache: { at: number; named: string; servers: Promise<RTCIceServer[]> } | null = null
+// A list without the relay from a site that has one (the site turned this
+// network down for now, say, or the request failed) is asked for again after
+// this, rather than leaving connections that need the relay without it for
+// the whole five minutes.
+export const ICE_RETRY_MS = 15_000
+interface IceCache {
+  at: number
+  named: string
+  keep: number
+  servers: Promise<RTCIceServer[]>
+}
+let iceCache: IceCache | null = null
 
 /** ICE servers come from the server so TURN can be configured without a rebuild. */
 export function loadIceServers(): Promise<RTCIceServer[]> {
   const named = namedSessions()
-  if (!iceCache || Date.now() - iceCache.at > ICE_CACHE_MS || (!iceCache.named && named)) {
-    iceCache = {
-      at: Date.now(),
-      named,
-      servers: askConfig(named)
-        .then((config) => (Array.isArray(config?.iceServers) ? (config.iceServers as RTCIceServer[]) : FALLBACK_ICE))
-        .catch(() => FALLBACK_ICE),
+  if (!iceCache || Date.now() - iceCache.at > iceCache.keep || (!iceCache.named && named)) {
+    const entry: IceCache = { at: Date.now(), named, keep: ICE_CACHE_MS, servers: Promise.resolve(FALLBACK_ICE) }
+    const briefly = () => {
+      entry.keep = ICE_RETRY_MS
+      return FALLBACK_ICE
     }
+    entry.servers = askConfig(named)
+      .then((config) => {
+        if (!Array.isArray(config?.iceServers)) return briefly()
+        const servers = config.iceServers as RTCIceServer[]
+        if (config.relay === true && !servers.some(isRelayServer)) entry.keep = ICE_RETRY_MS
+        return servers
+      })
+      .catch(briefly)
+    iceCache = entry
   }
   // This device's own relay, as it is now (see relay.ts).
   return iceCache.servers.then((servers) => withOwnRelay(servers))

@@ -11,6 +11,10 @@ use crate::net::p2p::P2pRelay;
 
 /// TURN credentials expire, so a list is fetched again when it's older than this.
 const FRESH_FOR: Duration = Duration::from_secs(5 * 60);
+/// A list without the relay from a site that has one (the site turned this
+/// network down for now, say) is asked for again after this, rather than
+/// leaving connections that need the relay without it for five minutes.
+pub const FRESH_WITHOUT_RELAY: Duration = Duration::from_secs(15);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 /// Only Cloudflare's STUN server, the one the privacy page names: when the site doesn't say.
 const FALLBACK_STUN: &str = "stun:stun.cloudflare.com:3478";
@@ -92,7 +96,12 @@ impl IceConfig {
     /// Recent enough to use: and if it came without the relay because no
     /// session was open yet, none is open now either.
     pub fn fresh(&self) -> bool {
-        self.fetched.is_some_and(|at| at.elapsed() < FRESH_FOR) && (self.named || named(&self.origin).is_empty())
+        let keep = if self.has_relay && self.relays().is_empty() {
+            FRESH_WITHOUT_RELAY
+        } else {
+            FRESH_FOR
+        };
+        self.fetched.is_some_and(|at| at.elapsed() < keep) && (self.named || named(&self.origin).is_empty())
     }
 
     pub fn direct(&self) -> Vec<IceServer> {
@@ -252,6 +261,35 @@ mod tests {
         drop(nearby);
         assert!(early.fresh());
         drop(elsewhere);
+    }
+
+    #[test]
+    fn a_list_without_the_relay_from_a_site_with_one_is_kept_only_briefly() {
+        let site = "https://brief.example";
+        let turn = IceServer {
+            urls: vec!["turn:turn.example:3478".into()],
+            username: "u".into(),
+            credential: "c".into(),
+        };
+        let stun = IceServer {
+            urls: vec!["stun:stun.example:3478".into()],
+            username: String::new(),
+            credential: String::new(),
+        };
+        let at = |ago: Duration, servers: Vec<IceServer>, has_relay: bool| IceConfig {
+            ice_servers: servers,
+            fetched: Instant::now().checked_sub(ago),
+            origin: site.into(),
+            has_relay,
+            ..IceConfig::default()
+        };
+        let a_while = FRESH_WITHOUT_RELAY + Duration::from_secs(5);
+        // With the relay, or from a site without one: five minutes.
+        assert!(at(a_while, vec![stun.clone(), turn], true).fresh());
+        assert!(at(a_while, vec![stun.clone()], false).fresh());
+        // Without it, from a site that has one: asked for again soon.
+        assert!(at(Duration::from_secs(1), vec![stun.clone()], true).fresh());
+        assert!(!at(a_while, vec![stun], true).fresh());
     }
 
     #[test]

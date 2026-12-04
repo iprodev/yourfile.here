@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- A short vibration when something is offered and when a transfer is
+         done (This device → Sound and vibration turns it off). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Scanning a link's QR code, or another device's Connect offline code. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />

@@ -187,6 +187,7 @@ void main() {
   testWidgets('about, and the site’s privacy and terms in the browser', (tester) async {
     final device = FakeDevice();
     await pumpApp(tester, backend: FakeBackend(), device: device, home: const DevicePage());
+    await tester.scrollUntilVisible(find.text('What’s yourfile.here'), 200, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('What’s yourfile.here'));
     await settle(tester);
     expect(find.text('Your file. Here. Then nowhere.'), findsOneWidget);
@@ -329,6 +330,8 @@ void main() {
     await pumpApp(tester, backend: FakeBackend(), device: device, home: const DevicePage(), brightness: Brightness.dark);
     await settle(tester);
     expect(find.text(t('This device')), findsOneWidget);
+    expect(find.text(t('Sound and vibration')), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('turn:10.0.0.2:3478'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('turn:10.0.0.2:3478'), findsOneWidget);
     await shot(tester, 'device-fa-dark');
   });

@@ -302,6 +302,8 @@ class NearbyController extends ChangeNotifier {
           final request = Request(offered, auto: offered.paired && acceptPaired && offered.files.isNotEmpty);
           requests.add(request);
           if (request.auto) unawaited(accept(request));
+          // Taken without asking, it sounds once it's here.
+          if (!request.auto) unawaited(device.chime(Chime.offer));
           // On a computer running in the background, the window shows.
           unawaited(device.attention());
         }
@@ -320,6 +322,7 @@ class NearbyController extends ChangeNotifier {
       final sent = outgoing[_deviceOf[state.sid]];
       if (sent == null || sent.sid != state.sid) return;
       if (state.phase == TransferPhase.done && sent.state?.phase != TransferPhase.done) {
+        unawaited(device.chime(Chime.done));
         history?.add(
           sent: true,
           peer: sent.to,
@@ -348,7 +351,10 @@ class NearbyController extends ChangeNotifier {
       case TransferPhase.done:
         request.written = state.total;
         // A message has nothing to save: it stays as it is, to be read.
-        if (!request.isMessage) request.phase = RequestPhase.done;
+        if (!request.isMessage && request.phase != RequestPhase.done) {
+          request.phase = RequestPhase.done;
+          unawaited(device.chime(Chime.done));
+        }
         // Files are noted once it's known where they went (_onSaved, which follows).
         if (request.isMessage && !request.noted) {
           request.noted = true;
@@ -508,6 +514,14 @@ class NearbyController extends ChangeNotifier {
     pairedWith = null;
     pairCheck = null;
     _session?.pairJoin(asciiDigits(code));
+  }
+
+  /// Pairing is opened anew: what was said last time (paired, cancelled,
+  /// a wrong code) is over. Changes nothing anyone is listening for yet.
+  void pairFresh() {
+    pairedWith = null;
+    pairError = null;
+    pairEnded = null;
   }
 
   /// The code on the other device is the same as on this one.

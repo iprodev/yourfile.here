@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -370,13 +371,21 @@ func TestTURNOnlyForOpenSessions(t *testing.T) {
 	})
 }
 
-// Someone with a block of IPv6 addresses gets credentials for 16 of its /64s
-// at a time, not one for each.
+// Someone with a block of IPv6 addresses gets credentials for so many of its
+// /64s at a time, not one for each; turning the rest down is said once per
+// window, without an address, and counted.
 func TestTURNNetworksPerSite(t *testing.T) {
 	ice, err := newICEConfig(`[]`, []string{"turn:turn.example.com:3478"}, "north-wind", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if ice.sites.max != defaultNetworksPerSite {
+		t.Fatalf("the default is %d networks, not %d", ice.sites.max, defaultNetworksPerSite)
+	}
+	const max = 5
+	ice.sites = newSiteNetworks(max, time.Hour)
+	var logged bytes.Buffer
+	ice.log = slog.New(slog.NewTextHandler(&logged, nil))
 	ip := ""
 	ice.ipFor = func(*http.Request) string { return ip }
 	turn := func(addr string) bool {
@@ -385,19 +394,35 @@ func TestTURNNetworksPerSite(t *testing.T) {
 		ice.ServeHTTP(rec, httptest.NewRequest("GET", "/api/config", nil))
 		return strings.Contains(rec.Body.String(), "username")
 	}
-	for i := range maxNetworksPerSite {
+	for i := range max {
 		if !turn(fmt.Sprintf("2001:db8:7:%x::1", i)) {
 			t.Fatalf("network %d of the /48 got no TURN", i+1)
 		}
 	}
-	if turn("2001:db8:7:ff::1") {
+	if turn("2001:db8:7:ff::1") || turn("2001:db8:7:fe::1") {
 		t.Fatal("one network too many in the /48 got TURN")
+	}
+	if got := strings.Count(logged.String(), "relay turned down"); got != 1 {
+		t.Fatalf("said %d times that the /48 was turned down, not once:\n%s", got, logged.String())
+	}
+	if strings.Contains(logged.String(), "2001:db8") {
+		t.Fatalf("the log has an address in it:\n%s", logged.String())
+	}
+	if ice.Refused() != 2 {
+		t.Fatalf("%d answers counted as turned down, not 2", ice.Refused())
 	}
 	if !turn("2001:db8:7:3::9") || !turn("2001:db8:8:1::1") || !turn("198.51.100.1") {
 		t.Fatal("a network that had TURN, another /48 or an IPv4 address got none")
 	}
 	// A credential's lifetime later, the /48 has room again.
-	if !ice.sites.allow("2001:db8:7:ff::/64", time.Now().Add(2*time.Hour)) {
+	if ok, _ := ice.sites.allow("2001:db8:7:ff::/64", time.Now().Add(2*time.Hour)); !ok {
 		t.Fatal("the /48 stayed full")
+	}
+	// No limit at all.
+	open := newSiteNetworks(0, time.Hour)
+	for i := range 300 {
+		if ok, _ := open.allow(fmt.Sprintf("2001:db8:9:%x::/64", i), time.Now()); !ok {
+			t.Fatalf("with no limit, network %d was turned down", i+1)
+		}
 	}
 }

@@ -41,6 +41,7 @@ services:
       TURN_LANE_URLS: "turn:${TURN_DOMAIN:-turn.yourfile.here}:${TURN_LANE_PORT:-3479}?transport=udp"
       TURN_SECRET: ${TURN_SECRET:?set TURN_SECRET in .env}
       TURN_TTL: ${TURN_TTL:-1h}
+      TURN_NETWORKS_PER_SITE: ${TURN_NETWORKS_PER_SITE:-}
       # Optional; empty means the app's defaults (see .env.example).
       MAX_CONNECTIONS: ${MAX_CONNECTIONS:-}
       MAX_CONNECTIONS_PER_NETWORK: ${MAX_CONNECTIONS_PER_NETWORK:-}

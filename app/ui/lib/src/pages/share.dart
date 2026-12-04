@@ -92,6 +92,7 @@ class _SharePageState extends State<SharePage> {
           if (session != null &&
               recipient.phase == RecipientPhase.delivered &&
               (at < 0 || _recipients[at].phase != RecipientPhase.delivered)) {
+            unawaited(Services.of(context).device.chime(Chime.done));
             _history?.add(
               sent: true,
               names: [for (final file in session.files) file.name],

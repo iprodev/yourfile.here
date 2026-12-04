@@ -4,6 +4,7 @@ import { t } from '../lib/i18n'
 import { encodeLinkKey, newLinkKey } from '../lib/crypto'
 import { offered, record } from '../lib/history'
 import { LinkPeer, type PeerState } from '../lib/link/sender'
+import { chime } from '../lib/chime'
 import { type ServerMessage, Signaling, loadIceServers } from '../lib/signaling'
 import { entryOf } from '../lib/transfer/protocol'
 
@@ -92,6 +93,7 @@ export function useShare(shared: Shared | null): ShareState {
             setPeers((prev) => ({ ...prev, [state.id]: { ...state, rate } }))
             // Once for each device that got all of it.
             if (state.phase === 'delivered' && transfers.has(state.id)) {
+              chime('done')
               record({ sent: true, ...offered({ files: files.map(entryOf), text }) })
             }
             if (FINAL.includes(state.phase)) transfers.delete(state.id)

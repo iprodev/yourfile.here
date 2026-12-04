@@ -78,6 +78,12 @@ export const nearby: HelpPage = {
           })}
         </li>
         <li>
+          {tx('A sound, and on an Android phone a short vibration, says when something is offered and when it has arrived. To keep quiet, turn off {setting} in {device}.', {
+            setting: <Ui>{t('Sound and vibration')}</Ui>,
+            device: <Ui>{t('This device')}</Ui>,
+          })}
+        </li>
+        <li>
           {tx('No internet? {offline} connects two devices on the same Wi-Fi or hotspot without it.', {
             offline: <a href={helpPath(site.lang, 'offline')}>{t('Connect offline')}</a>,
           })}

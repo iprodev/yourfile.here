@@ -20,6 +20,7 @@ import 'package:material_ui/material_ui.dart' show MaterialPageRoute;
 import 'app.dart' show appVersion;
 import 'backend.dart' show KeptPairing, RelayMode, RelaySetting, SendItem, itemAt;
 import 'desktop.dart';
+import 'kept.dart';
 import 'pages/scan.dart';
 import 'updates.dart';
 
@@ -111,11 +112,17 @@ class Pairing {
   KeptPairing get kept => KeptPairing(key: key, secret: secret);
 }
 
+/// What a [Device.chime] says: something is offered, or a transfer is done.
+enum Chime { offer, done }
+
 class Device {
   // The Android side: android/app/src/main/kotlin/…/MainActivity.kt; a
   // computer's: windows/runner/flutter_window.cpp, macos/Runner/AppDelegate.swift
   // and linux/runner/my_application.cc.
   static const _channel = MethodChannel('app.yourfile.here/device');
+
+  /// The settings file (kept.dart): written whole, one change after another.
+  late final _kept = KeptJson(() async => File('${(await getApplicationSupportDirectory()).path}/settings.json'));
 
   /// What the app was started with on a computer: files to send (Windows'
   /// Send to, a file manager's Open with) and `--hidden` when it started
@@ -427,14 +434,14 @@ class Device {
   ]);
 
   Future<void> _set(String key, Object? value) async {
-    final settings = await _settings();
-    if (value == null) {
-      settings.remove(key);
-    } else {
-      settings[key] = value;
-    }
     try {
-      await (await _settingsFile()).writeAsString(json.encode(settings), flush: true);
+      await _kept.update((settings) {
+        if (value == null) {
+          settings.remove(key);
+        } else {
+          settings[key] = value;
+        }
+      });
     } catch (_) {
       // It lasts until the app closes.
     }
@@ -527,6 +534,36 @@ class Device {
 
   /// Something arrived: a hidden window shows, without taking the focus, and
   /// asks for the person's attention.
+  /// A sound, and on a phone a short vibration, when something is offered
+  /// and when a transfer is done, unless it's turned off ([soundsOn]). As the
+  /// phone's own notifications: nothing in silent mode or Do not disturb, only
+  /// the vibration when it's set to vibrate. On a computer, the system's alert
+  /// sound. At most one of each kind a second and a half, so many at once
+  /// sound once.
+  Future<void> chime(Chime kind) async {
+    final now = DateTime.now();
+    final last = _chimed[kind];
+    if (last != null && now.difference(last) < const Duration(milliseconds: 1500)) return;
+    _chimed[kind] = now;
+    if (!await soundsOn()) return;
+    try {
+      if (Platform.isAndroid) {
+        await _channel.invokeMethod<void>('chime', {'kind': kind.name});
+      } else if (desktop) {
+        await SystemSound.play(SystemSoundType.alert);
+      }
+    } catch (_) {
+      // Quietly, then.
+    }
+  }
+
+  final _chimed = <Chime, DateTime>{};
+
+  /// Whether [chime] sounds (it does unless turned off).
+  Future<bool> soundsOn() async => (await _settings())['sounds'] != false;
+
+  Future<void> setSounds(bool on) => _set('sounds', on ? null : false);
+
   Future<void> attention() async {
     if (!desktop) return;
     try {
@@ -617,7 +654,7 @@ class Device {
       if (entries.isEmpty) {
         if (await file.exists()) await file.delete();
       } else {
-        await file.writeAsString(json.encode(entries), flush: true);
+        await writeWhole(file, json.encode(entries));
       }
     } catch (_) {
       // It lasts until the app closes.
@@ -716,29 +753,9 @@ class Device {
   /// The language the person chose, or null to follow the device's.
   Future<String?> chosenLanguage() async => (await _settings())['language'] as String?;
 
-  Future<void> chooseLanguage(String? code) async {
-    final settings = await _settings();
-    if (code == null) {
-      settings.remove('language');
-    } else {
-      settings['language'] = code;
-    }
-    try {
-      await (await _settingsFile()).writeAsString(json.encode(settings), flush: true);
-    } catch (_) {
-      // It lasts until the app closes.
-    }
-  }
+  Future<void> chooseLanguage(String? code) => _set('language', code);
 
-  Future<File> _settingsFile() async => File('${(await getApplicationSupportDirectory()).path}/settings.json');
-
-  Future<Map<String, Object?>> _settings() async {
-    try {
-      return (json.decode(await (await _settingsFile()).readAsString()) as Map).cast<String, Object?>();
-    } catch (_) {
-      return {};
-    }
-  }
+  Future<Map<String, Object?>> _settings() => _kept.read();
 }
 
 String baseNameOf(String path) => path.substring(path.lastIndexOf(Platform.pathSeparator) + 1);

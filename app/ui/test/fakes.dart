@@ -465,6 +465,19 @@ class FakeDevice extends Device {
   Future<bool> acceptsPaired() async => acceptPaired;
   @override
   Future<void> setAcceptsPaired(bool on) async => acceptPaired = on;
+
+  /// What [chime] was asked to say, while sounds are on.
+  bool sounds = true;
+  final chimed = <Chime>[];
+  @override
+  Future<void> chime(Chime kind) async {
+    if (sounds) chimed.add(kind);
+  }
+
+  @override
+  Future<bool> soundsOn() async => sounds;
+  @override
+  Future<void> setSounds(bool on) async => sounds = on;
   @override
   Future<List<String>> addresses() async => foundAt;
   @override

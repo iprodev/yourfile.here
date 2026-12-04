@@ -29,6 +29,7 @@ pub mod receive;
 pub mod sas;
 pub mod share;
 pub mod speaks;
+pub mod text;
 pub mod transfer;
 
 use std::fmt;

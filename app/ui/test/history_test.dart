@@ -115,6 +115,9 @@ void main() {
     await settle(tester);
 
     await tester.scrollUntilVisible(find.text('Keep a history'), 200, scrollable: find.byType(Scrollable).first);
+    // Up from under the tab bar, where scrolling may have stopped.
+    await tester.ensureVisible(find.text('Keep a history'));
+    await settle(tester);
     await tester.tap(find.text('Keep a history'));
     await settle(tester);
     expect(device.historyOn, isTrue);

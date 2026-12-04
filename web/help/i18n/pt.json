@@ -229,5 +229,6 @@
  "mmuub8": "Confira se os dois mostram o mesmo código",
  "1c28gn": "Se o segundo código for o mesmo nos dois, toque em {pair} em cada um. Então os dois dizem com quem estão pareados. Se os códigos forem diferentes, toque em {cancel}.",
  "1u8f6qf": "O segundo código é feito do que os dois dispositivos enviaram um ao outro, então só é o mesmo nos dois se nada se meteu entre eles. O que os pareia fica nos dois dispositivos: o servidor nunca fica sabendo.",
- "1ixblv6": "Um dispositivo pareado com uma versão mais antiga do yourfile.here pergunta antes de os arquivos dele chegarem. Pareie os dois de novo para mudar isso."
+ "1ixblv6": "Um dispositivo pareado com uma versão mais antiga do yourfile.here pergunta antes de os arquivos dele chegarem. Pareie os dois de novo para mudar isso.",
+ "1tmy9yd": "Um som, e num celular Android uma vibração curta, avisa quando algo é oferecido e quando chegou. Para ficar em silêncio, desative {setting} em {device}."
 }

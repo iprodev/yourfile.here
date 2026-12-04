@@ -49,6 +49,7 @@ class _DevicePageState extends State<DevicePage> {
   String _appearance = 'system';
   RelaySetting? _relay;
   bool _loaded = false;
+  bool _sounds = true;
   // On a computer.
   bool _background = false;
   bool _startsWithSystem = false;
@@ -68,6 +69,7 @@ class _DevicePageState extends State<DevicePage> {
     final name = Services.of(context).kept.nearby?.name ?? await device.name() ?? '';
     final look = await device.appearance();
     final relay = await device.relay();
+    final sounds = await device.soundsOn();
     final background = device.desktop && await device.keepsRunning();
     final starts = device.desktop && await device.startsWithSystem();
     final onTop = device.desktop && await device.staysOnTop();
@@ -76,10 +78,17 @@ class _DevicePageState extends State<DevicePage> {
       _name = name;
       _appearance = look;
       _relay = relay;
+      _sounds = sounds;
       _background = background;
       _startsWithSystem = starts;
       _onTop = onTop;
     });
+  }
+
+  Future<void> _setSounds(bool on) async {
+    final device = Services.of(context).device;
+    setState(() => _sounds = on);
+    await device.setSounds(on);
   }
 
   Future<void> _setBackground(bool on) async {
@@ -207,10 +216,17 @@ class _DevicePageState extends State<DevicePage> {
         ),
         const SizedBox(height: 8),
         Text(t('Automatic follows your device: light during the day, dark at night if it’s set that way.'), style: hint),
-        if (services.kept.nearby != null || services.device.desktop) ...[
-          const SizedBox(height: 22),
-          Text(t('Receiving'), style: heading),
-        ],
+        const SizedBox(height: 22),
+        Text(t('Receiving'), style: heading),
+        const SizedBox(height: 10),
+        _Toggle(
+          value: _sounds,
+          onChanged: _setSounds,
+          // A computer doesn't vibrate.
+          title: services.device.desktop ? t('Sound') : t('Sound and vibration'),
+        ),
+        const SizedBox(height: 8),
+        Text(t('When something is offered to this device, and when a transfer is done.'), style: hint),
         if (services.kept.nearby case final nearby?) ...[
           const SizedBox(height: 10),
           ListenableBuilder(

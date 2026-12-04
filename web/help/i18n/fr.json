@@ -229,5 +229,6 @@
  "mmuub8": "Vérifiez que les deux affichent le même code",
  "1c28gn": "Si le second code est le même sur les deux, touchez {pair} sur chacun. Les deux disent alors avec qui ils sont associés. Si les codes diffèrent, touchez {cancel}.",
  "1u8f6qf": "Le second code est fait de ce que les deux appareils se sont envoyé, donc il n’est le même sur les deux que si rien ne s’est glissé entre eux. Ce qui les associe reste sur les deux appareils : le serveur ne l’apprend jamais.",
- "1ixblv6": "Un appareil associé avec une version plus ancienne de yourfile.here demande avant que ses fichiers arrivent. Associez les deux à nouveau pour changer cela."
+ "1ixblv6": "Un appareil associé avec une version plus ancienne de yourfile.here demande avant que ses fichiers arrivent. Associez les deux à nouveau pour changer cela.",
+ "1tmy9yd": "Un son, et sur un téléphone Android une courte vibration, signale qu’on vous propose quelque chose et que c’est arrivé. Pour rester au calme, désactivez {setting} dans {device}."
 }

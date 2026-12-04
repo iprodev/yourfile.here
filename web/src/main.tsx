@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/manrope'
 import './styles.css'
 import { App } from './App'
+import { wakeSounds } from './lib/chime'
 import { chosenLang, detectLang, linkLang, setLang } from './lib/i18n'
 import { registerServiceWorker } from './lib/pwa'
 import { applyTheme } from './lib/theme'
@@ -11,6 +12,8 @@ import { noZoom } from './lib/zoom'
 applyTheme()
 noZoom()
 registerServiceWorker()
+// The chime (lib/chime.ts) may play only after the person has done something on the page.
+for (const kind of ['pointerdown', 'keydown'] as const) addEventListener(kind, wakeSounds, { capture: true, passive: true })
 
 // Where the app was opened from (its icon, a shortcut) has done its job.
 // Without it the address is the plain one links use, so a setup link

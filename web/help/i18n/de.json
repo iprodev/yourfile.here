@@ -229,5 +229,6 @@
  "mmuub8": "Prüf, ob beide denselben Code zeigen",
  "1c28gn": "Wenn der zweite Code auf beiden gleich ist, tipp auf beiden auf {pair}. Dann sagen beide, mit wem sie gekoppelt sind. Wenn die Codes abweichen, tipp auf {cancel}.",
  "1u8f6qf": "Der zweite Code entsteht aus dem, was sich die beiden Geräte geschickt haben, deshalb ist er nur dann auf beiden gleich, wenn sich nichts dazwischengeschoben hat. Was sie koppelt, bleibt auf den beiden Geräten: Der Server erfährt es nie.",
- "1ixblv6": "Ein Gerät, das mit einer älteren Version von yourfile.here gekoppelt wurde, fragt, bevor seine Dateien ankommen. Kopple die beiden erneut, um das zu ändern."
+ "1ixblv6": "Ein Gerät, das mit einer älteren Version von yourfile.here gekoppelt wurde, fragt, bevor seine Dateien ankommen. Kopple die beiden erneut, um das zu ändern.",
+ "1tmy9yd": "Ein Ton, auf einem Android-Handy auch eine kurze Vibration, sagt Bescheid, wenn dir etwas angeboten wird und wenn es angekommen ist. Für Ruhe schalte {setting} unter {device} aus."
 }

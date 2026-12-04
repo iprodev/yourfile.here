@@ -144,6 +144,8 @@ void main() {
     await settle(tester);
     expect(find.text('Sent'), findsOneWidget);
     expect(device.busyCalls, [true, false]);
+    // Done: it sounds (nothing while it was being sent).
+    expect(device.chimed, [Chime.done]);
 
     // A message to the other one; they decline it... no: a message is read, not declined; a file is.
     await tester.tap(find.byTooltip('Send a message to Red Owl'));
@@ -469,10 +471,25 @@ void main() {
     backend.near.add(NearbyEvent.paired, text: 'key-1', name: 'Red Owl', secret: secret);
     await settle(tester);
     expect(find.textContaining('Paired with'), findsOneWidget);
+    // Paired, and the way to pair another device is still there.
+    expect(find.text('Show a pairing code'), findsOneWidget);
     // In place of the old one with that name; kept with its secret, and the core told.
     expect([for (final p in device.paired) (p.key, p.name, p.secret)], [('key-1', 'Red Owl', secret)]);
     expect([for (final p in backend.near.pairs) (p.key, p.secret)], [('key-1', secret)]);
     expect(find.text('Pair again to receive from it without asking.'), findsNothing);
+
+    // Opened again: what was said last time is over.
+    backend.near.add(NearbyEvent.pairEnded, text: 'failed');
+    await settle(tester);
+    expect(find.text('Pairing didn’t finish. Try again.'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await settle(tester);
+    await reach(tester, find.text('Pair a device'));
+    await tester.tap(find.text('Pair a device'));
+    await settle(tester);
+    expect(find.textContaining('Paired with'), findsNothing);
+    expect(find.text('Pairing didn’t finish. Try again.'), findsNothing);
+    expect(find.text('Show a pairing code'), findsOneWidget);
     await tester.tap(find.text('Unpair'));
     await settle(tester);
     expect(device.paired, isEmpty);
@@ -641,14 +658,43 @@ void main() {
     );
     await settle(tester);
     expect(find.text('Your file is here.'), findsOneWidget);
+    // Taken without asking: it sounds once it's here, not before.
+    expect(device.chimed, [Chime.done]);
+    // Said again (the same transfer): once is enough.
+    backend.near.add(
+      NearbyEvent.transfer,
+      transfer: transferState('p1', phase: TransferPhase.done, outgoing: false, moved: 9, total: 9),
+    );
+    await settle(tester);
+    expect(device.chimed, [Chime.done]);
     await tester.tap(find.text('Close'));
     await settle(tester);
 
-    // One that isn't from a paired device still asks.
+    // One that isn't from a paired device still asks, and sounds when it does.
     backend.near.add(NearbyEvent.request, request: request('p2', files: one));
     await settle(tester);
     expect(find.text('482 913'), findsOneWidget);
+    expect(device.chimed, [Chime.done, Chime.offer]);
     await tester.tap(find.text('Decline'));
+    await settle(tester);
+
+    // Sound and vibration off on This device: quiet.
+    await tester.tap(find.text('This device'));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('Sound and vibration'), 200);
+    expect(find.text('When something is offered to this device, and when a transfer is done.'), findsOneWidget);
+    await tester.tap(find.text('Sound and vibration'));
+    await settle(tester);
+    expect(device.sounds, false);
+    backend.near.add(NearbyEvent.request, request: request('p4', files: one));
+    await settle(tester);
+    expect(device.chimed, [Chime.done, Chime.offer]);
+    await tester.tap(find.text('Decline'));
+    await settle(tester);
+    await tester.tap(find.text('Sound and vibration'));
+    await settle(tester);
+    expect(device.sounds, true);
+    await tester.tap(find.text('Around you'));
     await settle(tester);
 
     // Turned off on This device, which also shows this device's address: a

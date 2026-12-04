@@ -229,5 +229,6 @@
  "mmuub8": "Kontrollera att båda visar samma kod",
  "1c28gn": "Om den andra koden är densamma på båda, tryck på {pair} på var och en. Sedan säger båda vem de är parkopplade med. Om koderna skiljer sig, tryck på {cancel}.",
  "1u8f6qf": "Den andra koden görs av det som de två enheterna skickade till varandra, så den är densamma på båda bara om inget kom emellan dem. Det som parkopplar dem stannar på de två enheterna: servern får aldrig veta det.",
- "1ixblv6": "En enhet som parkopplades med en äldre version av yourfile.here frågar innan dess filer kommer fram. Parkoppla de två igen för att ändra det."
+ "1ixblv6": "En enhet som parkopplades med en äldre version av yourfile.here frågar innan dess filer kommer fram. Parkoppla de två igen för att ändra det.",
+ "1tmy9yd": "Ett ljud, och på en Android-telefon en kort vibration, säger till när något erbjuds och när det har kommit fram. För att det ska vara tyst, stäng av {setting} under {device}."
 }

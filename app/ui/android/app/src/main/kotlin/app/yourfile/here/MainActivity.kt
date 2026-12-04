@@ -2,12 +2,16 @@ package app.yourfile.here
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.app.UiModeManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.RingtoneManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.net.wifi.p2p.WifiP2pManager
@@ -15,6 +19,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
@@ -114,9 +122,63 @@ class MainActivity : FlutterActivity() {
                         stopHotspot()
                         result.success(null)
                     }
+                    "chime" -> {
+                        chime(call.argument<String>("kind") == "offer")
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
+        }
+    }
+
+    /**
+     * Something is offered to this device (offer), or a transfer is done: the
+     * phone's notification sound and a short vibration, longer for an offer.
+     * As its own notifications are: nothing in silent mode or Do not disturb,
+     * only the vibration when it's set to vibrate.
+     */
+    private fun chime(offer: Boolean) {
+        try {
+            val notifications = getSystemService(NotificationManager::class.java)
+            if (notifications != null && notifications.currentInterruptionFilter > NotificationManager.INTERRUPTION_FILTER_ALL) return
+            val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val mode = audio.ringerMode
+            if (mode == AudioManager.RINGER_MODE_SILENT) return
+            val usage = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            if (mode == AudioManager.RINGER_MODE_NORMAL) {
+                RingtoneManager.getRingtone(applicationContext, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))?.apply {
+                    audioAttributes = usage
+                    play()
+                }
+            }
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (vibrator == null || !vibrator.hasVibrator()) return
+            val pattern = if (offer) longArrayOf(0, 180, 90, 180) else longArrayOf(0, 90)
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> vibrator.vibrate(
+                    VibrationEffect.createWaveform(pattern, -1),
+                    VibrationAttributes.createForUsage(VibrationAttributes.USAGE_NOTIFICATION),
+                )
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1), usage)
+                }
+                else -> {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(pattern, -1, usage)
+                }
+            }
+        } catch (_: Exception) {
+            // Quietly, then.
         }
     }
 

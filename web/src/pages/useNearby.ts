@@ -12,6 +12,7 @@ import {
   savePairings,
 } from '../lib/nearby/identity'
 import { type Bytes, asciiDigits, speedometer } from '../lib/bytes'
+import { chime } from '../lib/chime'
 import { offered, record } from '../lib/history'
 import { LobbyClient, type LobbyStatus, type NearbyPeer } from '../lib/nearby/lobby'
 import { type OfflineLink, offlineIceServers } from '../lib/nearby/offline'
@@ -305,11 +306,16 @@ export function useNearby() {
               const sink = memorySink(offer.files)
               sinks.current.set(sid, sink)
               void session.accept(sink).catch(() => patchRequest(sid, { phase: 'failed' }))
+            } else {
+              // Taken without asking, it sounds once it's here.
+              chime('offer')
             }
           },
           onProgress: (written, arrived) => patchRequest(sid, { received: written, arrived, rate: speed(arrived) }),
           onDone: () => {
             forget(sid, 2000)
+            // A message sounded when it came.
+            if (asked?.files.length) chime('done')
             if (asked) record({ sent: false, peer: fromName, ...offered(asked) })
             asked = null
             const sink = sinks.current.get(sid)
@@ -524,6 +530,7 @@ export function useNearby() {
         onReconnecting: (reconnecting) => patchOutgoing(peerId, sid, { reconnecting }),
         onProgress: (p) => {
           if (p.phase === 'delivered') {
+            chime('done')
             const to = peersRef.current.find((peer) => peer.id === peerId) ?? lastSeen.current.get(peerId)
             record({ sent: true, peer: to?.name, ...offered({ files: files.map(entryOf), text }) })
           }
