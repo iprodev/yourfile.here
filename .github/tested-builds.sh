@@ -121,14 +121,21 @@ signed() {
     [ -e "$apk" ] || continue
     checked=$((checked + 1))
     got=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' | sort -u)
-    [ "$got" = "$want" ] || { echo "$(basename "$apk") isn't signed with the release key alone." >&2; exit 1; }
+    if [ "$got" != "$want" ]; then
+      echo "$(basename "$apk") isn't signed with the release key alone: its certificates are" >&2
+      echo "${got:-(none)}, the key's is $want." >&2
+      exit 1
+    fi
   done
   for bundle in "$dir"/*.aab; do
     [ -e "$bundle" ] || continue
     checked=$((checked + 1))
     jarsigner -verify "$bundle" | grep -q '^jar verified' || { echo "$(basename "$bundle") isn't signed." >&2; exit 1; }
     got=$(keytool -printcert -jarfile "$bundle" | digest)
-    [ "$got" = "$want" ] || { echo "$(basename "$bundle") isn't signed with the release key." >&2; exit 1; }
+    if [ "$got" != "$want" ]; then
+      echo "$(basename "$bundle") isn't signed with the release key: its certificate is ${got:-(none)}, the key's is $want." >&2
+      exit 1
+    fi
   done
   [ "$checked" -gt 0 ] || { echo "There's nothing for Android in $dir." >&2; exit 1; }
   echo "Signed with the release key ($want): $checked files."
