@@ -623,8 +623,9 @@ async function p2pChecks(dir, file) {
     const desk2 = tool(['--no-mdns', 'nearby', '--site', site, '--name', 'Met Desk', '--to', 'Met Shelf', file.path])
     const sent2 = await desk2.next((e) => e.event === 'transfer' && e.outgoing && ['done', 'failed'].includes(e.phase), 90_000)
     assert.equal(sent2.phase, 'done', `the transfer failed: ${JSON.stringify(sent2)}`)
-    const way2 = desk2.events.find((e) => e.event === 'way')
-    assert.equal(way2?.over, 'quic', 'it didn’t go over QUIC')
+    // Said right after, on a line that may not have been read yet.
+    const way2 = await desk2.next((e) => e.event === 'way')
+    assert.equal(way2.over, 'quic', 'it didn’t go over QUIC')
     assert.equal(await desk2.exited, 0)
     await shelf2.next((e) => e.event === 'done')
     shelf2.kill()
