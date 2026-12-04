@@ -726,9 +726,14 @@ func networkKey(ip string) string {
 	return addr.String()
 }
 
+// cleanName is a device's name as others see it: without control characters,
+// or invisible ones that could make it look like another device's name
+// (Unicode's format characters, such as a zero-width space or a direction
+// override), except the zero-width non-joiner and joiner, which Persian words
+// and emoji need.
 func cleanName(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || (unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d') {
 			return -1
 		}
 		return r

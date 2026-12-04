@@ -198,6 +198,23 @@ func TestSameNetworkDevicesSeeEachOther(t *testing.T) {
 	a.waitPeers(func(l []PeerView) bool { return len(l) == 0 })
 }
 
+// A name can't hide characters that make it look like another device's.
+func TestNamesLoseInvisibleCharacters(t *testing.T) {
+	for in, want := range map[string]string{
+		"Sam\u200b\u2019s iPhone":              "Sam\u2019s iPhone",                    // zero-width space
+		"\u202eenohPi s'maS":                   "enohPi s'maS",                         // right-to-left override
+		"Ali\u2066 Laptop\u2069":               "Ali Laptop",                           // isolates
+		"\ufeffDesk\u00ad top\x07":             "Desk top",                             // byte order mark, soft hyphen, bell
+		"\u0644\u067e\u200c\u062a\u0627\u067e": "\u0644\u067e\u200c\u062a\u0627\u067e", // Persian's half-space stays
+		"\U0001f469\u200d\U0001f4bb Studio":    "\U0001f469\u200d\U0001f4bb Studio",    // and an emoji's joiner
+		"\u200b\u200e":                         "Unnamed device",
+	} {
+		if got := cleanName(in); got != want {
+			t.Errorf("cleanName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestUnknownPlatformIsLeftOut(t *testing.T) {
 	srv := newTestLobby(t)
 	a := connectDevice(t, srv, "203.0.113.8", "Quiet Otter")

@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path"
@@ -160,15 +161,19 @@ func newMux(hub *Hub, lobby *Lobby, static fs.FS, ice *iceConfig, previews *prev
 	// the token it says who it is with; without one, it's never asked).
 	mux.Handle("POST /api/p2p/relay-auth", relayAuth(os.Getenv("P2P_RELAY_AUTH_TOKEN"), lobby.KnowsKey))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		rooms, peers := hub.Stats()
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"version":        version,
-			"links":          rooms,
-			"recipients":     peers,
-			"nearby_devices": lobby.Stats(),
-		})
+		health := map[string]any{"version": version}
+		// How busy it is, only for the server itself (the container's health
+		// check, the installer, nginx asked from the server): through
+		// Cloudflare, anyone could watch it.
+		if fromHere(hub.clientIP(r)) {
+			rooms, peers := hub.Stats()
+			health["links"] = rooms
+			health["recipients"] = peers
+			health["nearby_devices"] = lobby.Stats()
+		}
+		_ = json.NewEncoder(w).Encode(health)
 	})
 	// The installed app's share target is handled by the service worker. If
 	// it isn't running yet, don't show an error: just open the app.
@@ -180,6 +185,18 @@ func newMux(hub *Hub, lobby *Lobby, static fs.FS, ice *iceConfig, previews *prev
 	mux.Handle("GET /.well-known/assetlinks.json", assetLinks(env("ANDROID_APP_ID", "app.yourfile.here"), os.Getenv("ANDROID_APP_FINGERPRINTS")))
 	mux.Handle("/", appHandler(static, previews))
 	return securityHeaders(mux)
+}
+
+// fromHere says whether a client address is the server's own or on its
+// private networks (Docker's, or a LAN it's run on), rather than a visitor's
+// from the internet.
+func fromHere(ip string) bool {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false
+	}
+	addr = addr.Unmap()
+	return addr.IsLoopback() || addr.IsPrivate()
 }
 
 // assetLinks answers Android's question "may this app open this site's

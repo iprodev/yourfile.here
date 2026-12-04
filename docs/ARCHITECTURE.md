@@ -61,7 +61,7 @@ Every open app connects to `/ws/nearby` with a display name (random, one of 4,09
 - **Paired**: one device shows a six-digit code (valid five minutes, single use), the other types it in. Both get a random pair key, kept only in their browsers; reconnecting with it puts them back together on any network. Unpairing on either side ends it.
 - **Temporary room**: a five-letter code. Everyone who enters it sees each other until they leave or close the app. At most 20 devices in a room, and 8 on one pair key.
 
-Signaling is relayed only between devices that can see each other. Pairing codes may be typed with Persian or Arabic digits. A network (an IPv4 address or IPv6 /64) that tries 20 wrong pairing or room codes within 10 minutes is refused until the window passes, and so is the rest of its IPv6 /48 once that has tried 80 (see Built-in limits).
+Signaling is relayed only between devices that can see each other. A device's name loses control characters and invisible ones (Unicode's format characters, but for the zero-width non-joiner and joiner that Persian and emoji need), so one can't look like another's. Pairing codes may be typed with Persian or Arabic digits. A network (an IPv4 address or IPv6 /64) that tries 20 wrong pairing or room codes within 10 minutes is refused until the window passes, and so is the rest of its IPv6 /48 once that has tried 80 (see Built-in limits).
 
 The app pings its socket every 20 seconds and counts it as dead after 45 seconds without hearing anything, or 8 seconds after the network changes or the page comes back into view without an answer. A phone that changed networks can otherwise keep a dead socket "open" for minutes, and look online to everyone else. The link socket is watched the same way.
 
@@ -243,7 +243,7 @@ The installer writes these into `.env`. Flags or environment variables:
 | `PUBLIC_URL` | `-public-url` | the address each request came to | The site's public address, like `https://yourfile.here`, for link previews (the containers set it from `DOMAIN`) |
 | `DEBUG` | `-debug` | off | Verbose logging |
 
-`-version` prints the version; `-healthcheck` probes the local server (used by the container's health check). `GET /healthz` reports the version, open links, connected link recipients and nearby devices.
+`-version` prints the version; `-healthcheck` probes the local server (used by the container's health check). `GET /healthz` reports the version, open links, connected link recipients and nearby devices; a visitor from the internet (an address that isn't the server's own or on its private networks) gets only the version.
 
 Built-in limits, where a network is an IPv4 address or an IPv6 /64 (one household or phone usually gets a whole /64):
 

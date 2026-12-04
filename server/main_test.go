@@ -2,11 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 func TestAppHandlerCaching(t *testing.T) {
@@ -134,6 +137,51 @@ func TestSecurityHeaders(t *testing.T) {
 	// Received videos and sounds play from blob: URLs, in the preview.
 	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") || !strings.Contains(csp, "media-src blob:") {
 		t.Errorf("Content-Security-Policy %q", csp)
+	}
+}
+
+// The health check says how busy the server is only to the server itself:
+// visitors (through nginx, with their address in X-Real-IP) get the version.
+func TestHealthCountsStayOnTheServer(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	hub := NewHub(HubConfig{ClientIPHeader: "X-Real-IP"}, log)
+	lobby := NewLobby(LobbyConfig{}, hub.clientIP, log)
+	ice, err := newICEConfig(defaultICEServers, nil, "", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := newMux(hub, lobby, fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}}, ice, nil)
+	ask := func(remote, realIP string) map[string]any {
+		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		req.RemoteAddr = remote
+		if realIP != "" {
+			req.Header.Set("X-Real-IP", realIP)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d", rec.Code)
+		}
+		var health map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &health); err != nil {
+			t.Fatal(err)
+		}
+		return health
+	}
+	for _, c := range []struct {
+		remote, realIP string
+		counts         bool
+	}{
+		{"127.0.0.1:5000", "", true},           // the container's own health check
+		{"172.18.0.1:5000", "", true},          // the installer, at the app's port
+		{"172.18.0.1:5000", "127.0.0.1", true}, // nginx, asked from the server
+		{"172.18.0.1:5000", "203.0.113.5", false},
+		{"172.18.0.1:5000", "2001:db8::5", false},
+	} {
+		health := ask(c.remote, c.realIP)
+		if _, has := health["links"]; has != c.counts || health["version"] != version {
+			t.Errorf("from %s (%q): %v", c.remote, c.realIP, health)
+		}
 	}
 }
 
