@@ -4,7 +4,7 @@
 # same thing every time (and a cached image never stands in for a newer one):
 # Dependabot (.github/dependabot.yml) proposes newer digests once a month.
 
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS web
+FROM node:26-alpine@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
