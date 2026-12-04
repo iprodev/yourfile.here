@@ -1,4 +1,4 @@
-import { watchSocket } from '../signaling'
+import { openSession, watchSocket } from '../signaling'
 import { speaks } from '../transfer/protocol'
 import type { DeviceKind, Platform } from './identity'
 
@@ -61,6 +61,8 @@ export class LobbyClient {
   // dropped socket, transfers in progress go on, since other devices
   // address this one by that id.
   private me: { id: string; token: string } | null = null
+  // Nearby mode's session, as the relay's credentials are asked for with.
+  private session: (() => void) | null = null
   private readonly onOnline = () => {
     // The network is back: try now instead of waiting out the backoff.
     if (this.ws?.readyState === WebSocket.OPEN || this.closed) return
@@ -80,6 +82,8 @@ export class LobbyClient {
 
   close(): void {
     this.closed = true
+    this.session?.()
+    this.session = null
     clearTimeout(this.timer)
     window.removeEventListener('online', this.onOnline)
     this.watch?.stop()
@@ -120,7 +124,11 @@ export class LobbyClient {
       this.watch?.heard()
       try {
         const event = JSON.parse(e.data)
-        if (event?.type === 'welcome' && typeof event.token === 'string') this.me = { id: event.peer, token: event.token }
+        if (event?.type === 'welcome' && typeof event.token === 'string') {
+          this.me = { id: event.peer, token: event.token }
+          this.session?.()
+          this.session = openSession(`nearby ${event.peer} ${event.token}`)
+        }
         if (event?.type !== 'pong') this.handlers.onEvent(event)
       } catch {
         // Ignore anything that isn't JSON.

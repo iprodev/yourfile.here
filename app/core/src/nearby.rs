@@ -508,6 +508,7 @@ pub fn nearby(site: &str, me: Me, events: mpsc::UnboundedSender<NearbyEvent>) ->
         socket: Arc::new(Mutex::new(None)),
         socket_gen: 0,
         kept: None,
+        session: None,
         retry: RETRY_FIRST,
         peers: Vec::new(),
         transfers: HashMap::new(),
@@ -600,6 +601,8 @@ struct Lobby {
     socket_gen: u64,
     /// This device's id and the token that keeps it across a drop.
     kept: Option<(String, String)>,
+    /// Nearby mode's session, named when the relay's credentials are asked for.
+    session: Option<ice::Session>,
     retry: Duration,
     /// The devices the server lists.
     peers: Vec<Peer>,
@@ -876,7 +879,9 @@ impl Lobby {
         let (origin, inputs) = (self.origin.clone(), self.inputs.clone());
         tokio::spawn(async move {
             let config = ice::fetch(&origin).await;
-            if config.fresh() {
+            // From the site (its relay for apps), even if asked for before
+            // nearby mode's session was open.
+            if config.fetched.is_some() {
                 let _ = inputs.send(In::Config(Box::new(config)));
             }
         });
@@ -1109,6 +1114,8 @@ impl Lobby {
         match message["type"].as_str().unwrap_or_default() {
             "welcome" => {
                 self.kept = Some((text("peer"), text("token")));
+                self.session = (!text("token").is_empty())
+                    .then(|| ice::open_session(&self.origin, format!("nearby {} {}", text("peer"), text("token"))));
                 self.tell(NearbyEvent::Welcome { id: text("peer") });
             }
             "peers" => {

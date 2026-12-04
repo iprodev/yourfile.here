@@ -127,6 +127,7 @@ pub fn share(site: &str, offer: Offer, source: Arc<dyn Source>, events: mpsc::Un
         socket_gen: 0,
         code: None,
         token: None,
+        session: None,
         ended: false,
         retries: 0,
         down_since: None,
@@ -165,6 +166,8 @@ struct Sharer {
     /// What it takes to get the link back after the connection drops.
     code: Option<String>,
     token: Option<String>,
+    /// The link's session, named when the relay's credentials are asked for.
+    session: Option<ice::Session>,
     ended: bool,
     retries: u32,
     down_since: Option<Instant>,
@@ -261,6 +264,10 @@ impl Sharer {
             "room" => {
                 let code = message["code"].as_str().unwrap_or_default().to_string();
                 self.token = message["token"].as_str().map(String::from);
+                self.session = self
+                    .token
+                    .as_ref()
+                    .map(|token| ice::open_session(&self.origin, format!("sender {code} {token}")));
                 self.retries = 0;
                 if self.down_since.take().is_some() {
                     let _ = self.events.send(ShareEvent::Reconnecting(false));

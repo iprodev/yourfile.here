@@ -89,9 +89,11 @@ export class Signaling {
   private closedByUs = false
   private ended = false
   private readonly watch: { heard(): void; stop(): void }
+  // This link's session, as the relay's credentials are asked for with.
+  private session: (() => void) | null = null
 
   constructor(
-    params: Record<string, string>,
+    private readonly params: Record<string, string>,
     private readonly handlers: Handlers,
   ) {
     const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -105,9 +107,18 @@ export class Signaling {
       } catch {
         return
       }
+      if (message.type === 'room' && message.token) this.named(`sender ${message.code} ${message.token}`)
+      if (message.type === 'joined' && message.token && this.params.code) {
+        this.named(`receiver ${this.params.code} ${message.peer} ${message.token}`)
+      }
       if (message.type !== 'pong') handlers.onMessage(message)
     }
     this.ws.onclose = () => this.end(!this.closedByUs)
+  }
+
+  private named(session: string): void {
+    this.session?.()
+    this.session = openSession(session)
   }
 
   send(message: object): void {
@@ -138,6 +149,8 @@ export class Signaling {
     if (this.ended) return
     this.ended = true
     this.watch.stop()
+    this.session?.()
+    this.session = null
     this.handlers.onClose(unexpected)
   }
 }
@@ -145,19 +158,74 @@ export class Signaling {
 // Only Cloudflare's STUN server, the one the privacy page names.
 const FALLBACK_ICE: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478'] }]
 
+/**
+ * The sessions this page has open with the server: a link it shares or
+ * receives, nearby mode. The relay's credentials go only to a device in one
+ * (docs/PROTOCOL.md, "Relays"), so every request for them names them as the
+ * server gave them: "nearby <id> <token>", "sender <code> <token>",
+ * "receiver <code> <peer> <token>".
+ */
+const sessions = new Map<string, number>()
+
+/** Names a session the server opened, until the function it gives back is called. */
+export function openSession(session: string): () => void {
+  sessions.set(session, (sessions.get(session) ?? 0) + 1)
+  let open = true
+  return () => {
+    if (!open) return
+    open = false
+    const left = (sessions.get(session) ?? 1) - 1
+    if (left > 0) sessions.set(session, left)
+    else sessions.delete(session)
+  }
+}
+
+/** The newest sessions first, as many as the server looks at. */
+function namedSessions(): string {
+  return [...sessions.keys()].slice(-4).reverse().join(', ')
+}
+
+interface SiteConfig {
+  iceServers?: unknown
+  laneServers?: unknown
+  /** The site has a relay, though this answer may have no credentials for it. */
+  relay?: boolean
+}
+
+// Whether the site has a relay, from its last answer: a connection whose
+// first list came without one (asked before a session was open) then waits
+// for it, rather than giving up as if there were none.
+let siteRelay = false
+export const siteHasRelay = () => siteRelay
+
+function askConfig(named = namedSessions()): Promise<SiteConfig | null> {
+  return fetch('/api/config', { cache: 'no-store', headers: named ? { 'X-Yourfile-Session': named } : undefined })
+    .then((res) => (res.ok ? (res.json() as Promise<SiteConfig>) : null))
+    .then((config) => {
+      if (config) {
+        const servers = Array.isArray(config.iceServers) ? (config.iceServers as RTCIceServer[]) : []
+        siteRelay = config.relay === true || servers.some(isRelayServer)
+      }
+      return config
+    })
+}
+
 // TURN credentials expire, so a sender whose tab stays open for hours fetches
-// a fresh set for each new recipient instead of reusing the first one.
+// a fresh set for each new recipient instead of reusing the first one. A list
+// asked for before a session was open (without the relay) is asked for again
+// once there is one.
 const ICE_CACHE_MS = 5 * 60_000
-let iceCache: { at: number; servers: Promise<RTCIceServer[]> } | null = null
+let iceCache: { at: number; named: string; servers: Promise<RTCIceServer[]> } | null = null
 
 /** ICE servers come from the server so TURN can be configured without a rebuild. */
 export function loadIceServers(): Promise<RTCIceServer[]> {
-  if (!iceCache || Date.now() - iceCache.at > ICE_CACHE_MS) {
+  const named = namedSessions()
+  if (!iceCache || Date.now() - iceCache.at > ICE_CACHE_MS || (!iceCache.named && named)) {
     iceCache = {
       at: Date.now(),
-      servers: fetch('/api/config', { cache: 'no-store' })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((config) => (Array.isArray(config?.iceServers) ? config.iceServers : FALLBACK_ICE))
+      named,
+      servers: askConfig(named)
+        .then((config) => (Array.isArray(config?.iceServers) ? (config.iceServers as RTCIceServer[]) : FALLBACK_ICE))
         .catch(() => FALLBACK_ICE),
     }
   }
@@ -174,8 +242,7 @@ export { isRelayServer }
  * there are none to be had.
  */
 export function loadRelayServers(): Promise<RTCIceServer[]> {
-  return fetch('/api/config', { cache: 'no-store' })
-    .then((res) => (res.ok ? res.json() : null))
+  return askConfig()
     .then((config) => (Array.isArray(config?.iceServers) ? (config.iceServers as RTCIceServer[]).filter(isRelayServer) : []))
     .catch(() => [])
     .then((servers) => siteRelays(servers))
@@ -187,8 +254,7 @@ export function loadRelayServers(): Promise<RTCIceServer[]> {
  * Empty if the server has none.
  */
 export function loadLaneServers(): Promise<RTCIceServer[]> {
-  return fetch('/api/config', { cache: 'no-store' })
-    .then((res) => (res.ok ? res.json() : null))
+  return askConfig()
     .then((config) => (Array.isArray(config?.laneServers) ? (config.laneServers as RTCIceServer[]) : []))
     .catch(() => [])
     .then((servers) => laneRelays(servers))

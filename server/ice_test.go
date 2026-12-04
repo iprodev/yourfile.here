@@ -8,6 +8,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
+	"io"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +20,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 func TestSignTURNUserMatchesCoturnScheme(t *testing.T) {
@@ -264,5 +269,135 @@ func TestTheRelayAsksWhoMayUseIt(t *testing.T) {
 	h = relayAuth("", func(string, time.Time) bool { return true })
 	if code, _ := ask("", known); code != http.StatusUnauthorized {
 		t.Fatal("without a token, nobody may ask")
+	}
+}
+
+// TURN credentials go only to a device in a link or in nearby mode now, which
+// names its session as the server gave it; the rest get STUN alone.
+func TestTURNOnlyForOpenSessions(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	hub := NewHub(HubConfig{ClientIPHeader: "X-Test-IP"}, log)
+	lobby := NewLobby(LobbyConfig{}, hub.clientIP, log)
+	ice, err := newICEConfig(`[{"urls":"stun:stun.example.com:3478"}]`, []string{"turn:turn.example.com:3478"}, "north-wind", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ice.laneURLs = []string{"turn:turn.example.com:3479"}
+	ice.ipFor = hub.clientIP
+	ice.live = func(kind string, fields []string) bool {
+		switch {
+		case kind == "nearby" && len(fields) == 2:
+			return lobby.LiveDevice(fields[0], fields[1])
+		case kind == "sender" && len(fields) == 2:
+			return hub.LiveSender(fields[0], fields[1])
+		case kind == "receiver" && len(fields) == 3:
+			return hub.LiveRecipient(fields[0], fields[1], fields[2])
+		}
+		return false
+	}
+	hubSrv := httptest.NewServer(hub)
+	t.Cleanup(hubSrv.Close)
+	lobbySrv := httptest.NewServer(lobby)
+	t.Cleanup(lobbySrv.Close)
+
+	relays := func(session string) (turn, lanes bool) {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/api/config", nil)
+		req.Header.Set("X-Test-IP", "198.51.100.8")
+		if session != "" {
+			req.Header.Set(sessionHeader, session)
+		}
+		rec := httptest.NewRecorder()
+		ice.ServeHTTP(rec, req)
+		var body struct {
+			IceServers  []map[string]any `json:"iceServers"`
+			LaneServers []map[string]any `json:"laneServers"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range body.IceServers {
+			if s["username"] != nil {
+				turn = true
+			}
+		}
+		return turn, len(body.LaneServers) > 0
+	}
+	if turn, lanes := relays(""); turn || lanes {
+		t.Fatal("TURN without a session")
+	}
+	// Still, it says there's a relay, for a connection to wait for.
+	rec := httptest.NewRecorder()
+	ice.ServeHTTP(rec, httptest.NewRequest("GET", "/api/config", nil))
+	if !strings.Contains(rec.Body.String(), `"relay":true`) {
+		t.Fatalf("no word of the relay: %s", rec.Body.String())
+	}
+
+	// Nearby: while connected, with its token.
+	device := connectDevice(t, lobbySrv, "198.51.100.8", "Desk")
+	nearby := "nearby " + device.id + " " + device.welcome.Token
+	if turn, lanes := relays(nearby); !turn || !lanes {
+		t.Fatal("no TURN for a device in nearby mode")
+	}
+	if turn, _ := relays("nearby " + device.id + " not-its-token"); turn {
+		t.Fatal("TURN with a wrong token")
+	}
+
+	// A link's sender and recipient.
+	sender := mustDialFrom(t, hubSrv, "198.51.100.8", "role=sender")
+	link := recvRoom(t, sender)
+	if turn, _ := relays("sender " + link.Code + " " + link.Token); !turn {
+		t.Fatal("no TURN for a link's sender")
+	}
+	receiver := mustDialFrom(t, hubSrv, "198.51.100.9", "role=receiver&code="+link.Code)
+	joined := expect(t, recv(t, receiver), "joined")
+	recipient := "receiver " + link.Code + " " + joined.Peer + " " + joined.Token
+	if turn, _ := relays("nobody here, " + recipient); !turn {
+		t.Fatal("no TURN for a link's recipient")
+	}
+
+	// Once they've gone, no more.
+	_ = device.ws.Close(websocket.StatusNormalClosure, "")
+	receiver.Close(websocket.StatusNormalClosure, "")
+	waitFor(t, func() bool {
+		turn, _ := relays(nearby + ", " + recipient)
+		return !turn
+	})
+	sender.Close(websocket.StatusNormalClosure, "tab closed")
+	waitFor(t, func() bool {
+		turn, _ := relays("sender " + link.Code + " " + link.Token)
+		return !turn
+	})
+}
+
+// Someone with a block of IPv6 addresses gets credentials for 16 of its /64s
+// at a time, not one for each.
+func TestTURNNetworksPerSite(t *testing.T) {
+	ice, err := newICEConfig(`[]`, []string{"turn:turn.example.com:3478"}, "north-wind", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ip := ""
+	ice.ipFor = func(*http.Request) string { return ip }
+	turn := func(addr string) bool {
+		ip = addr
+		rec := httptest.NewRecorder()
+		ice.ServeHTTP(rec, httptest.NewRequest("GET", "/api/config", nil))
+		return strings.Contains(rec.Body.String(), "username")
+	}
+	for i := range maxNetworksPerSite {
+		if !turn(fmt.Sprintf("2001:db8:7:%x::1", i)) {
+			t.Fatalf("network %d of the /48 got no TURN", i+1)
+		}
+	}
+	if turn("2001:db8:7:ff::1") {
+		t.Fatal("one network too many in the /48 got TURN")
+	}
+	if !turn("2001:db8:7:3::9") || !turn("2001:db8:8:1::1") || !turn("198.51.100.1") {
+		t.Fatal("a network that had TURN, another /48 or an IPv4 address got none")
+	}
+	// A credential's lifetime later, the /48 has room again.
+	if !ice.sites.allow("2001:db8:7:ff::/64", time.Now().Add(2*time.Hour)) {
+		t.Fatal("the /48 stayed full")
 	}
 }

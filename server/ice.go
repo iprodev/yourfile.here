@@ -54,7 +54,18 @@ type iceConfig struct {
 	turnTTL    time.Duration
 	ipFor      func(*http.Request) string
 	limiter    *limiter
+	// live says whether a session a request names (sessionHeader) is open
+	// now: TURN credentials go only to devices in a link or in nearby mode,
+	// which are the only ones a relay is for. Nil: anyone gets them (tests).
+	live func(kind string, fields []string) bool
+	// sites caps the networks of one IPv6 /48 that get credentials.
+	sites *siteNetworks
 }
+
+// sessionHeader names the sessions a device has open (docs/PROTOCOL.md,
+// "Relays"): "nearby <id> <token>", "sender <code> <token>" or "receiver
+// <code> <peer> <token>", as the server gave them, separated by commas.
+const sessionHeader = "X-Yourfile-Session"
 
 func newICEConfig(staticJSON string, turnURLs []string, turnSecret string, turnTTL time.Duration) (*iceConfig, error) {
 	var static []json.RawMessage
@@ -73,6 +84,7 @@ func newICEConfig(staticJSON string, turnURLs []string, turnSecret string, turnT
 		turnSecret: turnSecret,
 		turnTTL:    turnTTL,
 		limiter:    newLimiter(credentialBurst, credentialEvery),
+		sites:      newSiteNetworks(maxNetworksPerSite, turnTTL),
 	}, nil
 }
 
@@ -107,11 +119,19 @@ func (c *iceConfig) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if c.ipFor != nil {
 		network = networkKey(c.ipFor(r))
 	}
-	if len(c.turnURLs) > 0 && c.ipFor != nil {
-		withTURN = c.limiter.allow(network, now)
+	if len(c.turnURLs) > 0 && c.live != nil {
+		withTURN = c.inSession(r)
+	}
+	if len(c.turnURLs) > 0 && c.ipFor != nil && withTURN {
+		withTURN = c.sites.allow(network, now) && c.limiter.allow(network, now)
 	}
 	servers, lanes := c.servers(now, withTURN, network)
 	body := map[string]any{"iceServers": servers}
+	// The site has a relay, even when this answer has no credentials for it
+	// (asked before a session was open): a connection then waits for it.
+	if len(c.turnURLs) > 0 {
+		body["relay"] = true
+	}
 	if lanes != nil {
 		body["laneServers"] = lanes
 	}
@@ -119,6 +139,85 @@ func (c *iceConfig) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		body["p2pRelays"] = c.p2pRelays
 	}
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// inSession says whether the request names a session that's open now.
+func (c *iceConfig) inSession(r *http.Request) bool {
+	named := strings.Split(r.Header.Get(sessionHeader), ",")
+	for i, session := range named {
+		if i == maxNamedSessions {
+			break
+		}
+		fields := strings.Fields(session)
+		if len(fields) > 0 && c.live(fields[0], fields[1:]) {
+			return true
+		}
+	}
+	return false
+}
+
+// maxNamedSessions is as many sessions as a request's header is looked at for.
+const maxNamedSessions = 4
+
+// maxNetworksPerSite is how many networks (IPv6 /64s) of one IPv6 /48 get TURN
+// credentials within a credential's lifetime. A household or an office has a
+// few; someone with a block of addresses has a /64 for every request, and so
+// a place of its own in coturn's quota (user-quota, per network) for each.
+const maxNetworksPerSite = 16
+
+// siteNetworks remembers which networks of each IPv6 /48 got credentials, and
+// when, to cap how many do.
+type siteNetworks struct {
+	mu    sync.Mutex
+	max   int
+	ttl   time.Duration
+	sites map[string]map[string]time.Time
+}
+
+func newSiteNetworks(max int, ttl time.Duration) *siteNetworks {
+	return &siteNetworks{max: max, ttl: ttl, sites: map[string]map[string]time.Time{}}
+}
+
+// allow says whether a network may get credentials now, and remembers it if so.
+// A network that isn't in an IPv6 /48 always may.
+func (s *siteNetworks) allow(network string, now time.Time) bool {
+	site := siteOf(network)
+	if site == "" {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	nets := s.sites[site]
+	for n, at := range nets {
+		if now.Sub(at) > s.ttl {
+			delete(nets, n)
+		}
+	}
+	if _, known := nets[network]; !known && len(nets) >= s.max {
+		return false
+	}
+	if nets == nil {
+		if len(s.sites) >= limiterMaxKeys {
+			s.sweepLocked(now)
+		}
+		nets = map[string]time.Time{}
+		s.sites[site] = nets
+	}
+	nets[network] = now
+	return true
+}
+
+func (s *siteNetworks) sweepLocked(now time.Time) {
+	for site, nets := range s.sites {
+		for n, at := range nets {
+			if now.Sub(at) > s.ttl {
+				delete(nets, n)
+			}
+		}
+		if len(nets) == 0 {
+			delete(s.sites, site)
+		}
+	}
 }
 
 // limiter is a token bucket per key.

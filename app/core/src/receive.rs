@@ -124,6 +124,7 @@ pub fn receive(link: Link, events: mpsc::UnboundedSender<ReceiveEvent>) -> Recei
         socket: Arc::new(Mutex::new(None)),
         socket_gen: 0,
         me: None,
+        session: None,
         rejoining: false,
         rejoin_delay: Duration::ZERO,
         retry_until: None,
@@ -181,6 +182,8 @@ struct Receiver {
     socket_gen: u64,
     /// This side's place in the link, to take it back after a drop.
     me: Option<(String, String)>,
+    /// Its session, named when the relay's credentials are asked for.
+    session: Option<ice::Session>,
     rejoining: bool,
     rejoin_delay: Duration,
     retry_until: Option<Instant>,
@@ -382,6 +385,9 @@ impl Receiver {
                     return;
                 }
                 self.me = message["token"].as_str().map(|token| (peer, token.to_string()));
+                self.session = self.me.as_ref().map(|(peer, token)| {
+                    ice::open_session(&self.origin, format!("receiver {} {peer} {token}", self.link.code))
+                });
                 self.retry_until = None;
                 self.tell(ReceiveEvent::Waiting(None));
                 self.connect().await;

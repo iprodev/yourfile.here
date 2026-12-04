@@ -828,6 +828,16 @@ func (l *Lobby) token(id string) string {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)[:16])
 }
 
+// LiveDevice says whether this is a device in nearby mode now, with its token.
+func (l *Lobby) LiveDevice(id, token string) bool {
+	if !l.validToken(id, token) {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.devices[id] != nil
+}
+
 func (l *Lobby) validToken(id, token string) bool {
 	if len(id) != deviceIDLen {
 		return false

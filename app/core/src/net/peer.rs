@@ -154,7 +154,9 @@ impl PeerLink {
             remote: remote.clone(),
             origin: origin.to_string(),
             direct,
-            relayed: ice::to_rtc(&relays).is_empty(),
+            // No relay to bring in: unless the site has one it hasn't given
+            // credentials for yet (asked before a session was open).
+            relayed: ice::to_rtc(&relays).is_empty() && !config.has_relay,
             relays,
             patient,
             signal,

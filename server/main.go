@@ -109,6 +109,17 @@ func main() {
 
 	lobby := NewLobby(LobbyConfig{OriginPatterns: splitList(*origins), Limits: limits, Secret: secret}, hub.clientIP, log)
 	ice.ipFor = hub.clientIP
+	ice.live = func(kind string, fields []string) bool {
+		switch {
+		case kind == "nearby" && len(fields) == 2:
+			return lobby.LiveDevice(fields[0], fields[1])
+		case kind == "sender" && len(fields) == 2:
+			return hub.LiveSender(fields[0], fields[1])
+		case kind == "receiver" && len(fields) == 3:
+			return hub.LiveRecipient(fields[0], fields[1], fields[2])
+		}
+		return false
+	}
 
 	static, err := fs.Sub(publicFS, "public")
 	if err != nil {

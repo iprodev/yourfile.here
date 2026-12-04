@@ -1,5 +1,7 @@
 //! The site's ICE servers (`GET /api/config`).
 
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -78,11 +80,19 @@ pub struct IceConfig {
     /// The relays for two apps' own connections (net/p2p.rs).
     pub p2p_relays: Vec<P2pRelay>,
     pub fetched: Option<Instant>,
+    /// The site it came from, and whether it was asked for naming a session
+    /// (without one, it has no relay).
+    pub origin: String,
+    pub named: bool,
+    /// The site has a relay, though this list may have no credentials for it.
+    pub has_relay: bool,
 }
 
 impl IceConfig {
+    /// Recent enough to use: and if it came without the relay because no
+    /// session was open yet, none is open now either.
     pub fn fresh(&self) -> bool {
-        self.fetched.is_some_and(|at| at.elapsed() < FRESH_FOR)
+        self.fetched.is_some_and(|at| at.elapsed() < FRESH_FOR) && (self.named || named(&self.origin).is_empty())
     }
 
     pub fn direct(&self) -> Vec<IceServer> {
@@ -102,18 +112,80 @@ struct Response {
     lane_servers: Vec<IceServer>,
     #[serde(rename = "p2pRelays", default)]
     p2p_relays: Vec<P2pRelay>,
+    #[serde(default)]
+    relay: bool,
+}
+
+/// The sessions this app has open with each site: a link it shares or
+/// receives, nearby mode. The relay's credentials go only to a device in one
+/// (docs/PROTOCOL.md, "Relays"), so every request for them names them as the
+/// server gave them: `nearby <id> <token>`, `sender <code> <token>`,
+/// `receiver <code> <peer> <token>`.
+static SESSIONS: Mutex<Vec<OpenSession>> = Mutex::new(Vec::new());
+static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
+
+struct OpenSession {
+    id: u64,
+    origin: String,
+    name: String,
+}
+
+/// A session the server opened, named in this app's requests for the relay
+/// until it's dropped.
+#[must_use]
+#[derive(Debug)]
+pub struct Session {
+    id: u64,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let mut sessions = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+        sessions.retain(|s| s.id != self.id);
+    }
+}
+
+/// Names a session with this site, as the server gave it, until the session is dropped.
+pub fn open_session(origin: &str, name: String) -> Session {
+    let id = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
+    let mut sessions = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+    sessions.push(OpenSession {
+        id,
+        origin: origin.to_string(),
+        name,
+    });
+    Session { id }
+}
+
+/// The newest of the sessions open with this site, as many as the server looks at.
+fn named(origin: &str) -> String {
+    let sessions = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+    sessions
+        .iter()
+        .rev()
+        .filter(|s| s.origin == origin)
+        .take(4)
+        .map(|s| s.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The site's ICE servers. Its STUN server alone if the site can't be asked;
 /// none if it says none (a copy run offline).
 pub async fn fetch(origin: &str) -> IceConfig {
     let url = format!("{origin}/api/config");
+    let named = named(origin);
+    let session = named.clone();
     let response = tokio::task::spawn_blocking(move || -> Option<Response> {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(FETCH_TIMEOUT))
             .build()
             .into();
-        let mut reply = agent.get(&url).header("Cache-Control", "no-store").call().ok()?;
+        let mut request = agent.get(&url).header("Cache-Control", "no-store");
+        if !session.is_empty() {
+            request = request.header("X-Yourfile-Session", &session);
+        }
+        let mut reply = request.call().ok()?;
         let body = reply.body_mut().read_to_string().ok()?;
         serde_json::from_str(&body).ok()
     })
@@ -125,11 +197,15 @@ pub async fn fetch(origin: &str) -> IceConfig {
             ice_servers: Some(ice_servers),
             lane_servers,
             p2p_relays,
+            relay,
         }) => IceConfig {
+            has_relay: relay || ice_servers.iter().any(IceServer::is_relay),
             ice_servers,
             lane_servers,
             p2p_relays,
             fetched: Some(Instant::now()),
+            origin: origin.to_string(),
+            named: !named.is_empty(),
         },
         _ => IceConfig {
             ice_servers: vec![IceServer {
@@ -140,6 +216,9 @@ pub async fn fetch(origin: &str) -> IceConfig {
             lane_servers: Vec::new(),
             p2p_relays: Vec::new(),
             fetched: None,
+            origin: origin.to_string(),
+            named: false,
+            has_relay: false,
         },
     }
 }
@@ -152,6 +231,28 @@ pub fn to_rtc(servers: &[IceServer]) -> Vec<RTCIceServer> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn requests_name_the_sessions_open_with_that_site() {
+        let site = "https://sessions.example";
+        assert_eq!(named(site), "");
+        let nearby = open_session(site, "nearby abc tok".into());
+        let elsewhere = open_session("https://other.example", "nearby def tok".into());
+        let link = open_session(site, "sender k9x4 tok2".into());
+        assert_eq!(named(site), "sender k9x4 tok2, nearby abc tok");
+        drop(link);
+        assert_eq!(named(site), "nearby abc tok");
+        // A list asked for before a session was open isn't fresh once there's one.
+        let early = IceConfig {
+            fetched: Some(Instant::now()),
+            origin: site.into(),
+            ..IceConfig::default()
+        };
+        assert!(!early.fresh());
+        drop(nearby);
+        assert!(early.fresh());
+        drop(elsewhere);
+    }
 
     #[test]
     fn reads_the_sites_config() {

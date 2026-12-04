@@ -1,5 +1,5 @@
 import { isSiteRelay, ownRelay, relayPolicy } from './relay'
-import { SerialQueue, type SignalData, loadRelayServers } from './signaling'
+import { SerialQueue, type SignalData, loadRelayServers, siteHasRelay } from './signaling'
 import { CAN_RETRY, type Speaks, speaks, spokenBy } from './transfer/protocol'
 
 // A direct connection normally forms within a second or two. Past this, the
@@ -105,7 +105,9 @@ export class PeerLink {
     this.servers = iceServers
     // This device's own relay, if it has one, is offered from the start (see relay.ts).
     const direct = iceServers.filter((s) => !isSiteRelay(s))
-    this.relayed = direct.length === iceServers.length
+    // No relay to bring in later: unless the site has one it hasn't given
+    // credentials for yet (asked before a session was open).
+    this.relayed = direct.length === iceServers.length && !siteHasRelay()
     // With "always" (relay.ts), relay addresses only: everything goes through this device's own relay.
     this.pc = new RTCPeerConnection({ iceServers: direct, ...relayPolicy(), ...pageCertificates() })
     this.pc.onicecandidate = (e) => send({ candidate: e.candidate ? e.candidate.toJSON() : null })

@@ -690,6 +690,28 @@ func (h *Hub) leaveRoom(rm *room, id string, c *client) {
 
 // peerToken is what a receiver takes its place back with: an HMAC of the
 // link's code and its id, so it works after a restart too.
+// LiveSender says whether this is the token of a link that's open now.
+func (h *Hub) LiveSender(code, token string) bool {
+	if !validCode(code) || !h.validToken(code, token) {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	rm := h.rooms[code]
+	return rm != nil && hmac.Equal([]byte(rm.token), []byte(token))
+}
+
+// LiveRecipient says whether this is a recipient of a link that's open now.
+func (h *Hub) LiveRecipient(code, id, token string) bool {
+	if !validCode(code) || !h.validPeerToken(code, id, token) {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	rm := h.rooms[code]
+	return rm != nil && rm.peers[id] != nil
+}
+
 func (h *Hub) peerToken(code, id string) string {
 	mac := hmac.New(sha256.New, h.cfg.LinkSecret)
 	mac.Write([]byte("yourfile.here/peer/" + code + "/" + id))
