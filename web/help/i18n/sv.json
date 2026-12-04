@@ -146,7 +146,6 @@
  "3k0aal": "Gå till {device} på den ena enheten och tryck på {show}. En sexsiffrig kod visas, i fem minuter.",
  "4plmbq": "Skriv in den på den andra",
  "1jj8dfg": "Den andra telefonen, nu parkopplad med den första",
- "4g6bqf": "Skriv in koden på den andra enheten, också i {device}, och tryck på {pair}. Båda säger vem de är parkopplade med.",
  "khxzqj": "Från och med då ser de två varandra i vilket nätverk som helst: hemma, på jobbet, på mobildata. I {nearby} visar var och en den andra som {paired}.",
  "198rmeo": "Eller träffas i ett rum",
  "g7i63z": "Ett rum på en telefon, med sin kod på fem bokstäver",
@@ -224,5 +223,11 @@
  "1ox5bzv": "Appar och enheter",
  "lwvbrk": "Alla ämnen",
  "1hifxmc": "Fler ämnen",
- "1iiamla": "Ångrat dig? Så länge det inte har kommit fram stoppar {cancel} bredvid enheten det."
+ "1iiamla": "Ångrat dig? Så länge det inte har kommit fram stoppar {cancel} bredvid enheten det.",
+ "1yfe0mv": "Den andra telefonen, som visar en andra kod att jämföra",
+ "phv5w": "Skriv in koden på den andra enheten, också i {device}, och tryck på {pair}. Nu visar båda en andra sexsiffrig kod.",
+ "mmuub8": "Kontrollera att båda visar samma kod",
+ "1c28gn": "Om den andra koden är densamma på båda, tryck på {pair} på var och en. Sedan säger båda vem de är parkopplade med. Om koderna skiljer sig, tryck på {cancel}.",
+ "1u8f6qf": "Den andra koden görs av det som de två enheterna skickade till varandra, så den är densamma på båda bara om inget kom emellan dem. Det som parkopplar dem stannar på de två enheterna: servern får aldrig veta det.",
+ "1ixblv6": "En enhet som parkopplades med en äldre version av yourfile.here frågar innan dess filer kommer fram. Parkoppla de två igen för att ändra det."
 }

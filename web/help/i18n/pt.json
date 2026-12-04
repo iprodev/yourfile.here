@@ -146,7 +146,6 @@
  "3k0aal": "Em um dispositivo, vá em {device} e toque em {show}. Aparece um código de seis dígitos, por cinco minutos.",
  "4plmbq": "Digite-o no outro",
  "1jj8dfg": "O outro celular, agora pareado com o primeiro",
- "4g6bqf": "No outro dispositivo, também em {device}, digite o código e toque em {pair}. Os dois dizem com quem estão pareados.",
  "khxzqj": "A partir daí, os dois se veem em qualquer rede: em casa, no trabalho, nos dados móveis. Em {nearby}, cada um mostra o outro como {paired}.",
  "198rmeo": "Ou reúnam-se em uma sala",
  "g7i63z": "Uma sala em um celular, com seu código de cinco letras",
@@ -224,5 +223,11 @@
  "lwvbrk": "Todos os tópicos",
  "1hifxmc": "Mais tópicos",
  "1cdmsxf": "“Não vê um dispositivo?” em um celular: o que verificar, com um caminho para cada solução",
- "1iiamla": "Mudou de ideia? Enquanto não chegar, {cancel} ao lado do dispositivo interrompe o envio."
+ "1iiamla": "Mudou de ideia? Enquanto não chegar, {cancel} ao lado do dispositivo interrompe o envio.",
+ "1yfe0mv": "O outro celular, mostrando um segundo código para comparar",
+ "phv5w": "No outro dispositivo, também em {device}, digite o código e toque em {pair}. Agora os dois mostram um segundo código de seis dígitos.",
+ "mmuub8": "Confira se os dois mostram o mesmo código",
+ "1c28gn": "Se o segundo código for o mesmo nos dois, toque em {pair} em cada um. Então os dois dizem com quem estão pareados. Se os códigos forem diferentes, toque em {cancel}.",
+ "1u8f6qf": "O segundo código é feito do que os dois dispositivos enviaram um ao outro, então só é o mesmo nos dois se nada se meteu entre eles. O que os pareia fica nos dois dispositivos: o servidor nunca fica sabendo.",
+ "1ixblv6": "Um dispositivo pareado com uma versão mais antiga do yourfile.here pergunta antes de os arquivos dele chegarem. Pareie os dois de novo para mudar isso."
 }

@@ -13,8 +13,12 @@ pub const VERSION: u32 = 1;
 /// "Between two apps"), unless that's turned off (nearby::set_direct) or
 /// everything goes through this device's own relay (nearby::quic). `retry`:
 /// it answers a `retry` offer whichever side makes it, also the one that
-/// answered first (net/peer.rs, `settled`).
-pub const CAPABILITIES: &[&str] = &["quic", "retry"];
+/// answered first (net/peer.rs, `settled`). `pair2`: it pairs end to end,
+/// and takes a paired sender's Proof (pairing.rs).
+pub const CAPABILITIES: &[&str] = &["quic", "retry", PAIR2];
+
+/// The capability named `pair2` (see CAPABILITIES).
+pub const PAIR2: &str = "pair2";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Speaks {

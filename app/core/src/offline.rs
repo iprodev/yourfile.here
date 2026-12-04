@@ -478,6 +478,9 @@ impl Link {
                 config: self.config.clone(),
                 fixed: true,
                 signal,
+                // Pairings are between devices the server lists: nothing to prove here.
+                proof: None,
+                secrets: Default::default(),
                 tell,
             },
             first,

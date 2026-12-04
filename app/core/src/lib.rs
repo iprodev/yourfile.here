@@ -23,6 +23,7 @@ pub mod nearby;
 pub mod net;
 pub mod offer;
 pub mod offline;
+pub mod pairing;
 pub mod qr;
 pub mod receive;
 pub mod sas;

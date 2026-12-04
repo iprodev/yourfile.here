@@ -163,3 +163,42 @@ fn short_codes() {
         assert_eq!(code, c["code"].as_str().unwrap());
     }
 }
+
+#[test]
+fn pairing() {
+    use yourfile_core::pairing::{self, PairKeys};
+    let v = vectors("pairing");
+    let owner = PairKeys::from_private(&bytes(&v["ownerPrivate"])).unwrap();
+    let joiner = PairKeys::from_private(&bytes(&v["joinerPrivate"])).unwrap();
+    assert_eq!(owner.public, bytes(&v["ownerKey"]));
+    assert_eq!(joiner.public, bytes(&v["joinerKey"]));
+    let (n_owner, n_joiner) = (bytes(&v["ownerNonce"]), bytes(&v["joinerNonce"]));
+    assert_eq!(
+        pairing::commit(&owner.public, &n_owner).to_vec(),
+        bytes(&v["ownerCommit"])
+    );
+    assert_eq!(
+        pairing::code(&owner.public, &joiner.public, &n_owner, &n_joiner),
+        v["code"].as_str().unwrap()
+    );
+    let secret = owner
+        .secret(&joiner.public, &owner.public, &joiner.public, &n_owner, &n_joiner)
+        .unwrap();
+    assert_eq!(
+        secret,
+        joiner
+            .secret(&owner.public, &owner.public, &joiner.public, &n_owner, &n_joiner)
+            .unwrap()
+    );
+    assert_eq!(secret.to_vec(), bytes(&v["secret"]));
+    assert_eq!(pairing::id(&secret), v["id"].as_str().unwrap());
+    let p = &v["proof"];
+    let mac = pairing::proof(
+        &secret,
+        p["fpOfferer"].as_str().unwrap(),
+        p["fpAnswerer"].as_str().unwrap(),
+        &bytes(&p["nOfferer"]),
+        &bytes(&p["nAnswerer"]),
+    );
+    assert_eq!(mac.to_vec(), bytes(&p["mac"]));
+}

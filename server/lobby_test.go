@@ -34,6 +34,7 @@ type lobbyEvent struct {
 	Token  string          `json:"token"`
 	Peers  []PeerView      `json:"peers"`
 	Data   json.RawMessage `json:"data"`
+	Role   string          `json:"role"`
 }
 
 func newTestLobby(t *testing.T) *httptest.Server {
@@ -291,6 +292,87 @@ func TestDifferentNetworksStayApartUntilPaired(t *testing.T) {
 	// Unpairing on one side hides both.
 	back.send(map[string]any{"type": "pair-keys", "pairKeys": []string{}})
 	home.waitPeers(func(l []PeerView) bool { return len(l) == 0 })
+}
+
+// Two devices that pair end to end: the server matches them by the code and
+// passes what they say to each other on, to each other alone, and never makes
+// up a key. Paired, each sees which pair key they share.
+func TestPairingEndToEnd(t *testing.T) {
+	srv := newTestLobby(t)
+	hello := func(name string) map[string]any {
+		return map[string]any{"type": "hello", "name": name, "device": "mobile", "v": 1, "caps": []string{"retry", "pair2"}}
+	}
+	home := connectWith(t, srv, "198.51.100.1", hello("Laptop"))
+	away := connectWith(t, srv, "192.0.2.77", hello("Phone"))
+	other := connectWith(t, srv, "192.0.2.77", hello("Other"))
+	home.send(map[string]any{"type": "pair-start"})
+	code := home.next("pair-code").Code
+	away.send(map[string]any{"type": "pair-join", "code": code})
+	toHome := home.next("pair-match")
+	toAway := away.next("pair-match")
+	if toHome.Peer != away.id || toHome.Name != "Phone" || toHome.Role != "owner" ||
+		toAway.Peer != home.id || toAway.Name != "Laptop" || toAway.Role != "joiner" {
+		t.Fatalf("matched: %+v / %+v", toHome, toAway)
+	}
+	// What they say goes to each other, and nowhere else.
+	home.send(map[string]any{"type": "pair-signal", "to": away.id, "data": map[string]any{"pair": "commit", "commit": "x"}})
+	if got := away.next("pair-signal"); got.From != home.id || string(got.Data) != `{"commit":"x","pair":"commit"}` {
+		t.Fatalf("passed on: %+v %s", got, got.Data)
+	}
+	other.send(map[string]any{"type": "pair-signal", "to": home.id, "data": map[string]any{"pair": "confirm"}})
+	away.send(map[string]any{"type": "pair-signal", "to": other.id, "data": map[string]any{"pair": "confirm"}})
+	for _, e := range append(home.quiet(), other.quiet()...) {
+		if e.Type == "pair-signal" {
+			t.Fatalf("passed on to the wrong device: %+v", e)
+		}
+	}
+	// One leaving tells the other.
+	_ = away.ws.Close(websocket.StatusNormalClosure, "")
+	if got := home.next("pair-ended"); got.Peer != away.id {
+		t.Fatalf("pair-ended %+v", got)
+	}
+	// Once one says it's done, nothing more is passed on, and leaving says nothing.
+	desk := connectWith(t, srv, "198.51.100.9", hello("Desk"))
+	tablet := connectWith(t, srv, "192.0.2.9", hello("Tablet"))
+	desk.send(map[string]any{"type": "pair-start"})
+	tablet.send(map[string]any{"type": "pair-join", "code": desk.next("pair-code").Code})
+	desk.next("pair-match")
+	tablet.next("pair-match")
+	tablet.send(map[string]any{"type": "pair-done"})
+	// Answered after pair-done, which has been seen to by then.
+	tablet.send(map[string]any{"type": "room-create"})
+	tablet.next("room")
+	desk.send(map[string]any{"type": "pair-signal", "to": tablet.id, "data": map[string]any{"pair": "confirm"}})
+	for _, e := range tablet.quiet() {
+		if e.Type == "pair-signal" {
+			t.Fatalf("passed on after pair-done: %+v", e)
+		}
+	}
+	_ = tablet.ws.Close(websocket.StatusNormalClosure, "")
+	for _, e := range desk.quiet() {
+		if e.Type == "pair-ended" {
+			t.Fatalf("told of one that was done: %+v", e)
+		}
+	}
+	// Paired (by keys of their own making): each sees the key they share.
+	key := strings.Repeat("ab", 32)
+	a := connectWith(t, srv, "198.51.100.5", map[string]any{"type": "hello", "name": "A", "device": "mobile", "pairKeys": []string{key, strings.Repeat("cd", 32)}})
+	b := connectWith(t, srv, "192.0.2.5", map[string]any{"type": "hello", "name": "B", "device": "mobile", "pairKeys": []string{key}})
+	if peers := a.waitPeers(hasPeer(b.id, "paired")); len(peers[0].Pairs) != 1 || peers[0].Pairs[0] != key {
+		t.Fatalf("shared pair keys: %+v", peers[0])
+	}
+}
+
+// With a device that doesn't pair end to end, the server makes up the key, as before.
+func TestPairingWithAnOlderDevice(t *testing.T) {
+	srv := newTestLobby(t)
+	home := connectWith(t, srv, "198.51.100.1", map[string]any{"type": "hello", "name": "Laptop", "device": "desktop", "caps": []string{"pair2"}})
+	away := connectDevice(t, srv, "192.0.2.77", "Phone")
+	home.send(map[string]any{"type": "pair-start"})
+	away.send(map[string]any{"type": "pair-join", "code": home.next("pair-code").Code})
+	if a, b := away.next("paired"), home.next("paired"); a.Key == "" || a.Key != b.Key {
+		t.Fatalf("paired: %+v / %+v", a, b)
+	}
 }
 
 func TestRooms(t *testing.T) {

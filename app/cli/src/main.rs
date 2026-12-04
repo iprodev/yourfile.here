@@ -5,9 +5,10 @@
 //! `--json` prints one JSON object per line instead of text, for scripts and
 //! the end-to-end checks (web/e2e/native.mjs).
 //!
-//! `pair` pairs it with another device, kept between runs (state.rs), and
-//! `nearby --paired` then saves what paired devices send without asking and
-//! turns down the rest: a computer nobody watches, always ready to receive.
+//! `pair` pairs it with another device, kept between runs (state.rs), once
+//! the person has compared the code both screens show, and `nearby --paired`
+//! then saves what paired devices send without asking and turns down the
+//! rest: a computer nobody watches, always ready to receive.
 
 mod state;
 
@@ -27,6 +28,7 @@ use yourfile_core::nearby::{Me, NearbyEvent, Peer, Phase, Problem, Status, Trans
 use yourfile_core::net::relay::{self, OwnRelay, RelayCheck, RelayUse, set_own_relay};
 use yourfile_core::offer::{MAX_TEXT_CHARS, Offer};
 use yourfile_core::offline::{CodeProblem, JoinError, OfflineEvent, OfflineLink};
+use yourfile_core::pairing::{PairKey, secret_text};
 use yourfile_core::receive::{ReceiveError, ReceiveEvent, WaitingFor, receive};
 use yourfile_core::share::{PeerPhase, ShareError, ShareEvent, share};
 
@@ -157,7 +159,9 @@ enum Command {
     },
     /// Pairs this device with another, so the two find each other on any
     /// network: give the six-digit code the other shows (under Pair a
-    /// device), or none, to show one to type there.
+    /// device), or none, to show one to type there. Then both show a second
+    /// code to compare: confirm on both if it's the same (with --json, a
+    /// script answers on stdin: "confirm" or "cancel").
     Pair {
         /// The code the other device shows.
         code: Option<String>,
@@ -295,7 +299,7 @@ async fn main() -> ExitCode {
             } else {
                 Answer::Ask
             };
-            let me = me(name, kept.keys());
+            let me = me(name, kept.pairs());
             be_nearby(&out, &site, me, room, sending, to_addr, find, dir, answer, once).await
         }
         Command::Pair {
@@ -484,7 +488,13 @@ async fn be_nearby(
                     &if room.is_empty() { "Left the room.".to_string() } else { format!("In room {room}.") },
                 ),
                 Some(NearbyEvent::RoomError(reason)) => out.error("room", &format!("Couldn't join the room ({reason}).")),
-                Some(NearbyEvent::PairCode { .. } | NearbyEvent::Paired { .. } | NearbyEvent::PairError(_)) => {}
+                Some(
+                    NearbyEvent::PairCode { .. }
+                    | NearbyEvent::PairCheck { .. }
+                    | NearbyEvent::Paired { .. }
+                    | NearbyEvent::PairError(_)
+                    | NearbyEvent::PairEnded { .. },
+                ) => {}
                 Some(NearbyEvent::Request {
                     sid,
                     from,
@@ -498,8 +508,8 @@ async fn be_nearby(
                         continue;
                     }
                     match answer {
-                        // Only from a device it's paired with, as the server
-                        // or the other app's key says (the core's `paired`).
+                        // Only from a device it paired with end to end, which
+                        // proved it's that device (the core's `paired`).
                         Answer::Paired if paired => accept(out, &near, &sid, &dir, &mut sinks),
                         Answer::Paired => {
                             near.decline(&sid);
@@ -883,9 +893,10 @@ fn load_state(out: &Out, path: Option<&std::path::Path>, needed: bool) -> Result
                     "Not paired with any device yet: pair one first (yourfile-cli pair).".to_string()
                 } else {
                     format!(
-                        "Saving what {} send{}, without asking.",
+                        "Saving what {} send{}, without asking.{}",
                         names.join(", "),
-                        if names.len() == 1 { "s" } else { "" }
+                        if names.len() == 1 { "s" } else { "" },
+                        old_pairings(&kept)
                     )
                 };
                 out.event(json!({"event": "pairings", "pairings": pairings_json(&kept)}), &text);
@@ -912,9 +923,33 @@ fn load_state(out: &Out, path: Option<&std::path::Path>, needed: bool) -> Result
     }
 }
 
-/// The devices it's paired with, by name (a pairing's key stays in the file).
+/// The devices it's paired with, by name (a pairing's key and secret stay
+/// in the file), and whether each was paired end to end.
 fn pairings_json(kept: &State) -> Vec<Value> {
-    kept.pairings.iter().map(|p| json!({"name": p.name})).collect()
+    kept.pairings
+        .iter()
+        .map(|p| json!({"name": p.name, "endToEnd": p.secret.is_some()}))
+        .collect()
+}
+
+/// What to say of pairings made with an older version, if there are any:
+/// their files ask first, so --paired turns them down.
+fn old_pairings(kept: &State) -> String {
+    let old: Vec<&str> = kept
+        .pairings
+        .iter()
+        .filter(|p| p.secret.is_none())
+        .map(|p| p.name.as_str())
+        .collect();
+    if old.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " Paired with an older version, {} ask{} first: pair again to change that.",
+            old.join(", "),
+            if old.len() == 1 { "s" } else { "" }
+        )
+    }
 }
 
 /// A pairing code as typed: six digits, in Persian or Arabic ones too, with
@@ -967,7 +1002,7 @@ async fn pair(
         let text = if names.is_empty() {
             "Not paired with any device.".to_string()
         } else {
-            format!("Paired with {}.", names.join(", "))
+            format!("Paired with {}.{}", names.join(", "), old_pairings(&kept))
         };
         out.event(json!({"event": "pairings", "pairings": pairings_json(&kept)}), &text);
         return ExitCode::SUCCESS;
@@ -1000,8 +1035,16 @@ async fn pair(
         None => None,
     };
     let (events, mut rx) = mpsc::unbounded_channel();
-    let near = nearby(site, me(name, kept.keys()), events);
+    let near = nearby(site, me(name, kept.pairs()), events);
     let mut asked = false;
+    // Whether the codes match: asked on the terminal, or a script answers on stdin (--json).
+    let can_ask = out.json || std::io::stdin().is_terminal();
+    let mut answers = if can_ask {
+        stdin_lines()
+    } else {
+        mpsc::unbounded_channel().1
+    };
+    let mut comparing = false;
     let result = loop {
         tokio::select! {
             event = rx.recv() => match event {
@@ -1026,25 +1069,69 @@ async fn pair(
                         ),
                     );
                 }
-                Some(NearbyEvent::Paired { key, name: with }) => {
-                    kept.add(key, with.clone());
+                // Still agreeing on what to show.
+                Some(NearbyEvent::PairCheck { code: shown, .. }) if shown.is_empty() => {}
+                Some(NearbyEvent::PairCheck { name: with, code: shown }) => {
+                    out.event(
+                        json!({"event": "pair-check", "name": with, "code": shown}),
+                        &format!("Pairing with {with}. This device shows {shown}."),
+                    );
+                    if !can_ask {
+                        near.pair_cancel();
+                        out.error(
+                            "pair",
+                            "Couldn't ask whether the codes match: run it in a terminal, or with --json and answer on stdin.",
+                        );
+                        break ExitCode::FAILURE;
+                    }
+                    comparing = true;
+                    if !out.json {
+                        eprint!("Does {with} show {shown} too? [y/N] ");
+                    }
+                }
+                Some(NearbyEvent::Paired { key, name: with, secret }) => {
+                    let end_to_end = secret.is_some();
+                    kept.add(key, with.clone(), secret.as_ref().map(secret_text));
                     if let Err(e) = kept.save(&path) {
                         out.error("state", &format!("Couldn't save the pairing in {}: {e}", path.display()));
                         break ExitCode::FAILURE;
                     }
-                    out.event(json!({"event": "paired", "name": with}), &format!("Paired with {with}."));
+                    let text = if end_to_end {
+                        format!("Paired with {with}.")
+                    } else {
+                        format!("Paired with {with}, which has an older version: what it sends asks first, until the two pair again.")
+                    };
+                    out.event(json!({"event": "paired", "name": with, "endToEnd": end_to_end}), &text);
                     break ExitCode::SUCCESS;
                 }
                 Some(NearbyEvent::PairError(reason)) => {
                     out.error("pair", &format!("Couldn't pair: {reason}"));
                     break ExitCode::FAILURE;
                 }
+                Some(NearbyEvent::PairEnded { cancelled }) => {
+                    let text = if cancelled {
+                        "Pairing was cancelled on the other device."
+                    } else {
+                        "Pairing didn't finish. Try again."
+                    };
+                    out.error("pair", text);
+                    break ExitCode::FAILURE;
+                }
                 _ => {}
             },
-            _ = tokio::signal::ctrl_c() => {
-                if code.is_none() {
+            Some(answer) = answers.recv(), if comparing => {
+                comparing = false;
+                if matches!(answer.trim().to_lowercase().as_str(), "y" | "yes" | "confirm") {
+                    near.pair_confirm();
+                    out.event(json!({"event": "pair-confirmed"}), "Confirmed here: now on the other device too.");
+                } else {
                     near.pair_cancel();
+                    out.error("pair", "Cancelled: not paired.");
+                    break ExitCode::FAILURE;
                 }
+            }
+            _ = tokio::signal::ctrl_c() => {
+                near.pair_cancel();
                 break ExitCode::FAILURE;
             }
         }
@@ -1055,7 +1142,7 @@ async fn pair(
     result
 }
 
-fn me(name: String, pair_keys: Vec<String>) -> Me {
+fn me(name: String, pairs: Vec<PairKey>) -> Me {
     Me {
         name,
         device: "desktop".into(),
@@ -1065,7 +1152,7 @@ fn me(name: String, pair_keys: Vec<String>) -> Me {
             _ => "linux",
         }
         .into(),
-        pair_keys,
+        pairs,
     }
 }
 

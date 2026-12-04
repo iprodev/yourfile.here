@@ -15,6 +15,7 @@ import 'rust/api/transfer.dart' as core;
 export 'rust/api/nearby.dart'
     show
         AddressProblem,
+        KeptPairing,
         NearbyDevice,
         NearbyEvent,
         NearbyStatus,
@@ -79,9 +80,17 @@ abstract class NearbySession {
   void cancel(String sid);
   void rename(String name);
   void pairStart();
+
+  /// Stops pairing: the code this device shows, or comparing codes with
+  /// another device (which is told).
   void pairCancel();
   void pairJoin(String code);
-  void setPairKeys(List<String> keys);
+
+  /// The other device shows the same code as this one (`pairCheck`).
+  void pairConfirm();
+
+  /// The devices this one is paired with, after one was added or forgotten.
+  void setPairs(List<near.KeptPairing> pairs);
   void roomCreate();
   void roomJoin(String code);
   void roomLeave();
@@ -146,8 +155,8 @@ abstract class Backend {
   /// Reads what's to be sent. Throws a [core.ShareProblem].
   Future<ShareSession> share({required List<core.SendItem> items, String? text});
 
-  /// `device` is `mobile` or `tablet`; `pairKeys` the keys of the devices this one is paired with.
-  NearbySession nearby({required String name, required String device, required List<String> pairKeys});
+  /// `device` is `mobile` or `tablet`; `pairs` the devices this one is paired with.
+  NearbySession nearby({required String name, required String device, required List<near.KeptPairing> pairs});
 
   /// Starts a connection with no server. Throws an [near.OfflineProblem].
   Future<OfflineSession> offlineInvite({required String name, required String device});
@@ -212,8 +221,8 @@ class CoreBackend implements Backend {
       _CoreShare(await core.Share.open(site: site, items: items, text: text));
 
   @override
-  NearbySession nearby({required String name, required String device, required List<String> pairKeys}) =>
-      _CoreNearby(near.Nearby.open(site: site, name: name, device: device, platform: platform, pairKeys: pairKeys));
+  NearbySession nearby({required String name, required String device, required List<near.KeptPairing> pairs}) =>
+      _CoreNearby(near.Nearby.open(site: site, name: name, device: device, platform: platform, pairs: pairs));
 
   @override
   Future<OfflineSession> offlineInvite({required String name, required String device}) async =>
@@ -288,7 +297,9 @@ class _CoreNearby implements NearbySession {
   @override
   void pairJoin(String code) => _nearby.pairJoin(code: code);
   @override
-  void setPairKeys(List<String> keys) => _nearby.setPairKeys(keys: keys);
+  void pairConfirm() => _nearby.pairConfirm();
+  @override
+  void setPairs(List<near.KeptPairing> pairs) => _nearby.setPairs(pairs: pairs);
   @override
   void roomCreate() => _nearby.roomCreate();
   @override

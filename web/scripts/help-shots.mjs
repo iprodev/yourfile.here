@@ -255,6 +255,15 @@ async function pairing(browser, lang, cast) {
 
   await sam.type('#pair-code', code)
   await press(sam, 'section:has(#pair-code) button[type=submit]')
+  // Both show a second code, made from what they sent each other, to compare.
+  await sam.waitForSelector('.code-line .code', { timeout: 20_000 })
+  await show(sam, '.code-line')
+  await shot(sam, lang, 'pair-check')
+
+  const confirm = 'section:has(.code-line) .inline-form > .button:not(.button--quiet)'
+  await maya.waitForSelector(confirm, { timeout: 20_000 })
+  await press(maya, confirm)
+  await press(sam, confirm)
   await sam.waitForSelector('.notice--live', { timeout: 20_000 })
   await show(sam, '.notice--live')
   await shot(sam, lang, 'pair-done')

@@ -508,7 +508,8 @@ class _MessageSheetState extends State<_MessageSheet> {
 }
 
 
-/// Pairing: show a code for another device to enter, or enter the one it shows.
+/// Pairing: show a code for another device to enter, or enter the one it
+/// shows; then both show a second code, to compare and confirm on both.
 class _PairSheet extends StatefulWidget {
   const _PairSheet({required this.nearby});
 
@@ -535,8 +536,8 @@ class _PairSheetState extends State<_PairSheet> {
   void dispose() {
     _clock.cancel();
     _code.dispose();
-    // A code nobody used is let go.
-    if (widget.nearby.pairCode != null) widget.nearby.pairCancel();
+    // A code nobody used is let go, and pairing that wasn't confirmed is over.
+    if (widget.nearby.pairCode != null || widget.nearby.pairCheck != null) widget.nearby.pairCancel();
     super.dispose();
   }
 
@@ -549,12 +550,55 @@ class _PairSheetState extends State<_PairSheet> {
       final body = type(15, 450, color: p.inkSoft, height: 1.4);
       final until = nearby.pairExpires?.difference(DateTime.now()).inSeconds ?? 0;
       final left = until < 0 ? 0 : until;
+      final check = nearby.pairCheck;
       return Sheet(
         title: t('Pair a device'),
         children: [
           Text(t('Paired devices see each other on any network, not just this one.'), style: body),
           const SizedBox(height: 14),
-          if (nearby.pairedWith != null)
+          if (nearby.pairEnded != null) ...[
+            Text(
+              nearby.pairEnded == 'cancelled'
+                  ? t('Pairing was cancelled on the other device.')
+                  : t('Pairing didn’t finish. Try again.'),
+              style: type(15, 600, color: p.alert, height: 1.4),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (check != null) ...[
+            if (check.code == null)
+              Text(t('Connecting…'), style: body)
+            else ...[
+              // The code alone, left to right whatever the language: it has to
+              // be the same on both devices.
+              Text(
+                check.confirmed
+                    ? t('Tap Pair on {name} too.', {'name': isolate(check.name)})
+                    : t('Does {name}’s screen show the same code?', {'name': isolate(check.name)}),
+                textAlign: TextAlign.center,
+                style: type(15, 650, color: p.ink, height: 1.4),
+              ),
+              const SizedBox(height: 4),
+              Semantics(
+                label: t('Code {code}', {'code': check.code!}),
+                excludeSemantics: true,
+                child: Text(
+                  check.code!,
+                  textDirection: TextDirection.ltr,
+                  textAlign: TextAlign.center,
+                  style: type(36, 800, color: p.ink, spacing: 2),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(t('If the codes differ, cancel.'), textAlign: TextAlign.center, style: body),
+              const SizedBox(height: 14),
+              if (!check.confirmed) ...[
+                Pill(t('Pair'), kind: PillKind.solid, onPressed: nearby.pairConfirm),
+                const SizedBox(height: 8),
+              ],
+            ],
+            Pill(t('Cancel'), kind: PillKind.line, onPressed: nearby.pairCancel),
+          ] else if (nearby.pairedWith != null)
             Text(t('Paired with {name}.', {'name': isolate(nearby.pairedWith!)}), style: type(17, 700, color: p.ink))
           else if (nearby.pairCode != null) ...[
             Text(
@@ -571,30 +615,40 @@ class _PairSheetState extends State<_PairSheet> {
             ),
           ] else
             Pill(t('Show a pairing code'), kind: PillKind.green, onPressed: nearby.pairStart),
-          const SizedBox(height: 18),
-          Text(t('Or enter the code from your other device'), style: type(15, 650, color: p.ink)),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _code,
-            keyboardType: TextInputType.number,
-            textDirection: TextDirection.ltr,
-            style: type(18, 600, color: p.ink, spacing: 2),
-            decoration: fieldDecoration(context, hint: '000000', error: nearby.pairError == null ? null : _pairError()),
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: 12),
-          Pill(
-            t('Pair'),
-            kind: PillKind.solid,
-            onPressed: asciiDigits(_code.text).length == 6 ? () => nearby.pairJoin(_code.text) : null,
-          ),
+          if (check == null) ...[
+            const SizedBox(height: 18),
+            Text(t('Or enter the code from your other device'), style: type(15, 650, color: p.ink)),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _code,
+              keyboardType: TextInputType.number,
+              textDirection: TextDirection.ltr,
+              style: type(18, 600, color: p.ink, spacing: 2),
+              decoration: fieldDecoration(context, hint: '000000', error: nearby.pairError == null ? null : _pairError()),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 12),
+            Pill(
+              t('Pair'),
+              kind: PillKind.solid,
+              onPressed: asciiDigits(_code.text).length == 6 ? () => nearby.pairJoin(_code.text) : null,
+            ),
+          ],
           if (nearby.pairings.isNotEmpty) ...[
             const SizedBox(height: 18),
             for (final pairing in nearby.pairings)
               Row(
                 children: [
                   Expanded(
-                    child: Text(pairing.name.isEmpty ? t('Paired') : pairing.name, style: type(15.5, 600, color: p.ink)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(pairing.name.isEmpty ? t('Paired') : pairing.name, style: type(15.5, 600, color: p.ink)),
+                        // Paired before pairing was end to end: the server made up its key.
+                        if (pairing.secret == null)
+                          Text(t('Pair again to receive from it without asking.'), style: type(13, 450, color: p.inkSoft)),
+                      ],
+                    ),
                   ),
                   TextButton(
                     onPressed: () => nearby.unpair(pairing),

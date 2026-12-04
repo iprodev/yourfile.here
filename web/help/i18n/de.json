@@ -146,7 +146,6 @@
  "3k0aal": "Geh auf einem Gerät zu {device} und tipp auf {show}. Ein sechsstelliger Code erscheint, für fünf Minuten.",
  "4plmbq": "Gib ihn auf dem anderen ein",
  "1jj8dfg": "Das andere Handy, jetzt mit dem ersten gekoppelt",
- "4g6bqf": "Gib den Code auf dem anderen Gerät, ebenfalls in {device}, ein und tipp auf {pair}. Beide sagen, mit wem sie gekoppelt sind.",
  "khxzqj": "Von da an sehen sich die beiden in jedem Netzwerk: zu Hause, bei der Arbeit, über mobile Daten. In {nearby} zeigt jedes das andere als {paired}.",
  "198rmeo": "Oder trefft euch in einem Raum",
  "g7i63z": "Ein Raum auf einem Handy, mit seinem Code aus fünf Buchstaben",
@@ -224,5 +223,11 @@
  "lwvbrk": "Alle Themen",
  "1hifxmc": "Weitere Themen",
  "1cdmsxf": "„Siehst du ein Gerät nicht?“ auf einem Handy: was du prüfen kannst, mit einem Weg zu jeder Lösung",
- "1iiamla": "Doch nicht? Solange es noch nicht angekommen ist, stoppt {cancel} neben dem Gerät es."
+ "1iiamla": "Doch nicht? Solange es noch nicht angekommen ist, stoppt {cancel} neben dem Gerät es.",
+ "1yfe0mv": "Das andere Handy, das einen zweiten Code zum Vergleichen zeigt",
+ "phv5w": "Gib den Code auf dem anderen Gerät, ebenfalls in {device}, ein und tipp auf {pair}. Jetzt zeigen beide einen zweiten sechsstelligen Code.",
+ "mmuub8": "Prüf, ob beide denselben Code zeigen",
+ "1c28gn": "Wenn der zweite Code auf beiden gleich ist, tipp auf beiden auf {pair}. Dann sagen beide, mit wem sie gekoppelt sind. Wenn die Codes abweichen, tipp auf {cancel}.",
+ "1u8f6qf": "Der zweite Code entsteht aus dem, was sich die beiden Geräte geschickt haben, deshalb ist er nur dann auf beiden gleich, wenn sich nichts dazwischengeschoben hat. Was sie koppelt, bleibt auf den beiden Geräten: Der Server erfährt es nie.",
+ "1ixblv6": "Ein Gerät, das mit einer älteren Version von yourfile.here gekoppelt wurde, fragt, bevor seine Dateien ankommen. Kopple die beiden erneut, um das zu ändern."
 }

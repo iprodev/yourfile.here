@@ -33,9 +33,27 @@ Recipient: `/ws?role=receiver&code=<code>`, or after a drop `&peer=<id>&ptoken=<
 
 ### Nearby mode: `GET /ws/nearby`
 
-On open the client sends `{"type":"hello","name":"…","device":"desktop|mobile|tablet","platform":"…","tag":"…","pairKeys":[…],"v":1,"caps":[…]}`, and after a dropped socket also the `id` and `token` it was given, to keep its id. `platform` is one of `iphone ipad android mac windows linux chromeos`; `tag` is random per start, so the same device seen twice is recognised; `v` and `caps` are what the client speaks (see Versions). The server answers `{"type":"welcome","peer":"<id>","token":"…"}` and keeps sending `{"type":"peers","peers":[{"id","name","device","platform","tag","via":["network"|"paired"|"room"],"room","v","caps"}]}`, with each device's `v` and `caps` as it said them (left out when it said none).
+On open the client sends `{"type":"hello","name":"…","device":"desktop|mobile|tablet","platform":"…","tag":"…","pairKeys":[…],"v":1,"caps":[…]}`, and after a dropped socket also the `id` and `token` it was given, to keep its id. `platform` is one of `iphone ipad android mac windows linux chromeos`; `tag` is random per start, so the same device seen twice is recognised; `v` and `caps` are what the client speaks (see Versions). The server answers `{"type":"welcome","peer":"<id>","token":"…"}` and keeps sending `{"type":"peers","peers":[{"id","name","device","platform","tag","via":["network"|"paired"|"room"],"room","v","caps","pairs"}]}`, with each device's `v` and `caps` as it said them (left out when it said none), and in `pairs` the pairing ids it shares with the device that gets the list (Pairing, below).
 
-Other messages: `rename` (`name`), `pair-keys`, `pair-start` / `pair-cancel` / `pair-join` (`code`, six ASCII digits) answered with `pair-code` (`code`, `expiresIn`), `paired` (`key`, `name`) or `pair-error`; `room-create`, `room-join` (`code`), `room-leave`, answered with `room` or `room-error`. A transfer's setup goes as `{"type":"signal","to":"<id>","data":{…}}` and arrives as `{"type":"signal","from":"<id>","data":{…}}`.
+Other messages: `rename` (`name`), `pair-keys`, `pair-start` / `pair-cancel` / `pair-join` (`code`, six ASCII digits) answered with `pair-code` (`code`, `expiresIn`), `pair-match`, `paired` (`key`, `name`) or `pair-error`, then `pair-signal` and `pair-done` (Pairing, below); `room-create`, `room-join` (`code`), `room-leave`, answered with `room` or `room-error`. A transfer's setup goes as `{"type":"signal","to":"<id>","data":{…}}` and arrives as `{"type":"signal","from":"<id>","data":{…}}`.
+
+### Pairing
+
+Two devices pair once, with a six-digit code one of them shows and the other types; from then on they see each other on any network. Each keeps its pairings, an id and a secret for each, and says the ids in its hello and in `pair-keys` (`pairKeys`, each 64 lower-case hex digits): the server puts devices that say the same id in touch (`via` has `paired`) and lists the ids they share (`pairs`).
+
+One device sends `pair-start` and gets `{"type":"pair-code","code":"123456","expiresIn":300}`; `pair-cancel` takes the code back. The other sends `{"type":"pair-join","code":"123456"}`, or gets `pair-error` with a reason to show (a wrong code counts against its network, see Limits in `docs/ARCHITECTURE.md`).
+
+When both say `pair2` in `caps`, the server only matches them: each gets `{"type":"pair-match","peer":"<id>","name":"…","role":"owner"|"joiner"}` (the owner is the one that showed the code), and for 3 minutes each may send the other `{"type":"pair-signal","to":"<id>","data":{…}}`, which arrives as `{"type":"pair-signal","from":"<id>","data":{…}}` and goes to nobody else. `pair-done` ends that sooner; one of the two that leaves before then is reported to the other as `{"type":"pair-ended","peer":"<id>"}`. In `data`, bytes are base64url without padding:
+
+1. The owner makes an ECDH key pair on P-256 and a random 32-byte nonce, and sends `{"pair":"commit","commit":…}`: SHA-256 of its public key (65 bytes, uncompressed) followed by its nonce.
+2. The joiner, given that, makes its own and sends `{"pair":"key","key":…,"nonce":…}`.
+3. The owner, given that, sends its own the same way. The joiner checks it against the commitment.
+4. Both make the code to compare: `SHA-256("yourfile.here/pair-code/v1|" + ownerKey + joinerKey + ownerNonce + joinerNonce)` (the text in UTF-8, keys and nonces as bytes), its first four bytes as a u32 modulo 1 000 000, six digits shown as `123 456`. The secret is `HKDF-SHA256(ikm = the ECDH shared secret (x, 32 bytes), salt = SHA-256(ownerKey + joinerKey + ownerNonce + joinerNonce), info = "yourfile.here/pair/v1 secret")`, 32 bytes, and the pairing's id `HKDF-SHA256(ikm = secret, salt = none, info = "yourfile.here/pair/v1 id")` as 64 lower-case hex digits.
+5. People compare the codes, and each device sends `{"pair":"confirm"}` once its person confirms, or `{"pair":"cancel"}`. A device that has confirmed and heard the other's confirmation keeps the id and the secret, sends `pair-done`, then `pair-keys` with the new id among the rest.
+
+Anything else, out of turn or malformed, ends it with `cancel`. The owner commits to its key and nonce before it sees the joiner's, and the joiner sends its own before it sees the owner's, so nobody in the middle (the server, say) can choose what either screen shows: one that put itself between the two has one chance in a million that their codes match. The secret never leaves the two devices; the server sees only the id, which can't be turned back into it. Worked examples: `protocol/vectors/pairing.json`.
+
+With a device that doesn't say `pair2` (the web app and the app before 0.15.0), the server pairs the two as it used to: it makes up the id itself and sends both `{"type":"paired","key":"…","name":"…"}`. Such a pairing has no secret, so nothing from it is taken without asking (From a paired device, below).
 
 A device "near" this one is one listed with `via` containing `network`: on the same network as far as the server can tell.
 
@@ -71,6 +89,7 @@ One reliable, ordered channel per transfer, opened by the sender: label `file` (
 | `0x13` | Decline | ← receiver | none |
 | `0x20` | Commit | both | 32 bytes (nearby only, never sealed) |
 | `0x21` | Reveal | both | 32 bytes (nearby only, never sealed) |
+| `0x22` | Proof | sender → | 32-byte pairing id, then a 32-byte HMAC (nearby only; From a paired device, below) |
 
 Unknown types are ignored.
 
@@ -119,7 +138,7 @@ Frames go in the clear (DTLS encrypts the channel). Before anything else, each s
 
 The receiver only answers the sender's Commit, never speaks first: a message sent the moment a channel appears can be lost. People compare the two codes; the Offer follows.
 
-**From a paired device.** A client may take what a device it's paired with offers without asking anyone (the web app and the app do, unless that's turned off, and the command-line app with `nearby --paired`, which turns down the rest): a device the server lists with `via` containing `paired`, sending through the server, or, from one app to another, over QUIC with the key the server gives for that device (Between two apps, below), never one only announced on the network, which anything there could do. The code is made as always; nobody is waiting to compare it.
+**From a paired device.** A client may take what a device it's paired with offers without asking anyone (the web app and the app do, unless that's turned off, and the command-line app with `nearby --paired`, which turns down the rest), but only once the sender has proved it's that device: the server's word that two devices are paired isn't enough. A sender that shares a pairing with the receiver (its id is in the receiver's `pairs`, and the sender has its secret), when the receiver says `pair2`, sends **Proof** after Reveal and before the Offer: the pairing's id (32 bytes), then `HMAC-SHA256(secret, "yourfile.here/paired/v1|" + offererFingerprint + "|" + answererFingerprint + "|" + offererNonce + answererNonce)`, the same things the short code is made from. The receiver checks it with that pairing's secret; one it has no secret for, or a wrong one, counts for nothing, and the transfer asks as usual. A Proof holds for that connection's certificates and nonces alone, so it's no use to anyone who sees it. The code is made as always; nobody is waiting to compare it.
 
 **The first message on a channel.** The side that made a data channel (the sender, for a transfer's channel and for each lane) waits 100 ms after the channel opens before its first message on it: a link's Hello, nearby's Commit, a lane's first part. Written at once, that message can travel in one packet with the channel's own opening, and the app's WebRTC driver then hands it out before it has the channel to give it to, and drops it; the transfer never starts. A moment later the message has a packet of its own. (An offline link's two sides say hello again and again until one comes back, so it needs no wait.)
 
@@ -186,7 +205,7 @@ Two apps send to each other over QUIC rather than WebRTC, with [iroh](https://ir
 
 **The connection.** QUIC (RFC 9000), TLS 1.3 with each side's key as a raw public key (RFC 7250), ALPN `yourfile/1`. So each side knows which key is at the other end: the sender dialed the receiver's, and the receiver looks the sender's up among the devices it knows. The sender opens one bidirectional stream; one connection per transfer. Frames go on the stream as `[u32 length][frame]`, big-endian, each at most 1 MiB.
 
-**A transfer.** As in nearby mode: Commit and Reveal both ways and the short code, made from the two keys (as hex) in place of the certificates' fingerprints, with the sender in the offerer's place; then the Offer, Accept and the rest. Nothing is sealed on top of QUIC's own encryption, and the stream is in order, so the receiver's Accept doesn't set `0x01`: Chunk frames, and no lanes. After Done, the receiver finishes its side of the stream and the sender closes the connection.
+**A transfer.** As in nearby mode: Commit and Reveal both ways and the short code, made from the two keys (as hex) in place of the certificates' fingerprints, with the sender in the offerer's place; a paired sender's Proof, made the same way; then the Offer, Accept and the rest. Nothing is sealed on top of QUIC's own encryption, and the stream is in order, so the receiver's Accept doesn't set `0x01`: Chunk frames, and no lanes. After Done, the receiver finishes its side of the stream and the sender closes the connection.
 
 A sender that hasn't reached the other app over QUIC in 5 seconds (12 when they aren't on one network) sends through the server, over WebRTC, if the server lists it.
 
@@ -201,7 +220,7 @@ The app's core speaks link mode, nearby mode (pairing and rooms included) and of
 This is version 1. Every client says what it speaks, so that each side can tell before a transfer starts:
 
 - `v`: the version of this document, a whole number. A client that says none speaks 1 (every one before 0.8.0 said none).
-- `caps`: what it can do beyond that version's plain form, as a list of names (lower-case letters, digits and `-`, at most 24 characters each and 16 of them). A client ignores the names it doesn't know. Defined so far: `quic`, an app that sends to other apps over QUIC and finds them on its network by itself (Between two apps, above); and `retry`, a client that answers a `retry` offer whichever side makes it, also the one that answered the first offer (the web app, and the app from 0.11.0: before that it answered such an offer as the connecting side of DTLS, which it isn't, and a browser refuses that answer).
+- `caps`: what it can do beyond that version's plain form, as a list of names (lower-case letters, digits and `-`, at most 24 characters each and 16 of them). A client ignores the names it doesn't know. Defined so far: `quic`, an app that sends to other apps over QUIC and finds them on its network by itself (Between two apps, above); `retry`, a client that answers a `retry` offer whichever side makes it, also the one that answered the first offer (the web app, and the app from 0.11.0: before that it answered such an offer as the connecting side of DTLS, which it isn't, and a browser refuses that answer); and `pair2`, a client that pairs end to end and takes a paired sender's Proof (Pairing and From a paired device, above; the web app and the app from 0.15.0).
 
 In nearby mode both are in the hello, and the server passes them on in `peers`. In link mode, and again in nearby mode, both are beside every session description (`{"sdp":…,"v":1,"caps":[…]}`), so they also hold for a connection made without the server's list.
 

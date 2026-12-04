@@ -233,7 +233,7 @@ void main() {
   });
 
   test('nearby: the tool is in sight, sends, and is sent to; both show the same code', () async {
-    final near = backend.nearby(name: 'Bridge Phone', device: 'mobile', pairKeys: const []);
+    final near = backend.nearby(name: 'Bridge Phone', device: 'mobile', pairs: const []);
     final updates = <NearbyUpdate>[];
     final changed = StreamController<void>.broadcast();
     near.run().listen((update) {
@@ -280,7 +280,7 @@ void main() {
   });
 
   test('nearby: a device found by its address, where nothing else would find it', () async {
-    final near = backend.nearby(name: 'Bridge Desk', device: 'desktop', pairKeys: const []);
+    final near = backend.nearby(name: 'Bridge Desk', device: 'desktop', pairs: const []);
     final updates = <NearbyUpdate>[];
     final changed = StreamController<void>.broadcast();
     near.run().listen((update) {

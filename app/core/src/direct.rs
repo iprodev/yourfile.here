@@ -15,8 +15,8 @@ use iroh::endpoint::{Connection, RecvStream, SendStream, VarInt};
 use tokio::sync::mpsc;
 
 use crate::codec::Plain;
-use crate::frame::{COMMIT, REVEAL, frame};
-use crate::nearby::{Phase, Problem, SessionEvent, SessionIn, Tell, Transfer};
+use crate::frame::{COMMIT, PROOF, REVEAL, frame};
+use crate::nearby::{Phase, Problem, Proof, Secrets, SessionEvent, SessionIn, Tell, Transcript, Transfer};
 use crate::net::p2p::{self, Dial, P2p};
 use crate::offer::Offer;
 use crate::sas::{self, NONCE_BYTES};
@@ -33,16 +33,13 @@ const LINGER: Duration = Duration::from_millis(1500);
 /// The one channel there is, never full: the stream's own flow control holds the writes back.
 const STREAM: [Room; 1] = [Room { id: 0, queued: 0 }];
 
-/// Who an endpoint's key is: the device's id among those listed and its
-/// name, and whether the server gave that key for that device (rather than
-/// an announcement on the network, which anyone can make).
+/// Who an endpoint's key is: the device's id among those listed, and its name.
 pub(crate) type Who = Arc<dyn Fn(&str) -> Known + Send + Sync>;
 
 /// An endpoint's key, as far as this side knows it.
 pub(crate) struct Known {
     pub id: String,
     pub name: String,
-    pub vouched: bool,
 }
 
 pub(crate) enum Way {
@@ -62,6 +59,10 @@ pub(crate) struct DirectStart {
     pub way: Way,
     pub p2p: Arc<P2p>,
     pub who: Who,
+    /// Sending to a device it's paired with: what it proves that with.
+    pub proof: Option<Proof>,
+    /// Receiving: the pairings a sender's proof is checked against.
+    pub secrets: Secrets,
     pub tell: Tell,
 }
 
@@ -85,10 +86,13 @@ pub(crate) fn start(start: DirectStart) -> mpsc::UnboundedSender<SessionIn> {
             lanes: 0,
         },
         name: start.name,
-        vouched: false,
         giving: start.giving,
         p2p: start.p2p,
         who: start.who,
+        proof: start.proof,
+        secrets: start.secrets,
+        proven: false,
+        transcript: None,
         out: start.tell,
         connection: None,
         send: None,
@@ -113,11 +117,15 @@ enum Read {
 struct Session {
     state: Transfer,
     name: String,
-    /// The server gave the other side's key for the device it's named as.
-    vouched: bool,
     giving: Option<(Offer, Arc<dyn Source>)>,
     p2p: Arc<P2p>,
     who: Who,
+    proof: Option<Proof>,
+    secrets: Secrets,
+    /// The receiving side: the sender proved it's a paired device, before its Offer.
+    proven: bool,
+    /// What the code is made from, once both nonces are known.
+    transcript: Option<Transcript>,
     out: Tell,
     connection: Option<Connection>,
     send: Option<SendStream>,
@@ -210,7 +218,7 @@ impl Session {
             .map_err(|_| "the other app went quiet".to_string())?
             .map_err(|e| e.to_string())?;
         let known = (self.who)(&p2p::their_id(&connection));
-        (self.state.peer, self.name, self.vouched) = (known.id, known.name, known.vouched);
+        (self.state.peer, self.name) = (known.id, known.name);
         let accepted = tokio::time::timeout(p2p::FAR_TIMEOUT, connection.accept_bi())
             .await
             .map_err(|_| "no stream".to_string())?;
@@ -306,6 +314,14 @@ impl Session {
                 _ => self.fail(Problem::Failed),
             };
         }
+        // A paired sender's proof comes before its Offer.
+        if self.incoming.is_some() && self.state.phase == Phase::Connecting && data.first() == Some(&PROOF) {
+            self.proven |= self
+                .transcript
+                .as_ref()
+                .is_some_and(|t| t.proven_by(data, &self.secrets));
+            return;
+        }
         if let Some(outgoing) = self.outgoing.as_mut() {
             if outgoing.receive(data) {
                 self.follow();
@@ -323,11 +339,24 @@ impl Session {
         };
         let ours = self.p2p.id();
         // The sender is the offerer, as in nearby mode; keys in place of fingerprints.
-        self.state.code = if self.giving.is_some() {
-            sas::short_code(&ours, &their_id, &self.nonce, theirs)
+        let transcript = if self.giving.is_some() {
+            Transcript {
+                fp_offerer: ours,
+                fp_answerer: their_id,
+                n_offerer: self.nonce,
+                n_answerer: *theirs,
+            }
         } else {
-            sas::short_code(&their_id, &ours, theirs, &self.nonce)
+            Transcript {
+                fp_offerer: their_id,
+                fp_answerer: ours,
+                n_offerer: *theirs,
+                n_answerer: self.nonce,
+            }
         };
+        self.state.code = transcript.code();
+        let proof = self.proof.map(|proof| transcript.proof_frame(&proof));
+        self.transcript = Some(transcript);
         let Some((offer, _)) = &self.giving else {
             self.incoming = Some(Incoming::new(Box::new(Plain)));
             return self.tell();
@@ -335,6 +364,10 @@ impl Session {
         let mut outgoing = Outgoing::new(Box::new(Plain), offer.clone(), p2p::MAX_MESSAGE);
         match outgoing.start() {
             Ok(offer) => {
+                // Paired with it: the proof goes first, for the offer to be taken without asking.
+                if let Some(proof) = proof {
+                    self.write(proof).await;
+                }
                 self.write(offer).await;
                 self.outgoing = Some(outgoing);
                 self.state.phase = Phase::Waiting;
@@ -355,7 +388,7 @@ impl Session {
                     (self.out)(SessionEvent::Request {
                         sid: self.state.sid.clone(),
                         from: self.state.peer.clone(),
-                        vouched: self.vouched,
+                        proven: self.proven,
                         name: self.name.clone(),
                         code: self.state.code.clone(),
                         offer,

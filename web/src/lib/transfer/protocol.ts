@@ -39,6 +39,8 @@ export const Frame = {
   Decline: 0x13,
   Commit: 0x20,
   Reveal: 0x21,
+  // A sender paired with the receiver proves it (lib/nearby/pairing.ts, proofOf).
+  Proof: 0x22,
 } as const
 
 export interface FileEntry {
@@ -186,8 +188,13 @@ export const PROTOCOL_VERSION = 1
  * session description, so the other device knows before a transfer starts.
  * `retry`: it answers a `retry` offer (an ICE restart to try again for a
  * direct path) whichever side makes it, also the one that answered first.
+ * `pair2`: it pairs end to end, and takes a Proof frame from a paired sender
+ * (docs/PROTOCOL.md, "Pairing").
  */
-export const CAPABILITIES: readonly string[] = ['retry']
+export const CAPABILITIES: readonly string[] = ['retry', 'pair2']
+
+/** The capability named `pair2` (see CAPABILITIES). */
+export const CAN_PAIR = 'pair2'
 
 /** The capability named `retry` (see CAPABILITIES). */
 export const CAN_RETRY = 'retry'

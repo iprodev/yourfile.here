@@ -189,10 +189,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
+  KeptPairing dco_decode_kept_pairing(dynamic raw);
+
+  @protected
   LinkProblem dco_decode_link_problem(dynamic raw);
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<KeptPairing> dco_decode_list_kept_pairing(dynamic raw);
 
   @protected
   List<NearbyDevice> dco_decode_list_nearby_device(dynamic raw);
@@ -512,10 +518,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
+  KeptPairing sse_decode_kept_pairing(SseDeserializer deserializer);
+
+  @protected
   LinkProblem sse_decode_link_problem(SseDeserializer deserializer);
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<KeptPairing> sse_decode_list_kept_pairing(SseDeserializer deserializer);
 
   @protected
   List<NearbyDevice> sse_decode_list_nearby_device(
@@ -899,10 +911,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_kept_pairing(KeptPairing self, SseSerializer serializer);
+
+  @protected
   void sse_encode_link_problem(LinkProblem self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_kept_pairing(
+    List<KeptPairing> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_nearby_device(

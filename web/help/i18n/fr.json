@@ -146,7 +146,6 @@
  "3k0aal": "Sur un appareil, allez dans {device} et touchez {show}. Un code à six chiffres apparaît, pour cinq minutes.",
  "4plmbq": "Tapez-le sur l’autre",
  "1jj8dfg": "L’autre téléphone, maintenant associé au premier",
- "4g6bqf": "Sur l’autre appareil, dans {device} aussi, tapez le code et touchez {pair}. Les deux disent avec qui ils sont associés.",
  "khxzqj": "Dès lors, les deux se voient sur n’importe quel réseau : à la maison, au travail, en données mobiles. Dans {nearby}, chacun affiche l’autre comme {paired}.",
  "198rmeo": "Ou retrouvez-vous dans un salon",
  "g7i63z": "Un salon sur un téléphone, avec son code de cinq lettres",
@@ -224,5 +223,11 @@
  "lwvbrk": "Tous les sujets",
  "1hifxmc": "Autres sujets",
  "1cdmsxf": "« Un appareil n’apparaît pas ? » sur un téléphone : ce qu’il faut vérifier, avec une solution pour chaque cas",
- "1iiamla": "Vous avez changé d’avis ? Tant que ce n’est pas arrivé, {cancel} à côté de l’appareil l’arrête."
+ "1iiamla": "Vous avez changé d’avis ? Tant que ce n’est pas arrivé, {cancel} à côté de l’appareil l’arrête.",
+ "1yfe0mv": "L’autre téléphone, qui affiche un second code à comparer",
+ "phv5w": "Sur l’autre appareil, dans {device} aussi, tapez le code et touchez {pair}. Les deux affichent maintenant un second code à six chiffres.",
+ "mmuub8": "Vérifiez que les deux affichent le même code",
+ "1c28gn": "Si le second code est le même sur les deux, touchez {pair} sur chacun. Les deux disent alors avec qui ils sont associés. Si les codes diffèrent, touchez {cancel}.",
+ "1u8f6qf": "Le second code est fait de ce que les deux appareils se sont envoyé, donc il n’est le même sur les deux que si rien ne s’est glissé entre eux. Ce qui les associe reste sur les deux appareils : le serveur ne l’apprend jamais.",
+ "1ixblv6": "Un appareil associé avec une version plus ancienne de yourfile.here demande avant que ses fichiers arrivent. Associez les deux à nouveau pour changer cela."
 }

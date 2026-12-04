@@ -173,10 +173,10 @@ class FakeBackend implements Backend {
   OfflineProblem? offlineProblem;
 
   @override
-  NearbySession nearby({required String name, required String device, required List<String> pairKeys}) => near
+  NearbySession nearby({required String name, required String device, required List<KeptPairing> pairs}) => near
     ..name = name
     ..kind = device
-    ..keys = pairKeys;
+    ..pairs = pairs;
 
   @override
   Future<OfflineSession> offlineInvite({required String name, required String device}) async =>
@@ -214,7 +214,7 @@ class FakeNearby implements NearbySession {
   final updates = StreamController<NearbyUpdate>(sync: true);
   String name = '';
   String kind = '';
-  List<String> keys = const [];
+  List<KeptPairing> pairs = const [];
   int _sids = 0;
 
   /// What was sent: (device id, items, text) by transfer id.
@@ -230,6 +230,7 @@ class FakeNearby implements NearbySession {
     List<NearbyDevice> devices = const [],
     String? text,
     String? name,
+    String? secret,
     int seconds = 0,
     TransferRequest? request,
     TransferState? transfer,
@@ -241,6 +242,7 @@ class FakeNearby implements NearbySession {
       devices: devices,
       text: text,
       name: name,
+      secret: secret,
       seconds: seconds,
       request: request,
       transfer: transfer,
@@ -277,7 +279,12 @@ class FakeNearby implements NearbySession {
   @override
   void pairJoin(String code) => said.add('pair-join $code');
   @override
-  void setPairKeys(List<String> keys) => said.add('pair-keys ${keys.join(',')}');
+  void pairConfirm() => said.add('pair-confirm');
+  @override
+  void setPairs(List<KeptPairing> pairs) {
+    this.pairs = pairs;
+    said.add('pair-keys ${[for (final p in pairs) p.key].join(',')}');
+  }
   @override
   void roomCreate() => said.add('room-create');
   @override

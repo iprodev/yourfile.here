@@ -169,6 +169,11 @@ function PrivacyPage({ onOpen }: PageProps) {
           with keys that only those devices have.
         </li>
         <li>The key in a share link. It’s the part after the #, which browsers never send to a server.</li>
+        <li>
+          The secret that pairs two devices. They agree on it between themselves, and our server sees only an id made
+          from it. (When one of them has a version of the app from before 0.15.0, our server makes up the pairing’s id,
+          as it used to, and files from that device ask first.)
+        </li>
       </ul>
 
       <h3>What passes through our server</h3>
@@ -176,7 +181,7 @@ function PrivacyPage({ onOpen }: PageProps) {
       <ul>
         <li>your IP address, and the network addresses your browser offers for a direct connection</li>
         <li>your device’s name and type (iPhone, Android phone, Mac, Windows PC and so on), which nearby devices see</li>
-        <li>the short code of a share link, and the codes and keys for pairing and rooms</li>
+        <li>the short code of a share link, the codes for pairing and rooms, and the ids of your device’s pairings</li>
       </ul>
       <p>
         We use your IP address to group devices on the same network, and to limit how many connections, links and

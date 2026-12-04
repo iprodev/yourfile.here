@@ -207,34 +207,70 @@ async function nearbyChecks(browser, dir, big, small, message) {
 
 /**
  * A computer nobody watches: the app pairs with a browser by the code the
- * browser shows (pair), keeps the pairing, and then (nearby --paired) saves
- * what that browser sends without asking, and turns down one it isn't
- * paired with.
+ * browser shows (pair), both confirm the second code they show, the app
+ * keeps the pairing, and then (nearby --paired) saves what that browser
+ * sends without asking, once it proves it's that browser, and turns down
+ * one it isn't paired with.
  */
 async function pairedChecks(browser, dir, file) {
   const state = join(dir, 'paired', 'state.json')
   const page = await newPage(await browser.createBrowserContext(), { name: 'Pine Fox' })
   await page.goto(`${BASE}/#nearby`)
   await page.click('.chip')
-  await clickText(page, 'Show a pairing code', '.settings')
-  const code = (await page.waitForSelector('.settings .big-code').then((el) => el.evaluate((n) => n.textContent))).replace(/\D/g, '')
+  const showCode = async () => {
+    await clickText(page, 'Show a pairing code', '.settings')
+    const el = await page.waitForSelector('.settings .big-code')
+    return (await el.evaluate((n) => n.textContent)).replace(/\D/g, '')
+  }
+  const codeOnPage = () => page.waitForSelector('.settings .code-line .code').then((el) => el.evaluate((n) => n.textContent))
+
+  // The codes are said not to match: cancelled on the app, the browser says so.
+  const first = await showCode()
+  const refused = tool(['--state', state, 'pair', '--site', BASE, '--name', 'Home Server', first])
+  const check = await refused.next((e) => e.event === 'pair-check')
+  assert.equal(check.code, await codeOnPage())
+  refused.say('cancel')
+  assert.equal((await refused.next((e) => e.event === 'error')).error, 'pair')
+  assert.notEqual(await refused.exited, 0)
+  await page.waitForSelector('.settings ::-p-text(Pairing was cancelled on the other device.)')
+  assert.equal(existsSync(state), false)
+  ok('comparing codes with a browser, cancelled on the app: the browser says so, and nothing is kept')
+
+  const code = await showCode()
   // Typed as it's shown, in two halves.
   const pairing = tool(['--state', state, 'pair', '--site', BASE, '--name', 'Home Server', `${code.slice(0, 3)} ${code.slice(3)}`])
-  assert.equal((await pairing.next((e) => e.event === 'paired')).name, 'Pine Fox')
+  const compare = await pairing.next((e) => e.event === 'pair-check')
+  assert.equal(compare.name, 'Pine Fox')
+  assert.match(compare.code, /^\d{3} \d{3}$/)
+  assert.equal(compare.code, await codeOnPage())
+  assert.notEqual(compare.code, check.code)
+  pairing.say('confirm')
+  await pairing.next((e) => e.event === 'pair-confirmed')
+  await page.waitForSelector('.settings ::-p-text(Does \u2068Home Server\u2069’s screen show the same code?)')
+  await clickText(page, 'Pair', '.settings .inline-form')
+  const paired = await pairing.next((e) => e.event === 'paired')
+  assert.equal(paired.name, 'Pine Fox')
+  assert.equal(paired.endToEnd, true)
   assert.equal(await pairing.exited, 0)
   await page.waitForFunction(() => document.querySelector('.settings')?.textContent.includes('Paired with \u2068Home Server\u2069'))
+  // Both keep the same pairing: its key, and the secret the server never saw.
+  const kept = JSON.parse(readFileSync(state, 'utf8')).pairings
   assert.deepEqual(
-    JSON.parse(readFileSync(state, 'utf8')).pairings.map((p) => p.name),
+    kept.map((p) => p.name),
     ['Pine Fox'],
   )
+  const theirs = await page.evaluate(() => JSON.parse(localStorage.getItem('yourfile.pairings')))
+  assert.equal(theirs[0].key, kept[0].key)
+  assert.equal(theirs[0].secret, kept[0].secret)
+  assert.equal(Buffer.from(kept[0].secret, 'base64url').length, 32)
   const listed = tool(['--state', state, 'pair', '--list'])
-  assert.deepEqual((await listed.next((e) => e.event === 'pairings')).pairings, [{ name: 'Pine Fox' }])
+  assert.deepEqual((await listed.next((e) => e.event === 'pairings')).pairings, [{ name: 'Pine Fox', endToEnd: true }])
   assert.equal(await listed.exited, 0)
-  ok('the app paired with a browser by the code the browser showed, and kept the pairing')
+  ok('the app paired with a browser by the code the browser showed, both confirmed the second code, and kept the pairing')
 
   const into = join(dir, 'paired', 'inbox')
   const server = tool(['--state', state, 'nearby', '--site', BASE, '--name', 'Home Server', '--paired', '--out', into])
-  assert.deepEqual((await server.next((e) => e.event === 'pairings')).pairings, [{ name: 'Pine Fox' }])
+  assert.deepEqual((await server.next((e) => e.event === 'pairings')).pairings, [{ name: 'Pine Fox', endToEnd: true }])
   await page.click('.app-nav__item[href="#nearby"]')
   await waitStatus(page, 'Home Server', /Paired/)
   await (await (await tileFor(page, 'Home Server')).$('input[type=file]')).uploadFile(file.path)
@@ -255,8 +291,33 @@ async function pairedChecks(browser, dir, file) {
   assert.deepEqual(tree(into), [[file.name, file.sha]])
   ok('and turned down a browser it isn’t paired with')
 
+  // The app sends to the browser it's paired with: it proves it, and the
+  // browser takes it without asking.
+  const homeward = tool(['--state', state, 'nearby', '--site', BASE, '--name', 'Home Desk', '--to', 'Pine Fox', file.path])
+  await page.waitForSelector('dialog.received[open] ::-p-text(Your file is here.)', { timeout: 60_000 })
+  assert.equal(await homeward.exited, 0)
+  await clickText(page, 'Close', 'dialog.received[open]')
+  ok('and the browser took what the app it’s paired with sent, without asking')
+
+  // The same pairing without its secret, as an older version kept one: the
+  // server still says the two are paired, but that isn't enough.
   server.kill()
   await server.exited
+  const old = JSON.parse(readFileSync(state, 'utf8'))
+  writeFileSync(state, JSON.stringify({ pairings: old.pairings.map(({ secret: _, ...p }) => p) }))
+  const careful = tool(['--state', state, 'nearby', '--site', BASE, '--name', 'Home Server', '--paired', '--out', into])
+  await careful.next((e) => e.event === 'pairings')
+  await waitStatus(page, 'Home Server', /Paired/)
+  await (await (await tileFor(page, 'Home Server')).$('input[type=file]')).uploadFile(file.path)
+  const unproven = await careful.next((e) => e.event === 'request')
+  assert.equal(unproven.paired, false)
+  await careful.next((e) => e.event === 'declined' && e.sid === unproven.sid)
+  await waitStatus(page, 'Home Server', /declined/)
+  careful.kill()
+  await careful.exited
+  writeFileSync(state, JSON.stringify(old))
+  ok('and a pairing without its secret (the old kind) is no reason to take anything')
+
   const forget = tool(['--state', state, 'pair', '--forget', 'pine fox'])
   assert.equal((await forget.next((e) => e.event === 'forgotten')).count, 1)
   assert.equal(await forget.exited, 0)
@@ -383,6 +444,34 @@ async function directChecks(dir, big, small) {
   }
   shelf.kill()
   ok(`two apps on one network found each other and sent over QUIC, both showing ${sent.code}, in ${seconds}s`)
+
+  // Paired with each other: over QUIC too, the one sending proves it, and
+  // the other (nearby --paired) takes it without asking.
+  const [cedarState, birchState] = [join(dir, 'cedar.json'), join(dir, 'birch.json')]
+  const owner = tool(['--state', cedarState, 'pair', '--site', BASE, '--name', 'Cedar Shelf'])
+  const shown = (await owner.next((e) => e.event === 'pair-code')).code
+  const joiner = tool(['--state', birchState, 'pair', '--site', BASE, '--name', 'Birch Desk', shown])
+  const [ownerSees, joinerSees] = await Promise.all([owner, joiner].map((t) => t.next((e) => e.event === 'pair-check')))
+  assert.equal(ownerSees.code, joinerSees.code)
+  assert.deepEqual([ownerSees.name, joinerSees.name], ['Birch Desk', 'Cedar Shelf'])
+  owner.say('confirm')
+  joiner.say('y')
+  await Promise.all([owner, joiner].map((t) => t.next((e) => e.event === 'paired')))
+  assert.deepEqual(await Promise.all([owner.exited, joiner.exited]), [0, 0])
+  const pairedInto = join(dir, 'direct-paired')
+  const cedar = tool(['--state', cedarState, 'nearby', '--site', BASE, '--name', 'Cedar Shelf', '--paired', '--out', pairedInto])
+  await cedar.next((e) => e.event === 'status' && e.status === 'online')
+  const birch = tool(['--state', birchState, 'nearby', '--site', BASE, '--name', 'Birch Desk', '--to', 'Cedar Shelf', small.path])
+  const proved = await cedar.next((e) => e.event === 'request', 90_000)
+  assert.equal(proved.paired, true)
+  const arrived = await cedar.next((e) => e.event === 'transfer' && !e.outgoing && e.phase === 'done')
+  assert.ok(arrived.direct, 'it didn’t go over QUIC')
+  assert.equal(await birch.exited, 0)
+  await cedar.next((e) => e.event === 'done' && e.sid === arrived.sid)
+  assert.deepEqual(tree(pairedInto), [[small.name, small.sha]])
+  cedar.kill()
+  await cedar.exited
+  ok('two apps paired with each other: over QUIC, one proved it, and the other took it without asking')
 
   // No server at all.
   const nowhere = 'http://127.0.0.1:9'

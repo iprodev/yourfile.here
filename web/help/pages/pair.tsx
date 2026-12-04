@@ -21,11 +21,19 @@ export const pair: HelpPage = {
               })}
             </p>
           </Step>
-          <Step title={t('Type it on the other')} shot="pair-done" alt={t('The other phone, now paired with the first')}>
+          <Step title={t('Type it on the other')} shot="pair-check" alt={t('The other phone, showing a second code to compare')}>
             <p>
-              {tx('On the other device, in {device} too, type the code and tap {pair}. Both say who they’re paired with.', {
+              {tx('On the other device, in {device} too, type the code and tap {pair}. Now both show a second six-digit code.', {
                 device: <Ui>{t('This device')}</Ui>,
                 pair: <Ui>{t('Pair')}</Ui>,
+              })}
+            </p>
+          </Step>
+          <Step title={t('Check that both show the same code')} shot="pair-done" alt={t('The other phone, now paired with the first')}>
+            <p>
+              {tx('If the second code is the same on both, tap {pair} on each. Both then say who they’re paired with. If the codes differ, tap {cancel}.', {
+                pair: <Ui>{t('Pair')}</Ui>,
+                cancel: <Ui>{t('Cancel')}</Ui>,
               })}
             </p>
             <p>
@@ -62,6 +70,9 @@ export const pair: HelpPage = {
       <Notes title={t('Good to know')}>
         <li>{t('Pair your own devices, and people you send to often. A room is for a group, for as long as you need it.')}</li>
         <li>
+          {t('The second code is made from what the two devices sent each other, so it’s the same on both only if nothing came between them. What pairs them stays on the two devices: the server never learns it.')}
+        </li>
+        <li>
           {tx('What a paired device sends arrives without asking. To be asked anyway, turn off {setting} in {device}.', {
             setting: <Ui>{t('Accept from paired devices without asking')}</Ui>,
             device: <Ui>{t('This device')}</Ui>,
@@ -74,6 +85,7 @@ export const pair: HelpPage = {
           })}
         </li>
         <li>{t('A pairing is kept on the device, in the browser or the app that made it. Clearing the site’s data in the browser forgets it.')}</li>
+        <li>{t('A device paired with an older version of yourfile.here asks before its files arrive. Pair the two again to change that.')}</li>
       </Notes>
     </>
   ),

@@ -146,7 +146,6 @@
  "3k0aal": "En un dispositivo, ve a {device} y toca {show}. Aparece un código de seis dígitos, durante cinco minutos.",
  "4plmbq": "Escríbelo en el otro",
  "1jj8dfg": "El otro teléfono, ya vinculado con el primero",
- "4g6bqf": "En el otro dispositivo, también en {device}, escribe el código y toca {pair}. Los dos dicen con quién están vinculados.",
  "khxzqj": "A partir de entonces, los dos se ven en cualquier red: en casa, en el trabajo, con datos móviles. En {nearby}, cada uno muestra al otro como {paired}.",
  "198rmeo": "O reuníos en una sala",
  "g7i63z": "Una sala en un teléfono, con su código de cinco letras",
@@ -224,5 +223,11 @@
  "lwvbrk": "Todos los temas",
  "1hifxmc": "Más temas",
  "1cdmsxf": "«¿No ves un dispositivo?» en un teléfono: qué comprobar, con una forma de llegar a cada solución",
- "1iiamla": "¿Cambiaste de idea? Mientras no haya llegado, {cancel} junto al dispositivo lo detiene."
+ "1iiamla": "¿Cambiaste de idea? Mientras no haya llegado, {cancel} junto al dispositivo lo detiene.",
+ "1yfe0mv": "El otro teléfono, que muestra un segundo código para comparar",
+ "phv5w": "En el otro dispositivo, también en {device}, escribe el código y toca {pair}. Ahora los dos muestran un segundo código de seis dígitos.",
+ "mmuub8": "Comprueba que los dos muestran el mismo código",
+ "1c28gn": "Si el segundo código es el mismo en los dos, toca {pair} en cada uno. Luego los dos dicen con quién están vinculados. Si los códigos no coinciden, toca {cancel}.",
+ "1u8f6qf": "El segundo código se hace con lo que los dos dispositivos se enviaron, así que solo coincide en los dos si nada se metió entre ellos. Lo que los vincula se queda en los dos dispositivos: el servidor nunca lo sabe.",
+ "1ixblv6": "Un dispositivo vinculado con una versión anterior de yourfile.here pregunta antes de que lleguen sus archivos. Vincula los dos de nuevo para cambiarlo."
 }

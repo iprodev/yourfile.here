@@ -146,7 +146,6 @@
  "3k0aal": "Li ser amûrekê, here {device} û {show} bitikîne. Kodeke şeş-hejmarî xuya dike, ji bo pênc deqeyan.",
  "4plmbq": "Wê li ser ya din binivîse",
  "1jj8dfg": "Telefona din, niha bi ya yekem re cotkirî",
- "4g6bqf": "Li ser amûra din, dîsa di {device} de, kodê binivîse û {pair} bitikîne. Her du dibêjin bi kê re cotkirî ne.",
  "khxzqj": "Ji wê demê ve her du li ser her torê hev dibînin: li malê, li kar, li ser daneyên mobîl. Di {nearby} de, her yek ya din wek {paired} nîşan dide.",
  "198rmeo": "An li odeyekê bicivin",
  "g7i63z": "Odeyek li ser telefonekê, bi koda xwe ya pênc-tîpî",
@@ -224,5 +223,11 @@
  "lwvbrk": "Hemû mijar",
  "1hifxmc": "Mijarên din",
  "1cdmsxf": "«Amûrekê nabînî?» li ser telefonekê: tiştê ku divê were kontrolkirin, bi rêyekê ji bo her çareseriyê",
- "1iiamla": "Te dev jê berda? Heta ku negihîştibe, {cancel} li kêleka amûrê wê radiwestîne."
+ "1iiamla": "Te dev jê berda? Heta ku negihîştibe, {cancel} li kêleka amûrê wê radiwestîne.",
+ "1yfe0mv": "Telefona din, ku kodeke duyemîn ji bo berhevkirinê nîşan dide",
+ "phv5w": "Li ser amûra din, dîsa di {device} de, kodê binivîse û {pair} bitikîne. Niha her du kodeke duyemîn a şeş reqemî nîşan didin.",
+ "mmuub8": "Binêre ka her du heman kodê nîşan didin",
+ "1c28gn": "Eger kodê duyemîn li ser her duyan yek be, li ser her yekê {pair} bitikîne. Paşê her du dibêjin bi kê re cotkirî ne. Eger kod cuda bin, {cancel} bitikîne.",
+ "1u8f6qf": "Kodê duyemîn ji tiştên ku her du amûran ji hev re şandine tê çêkirin, ji ber vê yekê tenê dema ku tiştek nekeve navbera wan li ser her duyan yek e. Tiştê ku wan cot dike li ser her du amûran dimîne: server qet pê nizane.",
+ "1ixblv6": "Amûreke ku bi guhertoyeke kevntir a yourfile.here re hatiye cotkirin, berî ku pelên wê werin dipirse. Ji bo guhertina vê, her du amûran dîsa cot bike."
 }

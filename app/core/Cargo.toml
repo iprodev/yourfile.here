@@ -13,12 +13,14 @@ bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 getrandom = "0.3"
 hkdf = "0.13"
+hmac = "0.13"
 if-addrs = "0.15"
 iroh = { version = "1.5", default-features = false, features = ["tls-ring", "portmapper"] }
 iroh-relay = { version = "1.5", default-features = false, features = ["tls-ring"] }
 log = "0.4"
 mdns-sd = "0.22"
 noq-proto = { version = "1.5", default-features = false }
+p256 = { version = "0.13", default-features = false, features = ["ecdh", "std"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 rqrr = "0.11"
 rtc = "0.20"

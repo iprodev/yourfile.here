@@ -16,6 +16,7 @@ use yourfile_core::nearby::{self as core, Me};
 use yourfile_core::net::beacon::FindProblem;
 use yourfile_core::offer::Offer;
 use yourfile_core::offline::{self, CodeProblem, JoinError, OfflineLink};
+use yourfile_core::pairing::{secret_text, PairKey};
 
 use crate::api::transfer::{read_items, runtime, OfferedFile, SendItem, ShareProblem};
 use crate::frb_generated::StreamSink;
@@ -111,8 +112,9 @@ pub struct TransferRequest {
     pub files: Vec<OfferedFile>,
     pub text: Option<String>,
     pub total: i64,
-    /// It's a device this one is paired with, and it's that device sending:
-    /// the core's word (never a name), for accepting without asking.
+    /// It's a device this one paired with end to end, and it proved it's
+    /// that device sending: the core's word (never a name, nor the server's
+    /// alone), for accepting without asking.
     pub paired: bool,
 }
 
@@ -169,10 +171,20 @@ pub enum NearbyEvent {
     Devices,
     /// The code to give another device to pair with this one (`text`), good for `seconds`.
     PairCode,
-    /// Paired: the key to keep (`text`) and the other device's name (`name`).
+    /// Pairing with the device that typed this one's code, or showed the one
+    /// typed here (`name`): the code both screens show, to compare (`text`;
+    /// empty until there is one). Then `pair_confirm`, or `pair_cancel`.
+    PairCheck,
+    /// Paired: the key to keep (`text`), the other device's name (`name`), and
+    /// the pairing's secret to keep with it (`secret`), when the two paired end
+    /// to end; with a device too old for that, none, and what it sends asks first.
     Paired,
     /// Pairing didn't work (`text` is the server's reason).
     PairError,
+    /// Pairing ended without the two being paired: `text` is `cancelled`
+    /// (on the other device) or `failed` (it didn't add up, took too long, or
+    /// the other device left).
+    PairEnded,
     /// The room this device is in (`text`; empty for none).
     Room,
     RoomError,
@@ -200,6 +212,21 @@ pub struct NearbyDevice {
     pub room: String,
 }
 
+/// A pairing as the app keeps it: its key, and its secret (base64url) when
+/// the two devices paired end to end.
+#[derive(Debug, Clone)]
+pub struct KeptPairing {
+    pub key: String,
+    pub secret: Option<String>,
+}
+
+fn pair_keys(pairs: Vec<KeptPairing>) -> Vec<PairKey> {
+    pairs
+        .iter()
+        .map(|p| PairKey::kept(&p.key, p.secret.as_deref()))
+        .collect()
+}
+
 #[derive(Debug, Clone)]
 pub struct NearbyUpdate {
     pub event: NearbyEvent,
@@ -207,6 +234,8 @@ pub struct NearbyUpdate {
     pub devices: Vec<NearbyDevice>,
     pub text: Option<String>,
     pub name: Option<String>,
+    /// A pairing's secret, to keep (`Paired`).
+    pub secret: Option<String>,
     pub seconds: i64,
     pub request: Option<TransferRequest>,
     pub transfer: Option<TransferState>,
@@ -221,6 +250,7 @@ impl NearbyUpdate {
             devices: Vec::new(),
             text: None,
             name: None,
+            secret: None,
             seconds: 0,
             request: None,
             transfer: None,
@@ -248,17 +278,17 @@ pub struct Nearby {
 
 impl Nearby {
     /// `device` is `desktop`, `mobile` or `tablet`; `platform` one of the
-    /// protocol's (`android`, say); `pair_keys` the keys of the devices this
-    /// one is paired with. Nothing happens until `run`.
+    /// protocol's (`android`, say); `pairs` the devices this one is paired
+    /// with. Nothing happens until `run`.
     #[frb(sync)]
-    pub fn open(site: String, name: String, device: String, platform: String, pair_keys: Vec<String>) -> Nearby {
+    pub fn open(site: String, name: String, device: String, platform: String, pairs: Vec<KeptPairing>) -> Nearby {
         Nearby {
             site,
             me: Mutex::new(Some(Me {
                 name,
                 device,
                 platform,
-                pair_keys,
+                pairs: pair_keys(pairs),
             })),
             running: Mutex::new(None),
             sinks: Sinks::default(),
@@ -306,11 +336,20 @@ impl Nearby {
                         seconds: expires_in as i64,
                         ..NearbyUpdate::text(NearbyEvent::PairCode, code)
                     },
-                    core::NearbyEvent::Paired { key, name } => NearbyUpdate {
+                    core::NearbyEvent::PairCheck { name, code } => NearbyUpdate {
                         name: Some(name),
+                        ..NearbyUpdate::text(NearbyEvent::PairCheck, code)
+                    },
+                    core::NearbyEvent::Paired { key, name, secret } => NearbyUpdate {
+                        name: Some(name),
+                        secret: secret.as_ref().map(secret_text),
                         ..NearbyUpdate::text(NearbyEvent::Paired, key)
                     },
                     core::NearbyEvent::PairError(reason) => NearbyUpdate::text(NearbyEvent::PairError, reason),
+                    core::NearbyEvent::PairEnded { cancelled } => NearbyUpdate::text(
+                        NearbyEvent::PairEnded,
+                        if cancelled { "cancelled" } else { "failed" }.to_string(),
+                    ),
                     core::NearbyEvent::Room(code) => NearbyUpdate::text(NearbyEvent::Room, code),
                     core::NearbyEvent::RoomError(reason) => NearbyUpdate::text(NearbyEvent::RoomError, reason),
                     core::NearbyEvent::Request {
@@ -398,6 +437,8 @@ impl Nearby {
         self.with(|n| n.pair_start());
     }
 
+    /// Stops pairing: the code this device shows, or comparing codes with
+    /// another device (which is told).
     #[frb(sync)]
     pub fn pair_cancel(&self) {
         self.with(|n| n.pair_cancel());
@@ -409,10 +450,16 @@ impl Nearby {
         self.with(|n| n.pair_join(&code));
     }
 
-    /// The keys of the devices this one is paired with, after one was added or forgotten.
+    /// The other device shows the same code as this one (`PairCheck`).
     #[frb(sync)]
-    pub fn set_pair_keys(&self, keys: Vec<String>) {
-        self.with(|n| n.pair_keys(keys));
+    pub fn pair_confirm(&self) {
+        self.with(|n| n.pair_confirm());
+    }
+
+    /// The devices this one is paired with, after one was added or forgotten.
+    #[frb(sync)]
+    pub fn set_pairs(&self, pairs: Vec<KeptPairing>) {
+        self.with(|n| n.set_pairs(pair_keys(pairs)));
     }
 
     #[frb(sync)]
@@ -596,7 +643,7 @@ impl Offline {
             name,
             device,
             platform,
-            pair_keys: Vec::new(),
+            pairs: Vec::new(),
         };
         let (link, code) = runtime()
             .block_on(OfflineLink::invite(me, events))
@@ -612,7 +659,7 @@ impl Offline {
             name,
             device,
             platform,
-            pair_keys: Vec::new(),
+            pairs: Vec::new(),
         };
         let (link, code) = runtime()
             .block_on(OfflineLink::join(&invitation, me, events))

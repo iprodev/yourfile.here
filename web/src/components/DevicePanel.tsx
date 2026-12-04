@@ -107,7 +107,35 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
       <section className="panel-section">
         <h2 className="panel-section__title">{t('Pair a device')}</h2>
         <p className="muted">{t('Paired devices see each other on any network, not just this one.')}</p>
-        {nearby.pairCode ? (
+        {nearby.pairCheck ? (
+          <div className="stack">
+            {nearby.pairCheck.code ? (
+              <div className="code-line" aria-live="polite">
+                <p className="code-line__label">
+                  {nearby.pairCheck.confirmed
+                    ? t('Tap Pair on {name} too.', { name: isolate(nearby.pairCheck.name) })
+                    : t('Does {name}’s screen show the same code?', { name: isolate(nearby.pairCheck.name) })}
+                </p>
+                <p className="code" aria-label={t('Code {code}', { code: nearby.pairCheck.code })}>
+                  {nearby.pairCheck.code}
+                </p>
+                <p className="code-line__label">{t('If the codes differ, cancel.')}</p>
+              </div>
+            ) : (
+              <p className="notice">{t('Connecting…')}</p>
+            )}
+            <div className="inline-form">
+              {nearby.pairCheck.code && !nearby.pairCheck.confirmed && (
+                <button className="button" onClick={nearby.confirmPairing}>
+                  {t('Pair')}
+                </button>
+              )}
+              <button className="button button--quiet" onClick={nearby.cancelPairing}>
+                {t('Cancel')}
+              </button>
+            </div>
+          </div>
+        ) : nearby.pairCode ? (
           <div className="stack">
             <p className="big-code" aria-label={t('Pairing code {code}', { code: nearby.pairCode.code })}>
               {nearby.pairCode.code.slice(0, 3)} {nearby.pairCode.code.slice(3)}
@@ -157,7 +185,11 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
           <ul className="pairings">
             {nearby.pairings.map((p) => (
               <li key={p.key}>
-                <span dir="auto">{p.name}</span>
+                <span className="pairings__name">
+                  <span dir="auto">{p.name}</span>
+                  {/* Paired before pairing was end to end: the server made up its key. */}
+                  {!p.secret && <span className="muted">{t('Pair again to receive from it without asking.')}</span>}
+                </span>
                 <button className="link-button" onClick={() => nearby.unpair(p.key)}>
                   {t('Unpair')}
                 </button>

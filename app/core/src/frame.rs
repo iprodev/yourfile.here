@@ -13,6 +13,8 @@ pub const DONE: u8 = 0x12;
 pub const DECLINE: u8 = 0x13;
 pub const COMMIT: u8 = 0x20;
 pub const REVEAL: u8 = 0x21;
+/// A paired sender proves it's that device (pairing.rs, `proof`), before its Offer.
+pub const PROOF: u8 = 0x22;
 
 /// Accept's flag: the receiver takes Part frames, on the main channel and on lanes.
 pub const ACCEPT_PARTS: u8 = 0x01;

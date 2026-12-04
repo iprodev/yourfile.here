@@ -146,7 +146,6 @@
  "3k0aal": "Bir cihazda {device} bölümüne gidin ve {show} düğmesine dokunun. Beş dakika geçerli altı haneli bir kod görünür.",
  "4plmbq": "Diğerine yazın",
  "1jj8dfg": "Diğer telefon, artık ilkiyle eşleşmiş",
- "4g6bqf": "Diğer cihazda, yine {device} içinde, kodu yazın ve {pair} düğmesine dokunun. İkisi de kiminle eşleştiğini söyler.",
  "khxzqj": "Bundan sonra ikisi her ağda birbirini görür: evde, işte, mobil veride. {nearby} içinde her biri diğerini {paired} olarak gösterir.",
  "198rmeo": "Ya da bir odada buluşun",
  "g7i63z": "Bir telefonda bir oda, beş harfli koduyla",
@@ -224,5 +223,11 @@
  "lwvbrk": "Tüm konular",
  "1hifxmc": "Diğer konular",
  "1cdmsxf": "Bir telefonda “Bir cihazı göremiyor musunuz?”: nelere bakılacağı, her çözüme bir yolla",
- "1iiamla": "Fikrinizi mi değiştirdiniz? Ulaşana kadar cihazın yanındaki {cancel} onu durdurur."
+ "1iiamla": "Fikrinizi mi değiştirdiniz? Ulaşana kadar cihazın yanındaki {cancel} onu durdurur.",
+ "1yfe0mv": "Diğer telefon, karşılaştırmak için ikinci bir kod gösteriyor",
+ "phv5w": "Diğer cihazda, yine {device} içinde, kodu yazın ve {pair} düğmesine dokunun. Şimdi ikisi de altı haneli ikinci bir kod gösterir.",
+ "mmuub8": "İkisinin de aynı kodu gösterdiğini kontrol edin",
+ "1c28gn": "İkinci kod ikisinde de aynıysa, her birinde {pair} düğmesine dokunun. Ardından ikisi de kiminle eşleştiğini söyler. Kodlar farklıysa {cancel} düğmesine dokunun.",
+ "1u8f6qf": "İkinci kod, iki cihazın birbirine gönderdiklerinden yapılır; bu yüzden ancak araya hiçbir şey girmediyse ikisinde de aynıdır. Onları eşleştiren şey iki cihazda kalır: sunucu bunu asla öğrenmez.",
+ "1ixblv6": "yourfile.here’in eski bir sürümüyle eşleştirilmiş bir cihaz, dosyaları gelmeden önce sorar. Bunu değiştirmek için iki cihazı yeniden eşleştirin."
 }

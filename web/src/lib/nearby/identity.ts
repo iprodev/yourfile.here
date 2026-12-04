@@ -8,9 +8,16 @@ export type Platform = 'iphone' | 'ipad' | 'android' | 'mac' | 'windows' | 'linu
 export const PLATFORMS: Platform[] = ['iphone', 'ipad', 'android', 'mac', 'windows', 'linux', 'chromeos']
 
 export interface Pairing {
+  /** What the server knows the pairing by (in pairKeys). */
   key: string
   name: string
   pairedAt: number
+  /**
+   * The secret only the two devices know (base64url), when they paired end
+   * to end (lib/nearby/pairing.ts). A pairing made before that has none: the
+   * server made up its key, so it isn't trusted to send without asking.
+   */
+  secret?: string
 }
 
 // 64 × 64 names, so that two devices on one network rarely share one (and
@@ -75,7 +82,9 @@ export function loadPairings(): Pairing[] {
   try {
     const list = JSON.parse(read(PAIRS_KEY) ?? '[]')
     return Array.isArray(list)
-      ? list.filter((p) => typeof p?.key === 'string' && /^[0-9a-f]{64}$/.test(p.key) && typeof p.name === 'string')
+      ? list
+          .filter((p) => typeof p?.key === 'string' && /^[0-9a-f]{64}$/.test(p.key) && typeof p.name === 'string')
+          .map((p) => (typeof p.secret === 'string' ? p : { key: p.key, name: p.name, pairedAt: p.pairedAt }))
       : []
   } catch {
     return []

@@ -227,18 +227,53 @@ try {
   await beta.click('.app-nav__item[href="#nearby"]')
   ok('turning the history off clears it')
 
-  // Pairing with a six-digit code, from the "This device" tab.
+  // Pairing with a six-digit code, from the "This device" tab. Then both
+  // screens show a code made from what the two devices exchanged, to compare.
+  const showPairCode = async () => {
+    await clickText(alpha, 'Show a pairing code', '.settings')
+    const el = await alpha.waitForSelector('.settings .big-code')
+    return (await el.evaluate((n) => n.textContent)).replace(/\D/g, '')
+  }
+  const comparing = () =>
+    Promise.all(
+      [alpha, beta].map((page) => page.waitForSelector('.settings .code-line .code').then((el) => el.evaluate((n) => n.textContent))),
+    )
   await alpha.click('.chip')
-  await clickText(alpha, 'Show a pairing code', '.settings')
-  const pairCode = (await alpha.waitForSelector('.settings .big-code').then((el) => el.evaluate((n) => n.textContent))).replace(/\D/g, '')
   await beta.click('.chip')
+  await beta.type('.settings input[inputmode=numeric]', await showPairCode())
+  await clickText(beta, 'Pair', '.settings form')
+  const [first, again] = await comparing()
+  assert.match(first, /^\d{3} \d{3}$/)
+  assert.equal(first, again)
+  // The codes differ, say: cancelled on one, the other says so.
+  await clickText(beta, 'Cancel', '.settings .inline-form')
+  await alpha.waitForSelector('.settings ::-p-text(Pairing was cancelled on the other device.)')
+  assert.equal(await alpha.evaluate(() => localStorage.getItem('yourfile.pairings')), null)
+  ok('comparing codes, cancelled on one device: the other says so, and neither is paired')
+
   // Typed on a Persian keyboard: ۱۲۳…
-  const persian = [...pairCode].map((d) => String.fromCharCode(0x06f0 + Number(d))).join('')
+  const persian = [...(await showPairCode())].map((d) => String.fromCharCode(0x06f0 + Number(d))).join('')
   await beta.type('.settings input[inputmode=numeric]', persian)
   await clickText(beta, 'Pair', '.settings form')
+  const [code, same] = await comparing()
+  assert.equal(code, same)
+  assert.notEqual(code, first)
+  await clickText(alpha, 'Pair', '.settings .inline-form')
+  await alpha.waitForSelector('.settings ::-p-text(Tap Pair on \u2068Beta Owl\u2069 too.)')
+  await clickText(beta, 'Pair', '.settings .inline-form')
   await beta.waitForFunction(() => document.querySelector('.settings')?.textContent.includes('Paired with \u2068Alpha Fox\u2069'))
   await alpha.waitForFunction(() => document.querySelector('.settings')?.textContent.includes('Paired with \u2068Beta Owl\u2069'))
-  ok('pairing with a code typed in Persian digits worked on both sides')
+  // Both keep the same secret; the server knows the pairing by an id made from it.
+  const [kept, theirs] = await Promise.all(
+    [alpha, beta].map((page) => page.evaluate(() => JSON.parse(localStorage.getItem('yourfile.pairings')))),
+  )
+  assert.equal(kept.length, 1)
+  assert.equal(kept[0].key, theirs[0].key)
+  assert.equal(kept[0].secret, theirs[0].secret)
+  assert.equal(Buffer.from(kept[0].secret, 'base64url').length, 32)
+  assert.match(kept[0].key, /^[0-9a-f]{64}$/)
+  assert.notEqual(kept[0].key, Buffer.from(kept[0].secret, 'base64url').toString('hex'))
+  ok('pairing with a code typed in Persian digits, then comparing codes, worked on both sides')
 
   // A temporary room.
   await clickText(alpha, 'Create a room', '.settings')
@@ -273,6 +308,26 @@ try {
   await clickText(alpha, 'Decline', 'dialog.incoming[open]')
   await waitStatus(beta, 'Alpha Fox', /declined/)
   ok('turned off, a paired device asks first too')
+
+  // A pairing from before pairing was end to end (the server made up its key)
+  // asks first, whatever the server says, and says what to do about it.
+  await alpha.click('.chip')
+  await clickText(alpha, 'Accept from paired devices without asking', '.settings')
+  assert.equal(await alpha.evaluate(() => localStorage.getItem('yourfile.acceptPaired')), null)
+  await alpha.evaluate(() => {
+    const list = JSON.parse(localStorage.getItem('yourfile.pairings'))
+    localStorage.setItem('yourfile.pairings', JSON.stringify(list.map(({ secret: _, ...p }) => p)))
+  })
+  await alpha.reload()
+  await alpha.click('.chip')
+  await alpha.waitForSelector('.settings ::-p-text(Pair again to receive from it without asking.)')
+  await alpha.click('.app-nav__item[href="#nearby"]')
+  await waitStatus(beta, 'Alpha Fox', /Paired/, 15_000)
+  await (await (await tileFor(beta, 'Alpha Fox')).$('input[type=file]')).uploadFile(files[1].path)
+  assert.equal(await dialogTitle(alpha), 'Beta Owl wants to send you a file')
+  await clickText(alpha, 'Decline', 'dialog.incoming[open]')
+  await waitStatus(beta, 'Alpha Fox', /declined/)
+  ok('paired the old way, a device asks first, and the pairing says to pair again')
 
   // Renaming shows up on the other side.
   await alpha.click('.app-nav__item[href="#nearby"]')

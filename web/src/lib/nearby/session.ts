@@ -26,6 +26,7 @@ import {
 import { OfferTooLargeError, Outgoing, type OutgoingProgress } from '../transfer/outgoing'
 import { Frame, type Offer, frame } from '../transfer/protocol'
 import type { Sink } from '../transfer/sinks'
+import { proofOf } from './pairing'
 
 /**
  * Setup messages for one transfer. Over a connection of its own: the usual
@@ -72,6 +73,11 @@ interface SenderOptions extends Common {
   role: 'sender'
   files: File[]
   text?: string
+  /**
+   * The pairing this device shares with the receiver, to prove it's that
+   * paired device (a Proof frame), when the receiver takes one (pair2).
+   */
+  proof?: { key: string; secret: Bytes }
   onCode(code: string): void
   onProgress(progress: OutgoingProgress): void
   onError(kind: SessionError): void
@@ -79,7 +85,14 @@ interface SenderOptions extends Common {
 
 interface ReceiverOptions extends Common {
   role: 'receiver'
-  onRequest(code: string, offer: Offer): void
+  /**
+   * `proven`: the sender proved it's a device this one paired with end to
+   * end (a Proof frame, checked with the pairing's secret): only then may
+   * it be taken without asking.
+   */
+  onRequest(code: string, offer: Offer, proven: boolean): void
+  /** The secret of the pairing with this key, if this device has one end to end. */
+  secretFor?(key: string): Bytes | null
   /** Bytes written in order, and bytes arrived (see Incoming). */
   onProgress(written: number, arrived: number): void
   onDone(): void
@@ -116,6 +129,11 @@ export class NearbySession {
   private theyAreReady = false
   private theirCommit: Bytes | null = null
   private code: string | null = null
+  // What the short code is made from, which a Proof covers too.
+  private transcript: { fpOfferer: string; fpAnswerer: string; nOfferer: Bytes; nAnswerer: Bytes } | null = null
+  // The receiver: the sender proved it's a paired device, before its Offer.
+  private proven = false
+  private offered = false
   private outgoing: Outgoing | null = null
   private incoming: Incoming | null = null
   // A transfer's extra lanes on a slow path (see lanes.ts): never over a shared connection.
@@ -321,6 +339,10 @@ export class NearbySession {
       return this.fail('failed')
     }
 
+    // A paired sender's proof comes before its Offer (see takeProof).
+    if (this.incoming && data.byteLength > 0 && new Uint8Array(data)[0] === Frame.Proof) {
+      return this.takeProof(new Uint8Array(data))
+    }
     if (this.outgoing) await this.outgoing.receive(data)
     else if (this.incoming) await this.incoming.receive(data)
   }
@@ -331,7 +353,23 @@ export class NearbySession {
     const sender = this.opts.role === 'sender'
     const [fpOfferer, fpAnswerer] = sender ? [local, remote] : [remote, local]
     const [nOfferer, nAnswerer] = sender ? [this.nonce, theirNonce] : [theirNonce, this.nonce]
+    this.transcript = { fpOfferer, fpAnswerer, nOfferer, nAnswerer }
     return shortCode(fpOfferer, fpAnswerer, nOfferer, nAnswerer)
+  }
+
+  /**
+   * Receiver: a Proof frame, before the Offer: `[32-byte pair key][32-byte
+   * HMAC]`. It counts only if this device paired with that key end to end
+   * and the HMAC is right for this connection.
+   */
+  private async takeProof(bytes: Uint8Array): Promise<void> {
+    if (this.opts.role !== 'receiver' || this.offered || bytes.length !== 65 || !this.transcript) return
+    const key = Array.from(bytes.slice(1, 33), (b) => b.toString(16).padStart(2, '0')).join('')
+    const secret = this.opts.secretFor?.(key)
+    if (!secret) return
+    const { fpOfferer, fpAnswerer, nOfferer, nAnswerer } = this.transcript
+    const want = await proofOf(secret, fpOfferer, fpAnswerer, nOfferer, nAnswerer)
+    if (equal(want, bytes.slice(33))) this.proven = true
   }
 
   private async verified(code: string): Promise<void> {
@@ -343,6 +381,12 @@ export class NearbySession {
     this.routeTimer = window.setInterval(look, ROUTE_MS)
     if (opts.role === 'sender') {
       opts.onCode(code)
+      if (opts.proof && this.transcript) {
+        const { fpOfferer, fpAnswerer, nOfferer, nAnswerer } = this.transcript
+        const mac = await proofOf(opts.proof.secret, fpOfferer, fpAnswerer, nOfferer, nAnswerer)
+        const key = Uint8Array.from(opts.proof.key.match(/../g) ?? [], (h) => parseInt(h, 16))
+        if (key.length === 32 && !this.ended) sendOn(dc, frame(Frame.Proof, new Uint8Array([...key, ...mac])))
+      }
       const outgoing = new Outgoing({
         wire: wireFor(dc, this.pc),
         codec: plainCodec,
@@ -367,7 +411,10 @@ export class NearbySession {
       this.incoming = new Incoming({
         wire: { send: (d) => dc.readyState === 'open' && sendOn(dc, d) },
         codec: plainCodec,
-        onOffer: (offer) => opts.onRequest(code, offer),
+        onOffer: (offer) => {
+          this.offered = true
+          opts.onRequest(code, offer, this.proven)
+        },
         onProgress: opts.onProgress,
         onDone: () => {
           this.completed = true

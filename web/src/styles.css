@@ -2636,7 +2636,19 @@ summary.history__line::-webkit-details-marker {
 .pairings li {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 1rem;
+}
+
+.pairings__name {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.pairings__name .muted {
+  margin: 0;
+  font-size: 0.8125rem;
 }
 
 .statement {

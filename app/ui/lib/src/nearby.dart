@@ -132,6 +132,21 @@ extension Finished on TransferPhase {
       this == TransferPhase.failed;
 }
 
+/// Pairing with another device: both screens show a code made from what
+/// the two sent each other, and the person confirms on both that they match.
+class PairCheck {
+  const PairCheck(this.name, this.code, {this.confirmed = false});
+
+  /// The other device, as it names itself.
+  final String name;
+
+  /// The code to compare, once the two have it.
+  final String? code;
+
+  /// Confirmed on this device: waiting for the other.
+  final bool confirmed;
+}
+
 class NearbyController extends ChangeNotifier {
   NearbyController({required this.backend, required this.device, required this.kind, this.history});
 
@@ -151,6 +166,14 @@ class NearbyController extends ChangeNotifier {
   String? pairCode;
   DateTime? pairExpires;
   String? pairError;
+
+  /// Comparing codes with the device that typed this one's code (or whose
+  /// code was typed here), until the two confirm or one cancels.
+  PairCheck? pairCheck;
+
+  /// Pairing ended without the two being paired: `cancelled` on the other
+  /// device, or `failed` (it didn't finish).
+  String? pairEnded;
 
   /// The name of the device just paired with.
   String? pairedWith;
@@ -196,7 +219,7 @@ class NearbyController extends ChangeNotifier {
     pairings = await device.pairings();
     acceptPaired = await device.acceptsPaired();
     addresses = await device.addresses();
-    final session = backend.nearby(name: name, device: kind, pairKeys: [for (final p in pairings) p.key]);
+    final session = backend.nearby(name: name, device: kind, pairs: [for (final p in pairings) p.kept]);
     _session = session;
     _updates = session.run().listen(_on);
     notifyListeners();
@@ -234,16 +257,36 @@ class NearbyController extends ChangeNotifier {
         pairCode = update.text;
         pairExpires = DateTime.now().add(Duration(seconds: update.seconds));
         pairError = null;
+        pairEnded = null;
         pairedWith = null;
-      case NearbyEvent.paired:
-        final key = update.text ?? '';
-        pairings = [...pairings.where((p) => p.key != key), Pairing(key, update.name ?? '')];
-        device.setPairings(pairings);
+      case NearbyEvent.pairCheck:
+        final code = update.text ?? '';
         pairCode = null;
         pairError = null;
-        pairedWith = update.name ?? '';
+        pairEnded = null;
+        pairedWith = null;
+        pairCheck = PairCheck(update.name ?? '', code.isEmpty ? null : code);
+      case NearbyEvent.paired:
+        final key = update.text ?? '';
+        final with_ = update.name ?? '';
+        final secret = update.secret;
+        pairings = [
+          // One paired the old way with a device of that name: this takes its place.
+          ...pairings.where((p) => p.key != key && (secret == null || p.secret != null || p.name != with_)),
+          Pairing(key, with_, secret),
+        ];
+        device.setPairings(pairings);
+        _session?.setPairs([for (final p in pairings) p.kept]);
+        pairCode = null;
+        pairCheck = null;
+        pairError = null;
+        pairEnded = null;
+        pairedWith = with_;
       case NearbyEvent.pairError:
         pairError = update.text ?? '';
+      case NearbyEvent.pairEnded:
+        pairCheck = null;
+        pairEnded = update.text ?? 'failed';
       case NearbyEvent.room:
         room = update.text ?? '';
         roomError = null;
@@ -433,26 +476,41 @@ class NearbyController extends ChangeNotifier {
 
   void pairStart() {
     pairError = null;
+    pairEnded = null;
     pairedWith = null;
+    pairCheck = null;
     _session?.pairStart();
   }
 
+  /// Stops pairing: the code this device shows, or comparing codes (the other device is told).
   void pairCancel() {
     pairCode = null;
+    pairCheck = null;
     _session?.pairCancel();
     notifyListeners();
   }
 
   void pairJoin(String code) {
     pairError = null;
+    pairEnded = null;
     pairedWith = null;
+    pairCheck = null;
     _session?.pairJoin(asciiDigits(code));
+  }
+
+  /// The code on the other device is the same as on this one.
+  void pairConfirm() {
+    final check = pairCheck;
+    if (check == null || check.code == null || check.confirmed) return;
+    pairCheck = PairCheck(check.name, check.code, confirmed: true);
+    _session?.pairConfirm();
+    notifyListeners();
   }
 
   Future<void> unpair(Pairing pairing) async {
     pairings = [...pairings.where((p) => p.key != pairing.key)];
     await device.setPairings(pairings);
-    _session?.setPairKeys([for (final p in pairings) p.key]);
+    _session?.setPairs([for (final p in pairings) p.kept]);
     notifyListeners();
   }
 

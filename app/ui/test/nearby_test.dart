@@ -3,6 +3,8 @@
 // a connection made with no server, and what other apps hand this one.
 //
 //   YOURFILE_SHOTS=/tmp/shots flutter test test/nearby_test.dart   also saves each as a PNG
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -401,11 +403,14 @@ void main() {
 
   testWidgets('pairing with a code, and a room', (tester) async {
     final backend = FakeBackend();
-    final device = FakeDevice();
+    // Paired before pairing was end to end: its files ask first.
+    final device = FakeDevice()..paired = const [Pairing('old-key', 'Red Owl')];
     await around(tester, backend, device);
+    expect([for (final p in backend.near.pairs) (p.key, p.secret)], [('old-key', null)]);
     await reach(tester, find.text('Pair a device'));
     await tester.tap(find.text('Pair a device'));
     await settle(tester);
+    expect(find.text('Pair again to receive from it without asking.'), findsOneWidget);
     await tester.tap(find.text('Show a pairing code'));
     expect(backend.near.said, contains('pair-start'));
     backend.near.add(NearbyEvent.pairCode, text: '604218', seconds: 300);
@@ -419,10 +424,55 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Pair'));
     expect(backend.near.said, contains('pair-join 123456'));
-    backend.near.add(NearbyEvent.paired, text: 'key-1', name: 'Red Owl');
+
+    // Matched: the two agree on a secret, then both show a code to compare.
+    backend.near.add(NearbyEvent.pairCheck, text: '', name: 'Red Owl');
+    await settle(tester);
+    expect(find.text('Connecting…'), findsOneWidget);
+    expect(find.byType(EditableText), findsNothing);
+    backend.near.add(NearbyEvent.pairCheck, text: '420 724', name: 'Red Owl');
+    await settle(tester);
+    expect(find.text('420 724'), findsOneWidget);
+    expect(find.textContaining('show the same code?'), findsOneWidget);
+    await shot(tester, 'nearby-pair-check');
+    // Cancelled on the other device: it says so, and nothing is paired.
+    backend.near.add(NearbyEvent.pairEnded, text: 'cancelled');
+    await settle(tester);
+    expect(find.text('Pairing was cancelled on the other device.'), findsOneWidget);
+    expect(find.text('420 724'), findsNothing);
+    expect(device.paired.length, 1);
+
+    // Again; cancelled here, the other device is told.
+    await tester.enterText(find.byType(EditableText), '123456');
+    await tester.pump();
+    await tester.tap(find.text('Pair'));
+    backend.near.add(NearbyEvent.pairCheck, text: '420 724', name: 'Red Owl');
+    await settle(tester);
+    expect(find.text('Pairing was cancelled on the other device.'), findsNothing);
+    backend.near.said.clear();
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(backend.near.said, ['pair-cancel']);
+    expect(find.text('420 724'), findsNothing);
+
+    // Again, and confirmed on both.
+    await tester.enterText(find.byType(EditableText), '123456');
+    await tester.pump();
+    await tester.tap(find.text('Pair'));
+    backend.near.add(NearbyEvent.pairCheck, text: '420 724', name: 'Red Owl');
+    await settle(tester);
+    await tester.tap(find.text('Pair'));
+    await settle(tester);
+    expect(backend.near.said, contains('pair-confirm'));
+    expect(find.text('Tap Pair on ${isolate('Red Owl')} too.'), findsOneWidget);
+    final secret = base64Url.encode(List.filled(32, 7)).replaceAll('=', '');
+    backend.near.add(NearbyEvent.paired, text: 'key-1', name: 'Red Owl', secret: secret);
     await settle(tester);
     expect(find.textContaining('Paired with'), findsOneWidget);
-    expect([for (final p in device.paired) (p.key, p.name)], [('key-1', 'Red Owl')]);
+    // In place of the old one with that name; kept with its secret, and the core told.
+    expect([for (final p in device.paired) (p.key, p.name, p.secret)], [('key-1', 'Red Owl', secret)]);
+    expect([for (final p in backend.near.pairs) (p.key, p.secret)], [('key-1', secret)]);
+    expect(find.text('Pair again to receive from it without asking.'), findsNothing);
     await tester.tap(find.text('Unpair'));
     await settle(tester);
     expect(device.paired, isEmpty);

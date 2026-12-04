@@ -1,19 +1,25 @@
 //! What the app keeps between runs in a terminal: the devices it's paired
-//! with, each pairing's key and the other device's name. A JSON file (given
-//! with --state or YOURFILE_STATE, else in the person's settings folder),
-//! readable by its owner alone where the system has owners.
+//! with, each pairing's key, its secret (when the two paired end to end) and
+//! the other device's name. A JSON file (given with --state or
+//! YOURFILE_STATE, else in the person's settings folder), readable by its
+//! owner alone where the system has owners.
 
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
+use yourfile_core::pairing::PairKey;
 
 /// A device this one is paired with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pairing {
     pub key: String,
     pub name: String,
+    /// The secret only the two devices know (base64url), when they paired
+    /// end to end; none for a pairing made with an older version, whose files
+    /// ask first.
+    pub secret: Option<String>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -40,6 +46,7 @@ impl State {
                         Some(Pairing {
                             key: key.to_string(),
                             name: p["name"].as_str().unwrap_or_default().to_string(),
+                            secret: p["secret"].as_str().map(str::to_string),
                         })
                     })
                     .collect()
@@ -59,7 +66,10 @@ impl State {
         let pairings: Vec<Value> = self
             .pairings
             .iter()
-            .map(|p| json!({"key": p.key, "name": p.name}))
+            .map(|p| match &p.secret {
+                Some(secret) => json!({"key": p.key, "name": p.name, "secret": secret}),
+                None => json!({"key": p.key, "name": p.name}),
+            })
             .collect();
         let mut text = serde_json::to_string_pretty(&json!({ "pairings": pairings }))?;
         text.push('\n');
@@ -70,10 +80,14 @@ impl State {
         std::fs::rename(&beside, path)
     }
 
-    /// Paired with one more device (or again, under a new name).
-    pub fn add(&mut self, key: String, name: String) {
-        self.pairings.retain(|p| p.key != key);
-        self.pairings.push(Pairing { key, name });
+    /// Paired with one more device (or again, under a new name). Paired end
+    /// to end (with a secret), it takes the place of one paired the old way
+    /// with a device of that name.
+    pub fn add(&mut self, key: String, name: String, secret: Option<String>) {
+        let end_to_end = secret.is_some();
+        self.pairings
+            .retain(|p| p.key != key && !(end_to_end && p.secret.is_none() && p.name == name));
+        self.pairings.push(Pairing { key, name, secret });
     }
 
     /// Forgets the pairings with the device of this name (any case), or every
@@ -88,9 +102,18 @@ impl State {
         before - self.pairings.len()
     }
 
-    /// The keys to say in the hello, so the paired devices find this one.
+    /// The keys, in the order they're kept.
+    #[cfg(test)]
     pub fn keys(&self) -> Vec<String> {
         self.pairings.iter().map(|p| p.key.clone()).collect()
+    }
+
+    /// The pairings as the core takes them: each key, and its secret.
+    pub fn pairs(&self) -> Vec<PairKey> {
+        self.pairings
+            .iter()
+            .map(|p| PairKey::kept(&p.key, p.secret.as_deref()))
+            .collect()
     }
 }
 
@@ -156,14 +179,16 @@ mod tests {
         let dir = scratch("kept");
         let path = dir.join("settings").join("cli.json");
         let mut state = State::default();
-        state.add("k1".into(), "Phone".into());
-        state.add("k2".into(), "Laptop".into());
+        state.add("k1".into(), "Phone".into(), None);
+        state.add("k2".into(), "Laptop".into(), Some("c2VjcmV0".into()));
         // Paired again: one pairing, under the newer name.
-        state.add("k1".into(), "My Phone".into());
+        state.add("k1".into(), "My Phone".into(), None);
         state.save(&path).unwrap();
         let back = State::load(&path).unwrap();
         assert_eq!(back.keys(), ["k2", "k1"]);
         assert_eq!(back.pairings[1].name, "My Phone");
+        assert_eq!(back.pairings[0].secret.as_deref(), Some("c2VjcmV0"));
+        assert_eq!(back.pairings[1].secret, None);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -176,10 +201,28 @@ mod tests {
         assert_eq!(state.forget("nobody"), 0);
         assert_eq!(state.forget(" my phone "), 1);
         assert_eq!(state.keys(), ["k2"]);
-        state.add("k3".into(), "Tablet".into());
+        state.add("k3".into(), "Tablet".into(), None);
         assert_eq!(state.forget("ALL"), 2);
         assert!(state.pairings.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn paired_again_end_to_end_takes_the_old_pairings_place() {
+        let secret = |n: u8| yourfile_core::pairing::secret_text(&[n; 32]);
+        let mut state = State::default();
+        state.add("old".into(), "Phone".into(), None);
+        state.add("other".into(), "Laptop".into(), None);
+        state.add("new".into(), "Phone".into(), Some(secret(1)));
+        assert_eq!(state.keys(), ["other", "new"]);
+        // One made end to end stays, whatever comes after.
+        state.add("newer".into(), "Phone".into(), Some(secret(2)));
+        assert_eq!(state.keys(), ["other", "new", "newer"]);
+        // As the core takes them: a secret that isn't one is none.
+        state.add("odd".into(), "Tablet".into(), Some("c2VjcmV0".into()));
+        let pairs = state.pairs();
+        let secrets: Vec<_> = pairs.iter().map(|p| p.secret).collect();
+        assert_eq!(secrets, [None, Some([1; 32]), Some([2; 32]), None]);
     }
 
     #[test]

@@ -16,6 +16,8 @@ export interface NearbyPeer {
   /** What its hello said it speaks (docs/PROTOCOL.md, "Versions"), when it said. */
   v?: number
   caps?: string[]
+  /** The pair keys this device and that one share, when they're paired. */
+  pairs?: string[]
 }
 
 export type LobbyStatus = 'connecting' | 'online' | 'offline'
@@ -27,6 +29,10 @@ export type LobbyEvent =
   | { type: 'pair-code'; code: string; expiresIn: number }
   | { type: 'paired'; key: string; name: string }
   | { type: 'pair-error'; reason: string }
+  // Matched with the device that typed (or showed) the code, to pair end to end.
+  | { type: 'pair-match'; peer: string; name: string; role: 'owner' | 'joiner' }
+  | { type: 'pair-signal'; from: string; data: unknown }
+  | { type: 'pair-ended'; peer: string }
   | { type: 'room'; code: string }
   | { type: 'room-error'; reason: string }
   | { type: 'signal'; from: string; data: unknown }

@@ -80,9 +80,22 @@ type device struct {
 	groups   map[string]bool
 	room     string
 	pairCode string
-	lastSent string
-	limits   *messageLimits
+	// The device it's pairing with, end to end (pairCapability), and until
+	// when the two may still pass pairing messages to each other.
+	partner      *device
+	partnerUntil time.Time
+	lastSent     string
+	limits       *messageLimits
 }
+
+// pairCapability is what a client says in its hello's caps when it pairs end
+// to end (docs/PROTOCOL.md, "Pairing"): when both devices do, the server only
+// brings them together and passes their messages on, and never learns what
+// pairs them. With one that doesn't, it makes up a key for both, as before.
+const pairCapability = "pair2"
+
+// pairTalkTTL is how long two matched devices have to finish pairing.
+const pairTalkTTL = 3 * time.Minute
 
 type pairing struct {
 	owner   *device
@@ -104,6 +117,8 @@ type PeerView struct {
 	// "Versions"): passed on as it said them, for the other device to read.
 	V    int      `json:"v,omitempty"`
 	Caps []string `json:"caps,omitempty"`
+	// The pair keys this device and the viewer share, when it's paired with it.
+	Pairs []string `json:"pairs,omitempty"`
 	// An app's endpoint key, as its hello gave it.
 	P2P string `json:"p2p,omitempty"`
 }
@@ -367,6 +382,11 @@ func (l *Lobby) leaveLocked(d *device) {
 	if d.pairCode != "" {
 		delete(l.pairings, d.pairCode)
 	}
+	if peer := d.partner; peer != nil && peer.partner == d && time.Now().Before(d.partnerUntil) {
+		// It left while they were pairing: the other one isn't kept waiting.
+		peer.c.sendJSON(map[string]any{"type": "pair-ended", "peer": d.id})
+	}
+	l.unpartnerLocked(d)
 	delete(l.devices, d.id)
 	if d.p2p != "" {
 		if l.keys[d.p2p] <= 1 {
@@ -458,7 +478,7 @@ func (r *recentKeys) len() int {
 // than any app would, and should be disconnected.
 func (l *Lobby) handle(d *device, m *lobbyMessage) bool {
 	now := time.Now()
-	if m.Type == "signal" {
+	if m.Type == "signal" || m.Type == "pair-signal" {
 		if !d.limits.allowSignal(len(m.Data), now) {
 			return false
 		}
@@ -527,6 +547,18 @@ func (l *Lobby) handle(d *device, m *lobbyMessage) bool {
 		}
 		delete(l.pairings, code)
 		p.owner.pairCode = ""
+		if contains(d.caps, pairCapability) && contains(p.owner.caps, pairCapability) {
+			// They pair between themselves: this server only passes their
+			// messages on (pair-signal), for pairTalkTTL.
+			l.unpartnerLocked(d)
+			l.unpartnerLocked(p.owner)
+			until := now.Add(pairTalkTTL)
+			d.partner, d.partnerUntil = p.owner, until
+			p.owner.partner, p.owner.partnerUntil = d, until
+			p.owner.c.sendJSON(map[string]any{"type": "pair-match", "peer": d.id, "name": d.name, "role": "owner"})
+			d.c.sendJSON(map[string]any{"type": "pair-match", "peer": p.owner.id, "name": p.owner.name, "role": "joiner"})
+			return true
+		}
 		key, _ := randomHex(32)
 		before := append(l.neighboursLocked(d), l.neighboursLocked(p.owner)...)
 		l.addLocked(d, "pair:"+key)
@@ -583,6 +615,16 @@ func (l *Lobby) handle(d *device, m *lobbyMessage) bool {
 		d.c.send(envelope{Type: "room", Code: ""})
 		l.refreshLocked(append(before, d)...)
 
+	case "pair-signal":
+		peer := d.partner
+		if peer == nil || peer.id != m.To || peer.partner != d || now.After(d.partnerUntil) || len(m.Data) == 0 {
+			return true
+		}
+		peer.c.relay(envelope{Type: "pair-signal", From: d.id, Data: m.Data})
+
+	case "pair-done":
+		l.unpartnerLocked(d)
+
 	case "signal":
 		target := l.devices[m.To]
 		if target == nil || target == d || len(m.Data) == 0 || !l.visibleLocked(d, target) {
@@ -591,6 +633,14 @@ func (l *Lobby) handle(d *device, m *lobbyMessage) bool {
 		target.c.relay(envelope{Type: "signal", From: d.id, Data: m.Data})
 	}
 	return true
+}
+
+// unpartnerLocked ends the pairing a device is in the middle of, if any, on both sides.
+func (l *Lobby) unpartnerLocked(d *device) {
+	if peer := d.partner; peer != nil && peer.partner == d {
+		peer.partner = nil
+	}
+	d.partner = nil
 }
 
 // addPairKeysLocked puts a device in the groups of its pair keys, leaving out
@@ -680,11 +730,15 @@ func (l *Lobby) refreshLocked(devs ...*device) {
 				if kind == "room" {
 					v.Room = value
 				}
+				if kind == "pair" {
+					v.Pairs = append(v.Pairs, value)
+				}
 			}
 		}
 		list := make([]*PeerView, 0, len(views))
 		for _, v := range views {
 			sort.Strings(v.Via)
+			sort.Strings(v.Pairs)
 			list = append(list, v)
 		}
 		sort.Slice(list, func(i, j int) bool {

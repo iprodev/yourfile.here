@@ -18,7 +18,7 @@ import 'package:flutter/widgets.dart' show BuildContext, Navigator;
 import 'package:material_ui/material_ui.dart' show MaterialPageRoute;
 
 import 'app.dart' show appVersion;
-import 'backend.dart' show RelayMode, RelaySetting, SendItem, itemAt;
+import 'backend.dart' show KeptPairing, RelayMode, RelaySetting, SendItem, itemAt;
 import 'desktop.dart';
 import 'pages/scan.dart';
 import 'updates.dart';
@@ -97,10 +97,18 @@ enum HotspotProblem {
 
 /// A device this one is paired with.
 class Pairing {
-  const Pairing(this.key, this.name);
+  const Pairing(this.key, this.name, [this.secret]);
 
   final String key;
   final String name;
+
+  /// The secret only the two devices know (base64url), when they paired end
+  /// to end. A pairing made with an older version has none: the server made
+  /// up its key, so what that device sends asks first.
+  final String? secret;
+
+  /// As the core takes it.
+  KeptPairing get kept => KeptPairing(key: key, secret: secret);
 }
 
 class Device {
@@ -409,11 +417,13 @@ class Device {
   /// The devices this one is paired with.
   Future<List<Pairing>> pairings() async => [
     for (final p in ((await _settings())['pairings'] as List?) ?? const [])
-      if (p is Map && p['key'] is String) Pairing(p['key'] as String, (p['name'] as String?) ?? ''),
+      if (p is Map && p['key'] is String)
+        Pairing(p['key'] as String, (p['name'] as String?) ?? '', p['secret'] is String ? p['secret'] as String : null),
   ];
 
+  /// Keeps them in the app's own files, which no other app reads (nor a backup: see AndroidManifest.xml).
   Future<void> setPairings(List<Pairing> pairings) => _set('pairings', [
-    for (final p in pairings) {'key': p.key, 'name': p.name},
+    for (final p in pairings) {'key': p.key, 'name': p.name, if (p.secret != null) 'secret': p.secret},
   ]);
 
   Future<void> _set(String key, Object? value) async {

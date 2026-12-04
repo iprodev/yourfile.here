@@ -9,8 +9,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'transfer.dart';
 
-// These functions are ignored because they are not marked as `pub`: `made`, `of`, `of`, `request_of`, `saved`, `sink_for`, `text`, `with`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `made`, `of`, `of`, `pair_keys`, `request_of`, `saved`, `sink_for`, `text`, `with`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
 /// Which of Connect offline's two codes a text is, if it's one at all.
 OfflineCodeKind? offlineCodeKind({required String text}) =>
@@ -42,23 +42,28 @@ abstract class Nearby implements RustOpaqueInterface {
   Future<String> findAt({required String address});
 
   /// `device` is `desktop`, `mobile` or `tablet`; `platform` one of the
-  /// protocol's (`android`, say); `pair_keys` the keys of the devices this
-  /// one is paired with. Nothing happens until `run`.
+  /// protocol's (`android`, say); `pairs` the devices this one is paired
+  /// with. Nothing happens until `run`.
   static Nearby open({
     required String site,
     required String name,
     required String device,
     required String platform,
-    required List<String> pairKeys,
+    required List<KeptPairing> pairs,
   }) => RustLib.instance.api.crateApiNearbyNearbyOpen(
     site: site,
     name: name,
     device: device,
     platform: platform,
-    pairKeys: pairKeys,
+    pairs: pairs,
   );
 
+  /// Stops pairing: the code this device shows, or comparing codes with
+  /// another device (which is told).
   void pairCancel();
+
+  /// The other device shows the same code as this one (`PairCheck`).
+  void pairConfirm();
 
   /// Pairs with the device showing this code.
   void pairJoin({required String code});
@@ -84,8 +89,8 @@ abstract class Nearby implements RustOpaqueInterface {
     String? text,
   });
 
-  /// The keys of the devices this one is paired with, after one was added or forgotten.
-  void setPairKeys({required List<String> keys});
+  /// The devices this one is paired with, after one was added or forgotten.
+  void setPairs({required List<KeptPairing> pairs});
 }
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Offline>>
@@ -156,6 +161,26 @@ enum AddressProblem {
   unavailable,
 }
 
+/// A pairing as the app keeps it: its key, and its secret (base64url) when
+/// the two devices paired end to end.
+class KeptPairing {
+  final String key;
+  final String? secret;
+
+  const KeptPairing({required this.key, this.secret});
+
+  @override
+  int get hashCode => key.hashCode ^ secret.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is KeptPairing &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          secret == other.secret;
+}
+
 /// Another device in sight.
 class NearbyDevice {
   final String id;
@@ -215,11 +240,23 @@ enum NearbyEvent {
   /// The code to give another device to pair with this one (`text`), good for `seconds`.
   pairCode,
 
-  /// Paired: the key to keep (`text`) and the other device's name (`name`).
+  /// Pairing with the device that typed this one's code, or showed the one
+  /// typed here (`name`): the code both screens show, to compare (`text`;
+  /// empty until there is one). Then `pair_confirm`, or `pair_cancel`.
+  pairCheck,
+
+  /// Paired: the key to keep (`text`), the other device's name (`name`), and
+  /// the pairing's secret to keep with it (`secret`), when the two paired end
+  /// to end; with a device too old for that, none, and what it sends asks first.
   paired,
 
   /// Pairing didn't work (`text` is the server's reason).
   pairError,
+
+  /// Pairing ended without the two being paired: `text` is `cancelled`
+  /// (on the other device) or `failed` (it didn't add up, took too long, or
+  /// the other device left).
+  pairEnded,
 
   /// The room this device is in (`text`; empty for none).
   room,
@@ -252,6 +289,9 @@ class NearbyUpdate {
   final List<NearbyDevice> devices;
   final String? text;
   final String? name;
+
+  /// A pairing's secret, to keep (`Paired`).
+  final String? secret;
   final int seconds;
   final TransferRequest? request;
   final TransferState? transfer;
@@ -263,6 +303,7 @@ class NearbyUpdate {
     required this.devices,
     this.text,
     this.name,
+    this.secret,
     required this.seconds,
     this.request,
     this.transfer,
@@ -276,6 +317,7 @@ class NearbyUpdate {
       devices.hashCode ^
       text.hashCode ^
       name.hashCode ^
+      secret.hashCode ^
       seconds.hashCode ^
       request.hashCode ^
       transfer.hashCode ^
@@ -291,6 +333,7 @@ class NearbyUpdate {
           devices == other.devices &&
           text == other.text &&
           name == other.name &&
+          secret == other.secret &&
           seconds == other.seconds &&
           request == other.request &&
           transfer == other.transfer &&
@@ -423,8 +466,9 @@ class TransferRequest {
   final String? text;
   final int total;
 
-  /// It's a device this one is paired with, and it's that device sending:
-  /// the core's word (never a name), for accepting without asking.
+  /// It's a device this one paired with end to end, and it proved it's
+  /// that device sending: the core's word (never a name, nor the server's
+  /// alone), for accepting without asking.
   final bool paired;
 
   const TransferRequest({

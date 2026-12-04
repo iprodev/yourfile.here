@@ -22,7 +22,7 @@ use webrtc::data_channel::{DataChannel, DataChannelEvent};
 
 use crate::codec::Plain;
 use crate::direct::{self, DirectStart, Way};
-use crate::frame::{ACCEPT_PARTS, COMMIT, REVEAL, frame};
+use crate::frame::{ACCEPT_PARTS, COMMIT, PROOF, REVEAL, frame};
 use crate::net::addresses::{fingerprint_of, without_own_addresses};
 use crate::net::beacon::{self, Beacon, FindProblem, Target};
 use crate::net::ice::{self, IceConfig};
@@ -35,8 +35,9 @@ use crate::net::relay::{self, RelayUse};
 use crate::net::sending::{ROOM_POLL, Sending, Step};
 use crate::net::socket::{self, Socket, SocketEvent};
 use crate::offer::Offer;
+use crate::pairing::{self, Ended, PairKey, Pairing, Role, Step as PairStep};
 use crate::sas::{self, NONCE_BYTES};
-use crate::speaks::Speaks;
+use crate::speaks::{PAIR2, Speaks};
 use crate::transfer::incoming::{Incoming, Output};
 use crate::transfer::outgoing::{self, Outgoing, Phase as Sent};
 use crate::transfer::{Sink, Source};
@@ -138,8 +139,9 @@ pub struct Me {
     pub device: String,
     /// One of `iphone ipad android mac windows linux chromeos`, or empty.
     pub platform: String,
-    /// The keys of the devices this one is paired with.
-    pub pair_keys: Vec<String>,
+    /// The devices this one is paired with: each pairing's id, and its
+    /// secret when the two paired end to end.
+    pub pairs: Vec<PairKey>,
 }
 
 /// Another device the server lists.
@@ -160,9 +162,8 @@ pub struct Peer {
     pub direct: bool,
     /// Its endpoint's key, if it's an app with one (net/p2p.rs).
     pub p2p: Option<String>,
-    /// That key is the one the server gives for this device (not one found on
-    /// the network for a device with the same tag).
-    pub listed_key: bool,
+    /// The ids of the pairings it shares with this device, as the server lists them.
+    pub pairs: Vec<String>,
 }
 
 impl Peer {
@@ -191,8 +192,11 @@ impl Peer {
             room: text("room"),
             speaks: Speaks::of(value),
             direct: false,
-            listed_key: p2p.is_some(),
             p2p,
+            pairs: value["pairs"]
+                .as_array()
+                .map(|ids| ids.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .unwrap_or_default(),
         })
     }
 
@@ -209,31 +213,40 @@ impl Peer {
             speaks: found.speaks.clone(),
             direct: true,
             p2p: Some(found.id.clone()),
-            listed_key: false,
+            pairs: Vec::new(),
         }
     }
 }
 
 /// Which device an endpoint's key is, among those shown: the server's id
-/// for it and its name, vouched for when the server gave that key itself.
+/// for it and its name.
 fn known(shown: &[Peer], id: &str) -> direct::Known {
     match shown.iter().find(|p| p.p2p.as_deref() == Some(id)) {
         Some(p) => direct::Known {
             id: p.id.clone(),
             name: p.name.clone(),
-            vouched: p.listed_key,
         },
         None => direct::Known {
             id: format!("direct-{}", &id[..id.len().min(16)]),
             name: String::new(),
-            vouched: false,
         },
     }
 }
 
-/// Whether the server lists the device with this id as paired with this one.
-fn paired_with(shown: &[Peer], id: &str) -> bool {
-    shown.iter().any(|p| p.id == id && p.via.iter().any(|v| v == "paired"))
+/// What a sender proves it's paired with a device with (a Proof frame): a
+/// pairing made end to end that the server lists the two as sharing, if the
+/// device takes a proof at all (it says `pair2`).
+fn proof_for(peer: &Peer, pairs: &[PairKey]) -> Option<Proof> {
+    if !peer.speaks.can(PAIR2) {
+        return None;
+    }
+    peer.pairs.iter().find_map(|id| {
+        let secret = pairs.iter().find(|p| &p.key == id)?.secret?;
+        Some(Proof {
+            key: pairing::id_bytes(id)?,
+            secret,
+        })
+    })
 }
 
 /// Whether it's an endpoint's key as the protocol writes one: 64 hex digits.
@@ -354,12 +367,29 @@ pub enum NearbyEvent {
         code: String,
         expires_in: u64,
     },
-    /// Paired: the key to keep (and say in the next hello), and the other device's name.
+    /// Pairing with the device that typed this one's code (or showed the
+    /// code typed here): the code both screens show, to compare (`pair_confirm`
+    /// or `pair_cancel`), once there is one (empty until then).
+    PairCheck {
+        name: String,
+        code: String,
+    },
+    /// Paired: the pairing to keep (and say in the next hello), and the other
+    /// device's name. Its secret, when the two paired end to end; with a
+    /// device too old for that, none: the server made up the key, and what
+    /// comes from that device asks first.
     Paired {
         key: String,
         name: String,
+        secret: Option<[u8; 32]>,
     },
+    /// The server turned a pairing code down (its reason, to show).
     PairError(String),
+    /// Pairing ended without the two being paired: the other device
+    /// cancelled, or not (it failed, took too long, or the other left).
+    PairEnded {
+        cancelled: bool,
+    },
     /// The room this device is in; empty for none.
     Room(String),
     RoomError(String),
@@ -371,10 +401,9 @@ pub enum NearbyEvent {
         name: String,
         code: String,
         offer: Offer,
-        /// It's a device this one is paired with, as the server says, and it's
-        /// that device sending: through the server, or with the key the server
-        /// gives for it. Never from a name, or from what a device announces on
-        /// the network, which anyone can.
+        /// It's a device this one paired with end to end, and it proved it
+        /// with their secret (a Proof frame). Never from the server's word
+        /// alone, a name, or what a device announces on the network.
         paired: bool,
     },
     Transfer(Transfer),
@@ -427,23 +456,32 @@ impl Nearby {
         self.tell(Command::Rename(name.to_string()));
     }
 
-    /// Asks for a code another device can pair with (`PairCode` follows).
+    /// Asks for a code another device can pair with (`PairCode` follows,
+    /// then `PairCheck` once the other device typed it).
     pub fn pair_start(&self) {
-        self.tell(Command::Say(json!({ "type": "pair-start" })));
+        self.tell(Command::Pair(PairDo::Start));
     }
 
+    /// Stops pairing: the code this device shows, or comparing codes with
+    /// another device (which is told).
     pub fn pair_cancel(&self) {
-        self.tell(Command::Say(json!({ "type": "pair-cancel" })));
+        self.tell(Command::Pair(PairDo::Cancel));
     }
 
-    /// Pairs with the device showing this code (`Paired` or `PairError` follows).
+    /// Pairs with the device showing this code (`PairCheck`, or `PairError`).
     pub fn pair_join(&self, code: &str) {
-        self.tell(Command::Say(json!({ "type": "pair-join", "code": code })));
+        self.tell(Command::Pair(PairDo::Join(code.to_string())));
     }
 
-    /// The keys of the devices this one is paired with, after one was added or forgotten.
-    pub fn pair_keys(&self, keys: Vec<String>) {
-        self.tell(Command::PairKeys(keys));
+    /// The code the other device shows is the same as this one's (`PairCheck`):
+    /// `Paired` follows once it's confirmed there too.
+    pub fn pair_confirm(&self) {
+        self.tell(Command::Pair(PairDo::Confirm));
+    }
+
+    /// The devices this one is paired with, after one was added or forgotten.
+    pub fn set_pairs(&self, pairs: Vec<PairKey>) {
+        self.tell(Command::Pairs(pairs));
     }
 
     pub fn room_create(&self) {
@@ -501,6 +539,9 @@ pub fn nearby(site: &str, me: Me, events: mpsc::UnboundedSender<NearbyEvent>) ->
     let beacon_port = Arc::new(Mutex::new(None));
     let lobby = Lobby {
         origin: origin_of(site),
+        pairs: Arc::new(Mutex::new(me.pairs.clone())),
+        pairing: None,
+        pairings_begun: 0,
         me,
         tag: crate::random::<8>().iter().map(|b| format!("{b:02x}")).collect(),
         events,
@@ -537,7 +578,8 @@ enum Command {
     Decline(String),
     Cancel(String),
     Rename(String),
-    PairKeys(Vec<String>),
+    Pair(PairDo),
+    Pairs(Vec<PairKey>),
     /// A message for the server as it is.
     Say(Value),
     /// Find another app at an address someone typed.
@@ -545,6 +587,13 @@ enum Command {
     /// The addresses to keep asking at.
     AskAt(Vec<String>),
     Close,
+}
+
+enum PairDo {
+    Start,
+    Cancel,
+    Join(String),
+    Confirm,
 }
 
 enum In {
@@ -576,6 +625,17 @@ enum In {
     },
     /// This device's own relay changed.
     RelayChanged,
+    /// The time for pairing number this is up.
+    PairExpired(u64),
+}
+
+/// Pairing with the device the server matched this one with.
+struct PairingWith {
+    /// The other device's id on the server, and its name.
+    peer: String,
+    name: String,
+    pairing: Pairing,
+    n: u64,
 }
 
 /// This app's own endpoint, and its announcement on the network.
@@ -593,6 +653,13 @@ struct Direct {
 struct Lobby {
     origin: String,
     me: Me,
+    /// The devices this one is paired with, for transfers to check a paired
+    /// sender's proof against (`me.pairs` is the same, as the hello says them).
+    pairs: Secrets,
+    /// Pairing under way with another device, if any.
+    pairing: Option<PairingWith>,
+    /// How many were begun, which numbers each (for its time running out).
+    pairings_begun: u64,
     tag: String,
     events: mpsc::UnboundedSender<NearbyEvent>,
     inputs: mpsc::UnboundedSender<In>,
@@ -720,6 +787,12 @@ impl Lobby {
                             relayed: false,
                             lanes: 0,
                         }));
+                    }
+                }
+                In::PairExpired(n) => {
+                    if let Some(with) = self.pairing.as_mut().filter(|w| w.n == n) {
+                        let steps = with.pairing.end(Ended::Failed, true);
+                        self.pair_steps(steps);
                     }
                 }
                 In::Do(Command::Close) => break,
@@ -993,6 +1066,8 @@ impl Lobby {
             way: Way::Accepted(incoming),
             p2p: direct.p2p.clone(),
             who,
+            proof: None,
+            secrets: self.pairs.clone(),
             tell: self.teller(),
         });
         self.transfers.insert(sid, transfer);
@@ -1002,24 +1077,22 @@ impl Lobby {
     fn teller(&self) -> Tell {
         let events = self.events.clone();
         let lobby = self.inputs.clone();
-        let shown = self.shown.clone();
         Arc::new(move |event| match event {
             SessionEvent::Request {
                 sid,
                 from,
-                vouched,
+                proven,
                 name,
                 code,
                 offer,
             } => {
-                let paired = vouched && paired_with(&shown.lock().unwrap(), &from);
                 let _ = events.send(NearbyEvent::Request {
                     sid,
                     from,
                     name,
                     code,
                     offer,
-                    paired,
+                    paired: proven,
                 });
             }
             SessionEvent::Transfer(transfer) => {
@@ -1064,6 +1137,11 @@ impl Lobby {
     fn lost(&mut self) {
         self.socket.lock().unwrap().take();
         self.peers.clear();
+        // The server forgot this device, and with it the pairing under way.
+        if let Some(with) = self.pairing.as_mut() {
+            let steps = with.pairing.end(Ended::Failed, false);
+            self.pair_steps(steps);
+        }
         self.tell(NearbyEvent::Status(Status::Offline));
         // Apps found on the network stay: they don't need the server.
         self.show();
@@ -1084,7 +1162,7 @@ impl Lobby {
             "name": self.me.name,
             "device": self.me.device,
             "tag": self.tag,
-            "pairKeys": self.me.pair_keys,
+            "pairKeys": self.pair_ids(),
         });
         if !self.me.platform.is_empty() {
             hello["platform"] = json!(self.me.platform);
@@ -1129,11 +1207,34 @@ impl Lobby {
                 code: text("code"),
                 expires_in: message["expiresIn"].as_u64().unwrap_or(0),
             }),
+            // With a device too old to pair end to end: the server made up the key.
             "paired" => self.tell(NearbyEvent::Paired {
                 key: text("key"),
                 name: text("name"),
+                secret: None,
             }),
             "pair-error" => self.tell(NearbyEvent::PairError(text("reason"))),
+            "pair-match" => {
+                let role = if text("role") == "owner" {
+                    Role::Owner
+                } else {
+                    Role::Joiner
+                };
+                self.pair_with(text("peer"), text("name"), role);
+            }
+            "pair-signal" => {
+                if let Some(with) = self.pairing.as_mut().filter(|w| w.peer == text("from")) {
+                    let steps = with.pairing.handle(&message["data"]);
+                    self.pair_steps(steps);
+                }
+            }
+            // It left before the two finished.
+            "pair-ended" => {
+                if let Some(with) = self.pairing.as_mut().filter(|w| w.peer == text("peer")) {
+                    let steps = with.pairing.end(Ended::Failed, false);
+                    self.pair_steps(steps);
+                }
+            }
             "room" => self.tell(NearbyEvent::Room(text("code"))),
             "room-error" => self.tell(NearbyEvent::RoomError(text("reason"))),
             "signal" => {
@@ -1192,9 +1293,30 @@ impl Lobby {
                     beacon.rename(&self.me.name);
                 }
             }
-            Command::PairKeys(keys) => {
-                self.me.pair_keys = keys;
-                self.say(&json!({ "type": "pair-keys", "pairKeys": self.me.pair_keys }));
+            Command::Pair(what) => match what {
+                PairDo::Start => {
+                    self.stop_pairing();
+                    self.say(&json!({ "type": "pair-start" }));
+                }
+                PairDo::Cancel => {
+                    self.stop_pairing();
+                    self.say(&json!({ "type": "pair-cancel" }));
+                }
+                PairDo::Join(code) => {
+                    self.stop_pairing();
+                    self.say(&json!({ "type": "pair-join", "code": code }));
+                }
+                PairDo::Confirm => {
+                    if let Some(with) = self.pairing.as_mut() {
+                        let steps = with.pairing.confirm();
+                        self.pair_steps(steps);
+                    }
+                }
+            },
+            Command::Pairs(pairs) => {
+                self.me.pairs = pairs.clone();
+                *self.pairs.lock().unwrap() = pairs;
+                self.say(&json!({ "type": "pair-keys", "pairKeys": self.pair_ids() }));
             }
             Command::Say(message) => self.say(&message),
             Command::FindAt(address, reply) => self.find_at(address, reply),
@@ -1211,6 +1333,90 @@ impl Lobby {
                 });
             }
             Command::Close => {}
+        }
+    }
+
+    /// The ids of the pairings, as the server knows them.
+    fn pair_ids(&self) -> Vec<String> {
+        self.me.pairs.iter().map(|p| p.key.clone()).collect()
+    }
+
+    /// The server matched this device with the one that typed its code (or
+    /// showed the code typed here): the two pair between themselves.
+    fn pair_with(&mut self, peer: String, name: String, role: Role) {
+        // One still under way is over: the server let it go when it matched
+        // this device anew, so nothing more is said about it.
+        self.pairing = None;
+        let (pairing, steps) = Pairing::new(role);
+        self.pairings_begun += 1;
+        let n = self.pairings_begun;
+        self.pairing = Some(PairingWith {
+            peer,
+            name: name.clone(),
+            pairing,
+            n,
+        });
+        self.tell(NearbyEvent::PairCheck {
+            name,
+            code: String::new(),
+        });
+        self.pair_steps(steps);
+        let inputs = self.inputs.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(pairing::TIMEOUT).await;
+            let _ = inputs.send(In::PairExpired(n));
+        });
+    }
+
+    /// Ends the pairing under way here, if any, telling the other device.
+    fn stop_pairing(&mut self) {
+        if let Some(mut with) = self.pairing.take() {
+            for step in with.pairing.cancel() {
+                if let PairStep::Send(data) = step {
+                    self.say(&json!({ "type": "pair-signal", "to": with.peer, "data": data }));
+                }
+            }
+            self.say(&json!({ "type": "pair-done" }));
+        }
+    }
+
+    /// Does what the pairing under way says.
+    fn pair_steps(&mut self, steps: Vec<PairStep>) {
+        let Some((peer, name)) = self.pairing.as_ref().map(|w| (w.peer.clone(), w.name.clone())) else {
+            return;
+        };
+        for step in steps {
+            match step {
+                PairStep::Send(data) => self.say(&json!({ "type": "pair-signal", "to": peer, "data": data })),
+                PairStep::Code(code) => self.tell(NearbyEvent::PairCheck {
+                    name: name.clone(),
+                    code,
+                }),
+                PairStep::Paired { key, secret } => {
+                    self.pairing = None;
+                    self.say(&json!({ "type": "pair-done" }));
+                    // The server learns the pairing's id only now, to show the two to each other.
+                    self.me.pairs.retain(|p| p.key != key);
+                    self.me.pairs.push(PairKey {
+                        key: key.clone(),
+                        secret: Some(secret),
+                    });
+                    *self.pairs.lock().unwrap() = self.me.pairs.clone();
+                    self.say(&json!({ "type": "pair-keys", "pairKeys": self.pair_ids() }));
+                    self.tell(NearbyEvent::Paired {
+                        key,
+                        name: name.clone(),
+                        secret: Some(secret),
+                    });
+                }
+                PairStep::Ended(why) => {
+                    self.pairing = None;
+                    self.say(&json!({ "type": "pair-done" }));
+                    self.tell(NearbyEvent::PairEnded {
+                        cancelled: why == Ended::Cancelled,
+                    });
+                }
+            }
         }
     }
 
@@ -1239,6 +1445,11 @@ impl Lobby {
             }
         });
         let tell = self.teller();
+        // Paired with it: the proof, for its files to arrive without asking.
+        let proof = match (&giving, seen) {
+            (Some(_), Some(peer)) => proof_for(peer, &self.me.pairs),
+            _ => None,
+        };
         let transfer = start(
             Start {
                 sid: sid.clone(),
@@ -1250,6 +1461,8 @@ impl Lobby {
                 config: self.config.clone(),
                 fixed: false,
                 signal,
+                proof,
+                secrets: self.pairs.clone(),
                 tell,
             },
             first,
@@ -1260,14 +1473,8 @@ impl Lobby {
     /// A transfer to another app over QUIC.
     fn send_direct(&mut self, with: String, sid: String, giving: (Offer, Arc<dyn Source>), dial: Dial) {
         let Some(direct) = &self.direct else { return };
-        let name = self
-            .shown
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|p| p.id == with)
-            .map(|p| p.name.clone())
-            .unwrap_or_default();
+        let peer = self.shown.lock().unwrap().iter().find(|p| p.id == with).cloned();
+        let name = peer.as_ref().map(|p| p.name.clone()).unwrap_or_default();
         let transfer = direct::start(DirectStart {
             sid: sid.clone(),
             with,
@@ -1279,8 +1486,9 @@ impl Lobby {
             who: Arc::new(|_: &str| direct::Known {
                 id: String::new(),
                 name: String::new(),
-                vouched: false,
             }),
+            proof: peer.and_then(|p| proof_for(&p, &self.me.pairs)),
+            secrets: self.pairs.clone(),
             tell: self.teller(),
         });
         self.transfers.insert(sid, transfer);
@@ -1296,9 +1504,9 @@ pub(crate) enum SessionEvent {
     Request {
         sid: String,
         from: String,
-        /// `from` is the server's id for the sending device: it came through
-        /// the server, or over QUIC with the key the server gives for it.
-        vouched: bool,
+        /// The sender proved it's a device this one paired with end to end
+        /// (a Proof frame, checked with the pairing's secret).
+        proven: bool,
         name: String,
         code: String,
         offer: Offer,
@@ -1317,6 +1525,63 @@ pub(crate) enum SessionEvent {
 
 pub(crate) type Tell = Arc<dyn Fn(SessionEvent) + Send + Sync>;
 
+/// The pairings this device has, for a transfer to check a paired sender's proof against.
+pub(crate) type Secrets = Arc<Mutex<Vec<PairKey>>>;
+
+/// What a paired sender proves it's that device with: the pairing's id (as
+/// 32 bytes) and its secret.
+#[derive(Clone, Copy)]
+pub(crate) struct Proof {
+    pub key: [u8; 32],
+    pub secret: [u8; 32],
+}
+
+/// What both sides' short code is made from, which a proof covers too:
+/// both certificates' fingerprints (or, between two apps, their keys) and
+/// both nonces, the offerer's (the sender's) first.
+pub(crate) struct Transcript {
+    pub fp_offerer: String,
+    pub fp_answerer: String,
+    pub n_offerer: [u8; NONCE_BYTES],
+    pub n_answerer: [u8; NONCE_BYTES],
+}
+
+impl Transcript {
+    pub fn code(&self) -> String {
+        sas::short_code(&self.fp_offerer, &self.fp_answerer, &self.n_offerer, &self.n_answerer)
+    }
+
+    /// The Proof frame a sender paired with the receiver sends.
+    pub fn proof_frame(&self, proof: &Proof) -> Vec<u8> {
+        let mac = pairing::proof(
+            &proof.secret,
+            &self.fp_offerer,
+            &self.fp_answerer,
+            &self.n_offerer,
+            &self.n_answerer,
+        );
+        frame(PROOF, &[&proof.key[..], &mac[..]].concat())
+    }
+
+    /// Whether a Proof frame is right, for one of these pairings.
+    pub fn proven_by(&self, data: &[u8], secrets: &Secrets) -> bool {
+        if data.len() != 65 || data[0] != PROOF {
+            return false;
+        }
+        let Some(secret) = pairing::secret_for(&secrets.lock().unwrap(), &data[1..33]) else {
+            return false;
+        };
+        let want = pairing::proof(
+            &secret,
+            &self.fp_offerer,
+            &self.fp_answerer,
+            &self.n_offerer,
+            &self.n_answerer,
+        );
+        pairing::proof_matches(&want, &data[33..])
+    }
+}
+
 /// What a transfer starts with.
 pub(crate) struct Start {
     pub sid: String,
@@ -1333,6 +1598,10 @@ pub(crate) struct Start {
     pub fixed: bool,
     /// Sends a signal to the other device, the transfer's id with it.
     pub signal: peer::Signal,
+    /// Sending to a device it's paired with: what it proves that with.
+    pub proof: Option<Proof>,
+    /// Receiving: the pairings a sender's proof is checked against.
+    pub secrets: Secrets,
     pub tell: Tell,
 }
 
@@ -1370,6 +1639,10 @@ pub(crate) fn start(start: Start, first: Option<Value>) -> mpsc::UnboundedSender
         nonce: crate::random::<NONCE_BYTES>(),
         commit_sent: false,
         their_commit: None,
+        transcript: None,
+        proof: start.proof,
+        secrets: start.secrets,
+        proven: false,
         outgoing: None,
         incoming: None,
         lanes: None,
@@ -1415,6 +1688,12 @@ struct Session {
     nonce: [u8; NONCE_BYTES],
     commit_sent: bool,
     their_commit: Option<[u8; 32]>,
+    /// What the code is made from, once both nonces are known.
+    transcript: Option<Transcript>,
+    proof: Option<Proof>,
+    secrets: Secrets,
+    /// The receiving side: the sender proved it's a paired device, before its Offer.
+    proven: bool,
     outgoing: Option<Outgoing>,
     incoming: Option<Incoming>,
     /// The transfer's extra lanes (net/lanes.rs): the sending side opens
@@ -1637,6 +1916,14 @@ impl Session {
                 _ => self.fail(Problem::Failed),
             };
         }
+        // A paired sender's proof comes before its Offer.
+        if self.incoming.is_some() && self.state.phase == Phase::Connecting && data.first() == Some(&PROOF) {
+            self.proven |= self
+                .transcript
+                .as_ref()
+                .is_some_and(|t| t.proven_by(data, &self.secrets));
+            return;
+        }
         if let Some(outgoing) = self.outgoing.as_mut() {
             let offered = outgoing.phase() == Sent::Offered;
             if outgoing.receive(data) {
@@ -1665,11 +1952,24 @@ impl Session {
         };
         let ours = peer::fingerprint();
         // The offerer is the sender.
-        self.state.code = if self.giving.is_some() {
-            sas::short_code(&ours, &their_print, &self.nonce, theirs)
+        let transcript = if self.giving.is_some() {
+            Transcript {
+                fp_offerer: ours,
+                fp_answerer: their_print,
+                n_offerer: self.nonce,
+                n_answerer: *theirs,
+            }
         } else {
-            sas::short_code(&their_print, &ours, theirs, &self.nonce)
+            Transcript {
+                fp_offerer: their_print,
+                fp_answerer: ours,
+                n_offerer: *theirs,
+                n_answerer: self.nonce,
+            }
         };
+        self.state.code = transcript.code();
+        let proof = self.proof.map(|proof| transcript.proof_frame(&proof));
+        self.transcript = Some(transcript);
         let Some((offer, _)) = &self.giving else {
             self.incoming = Some(Incoming::new(Box::new(Plain)));
             let config = self.config.lock().await.clone();
@@ -1689,6 +1989,10 @@ impl Session {
         let mut outgoing = Outgoing::new(Box::new(Plain), offer.clone(), peer::max_message(&remote));
         match outgoing.start() {
             Ok(offer) => {
+                // Paired with it: the proof goes first, for the offer to be taken without asking.
+                if let Some(proof) = proof {
+                    self.send(proof).await;
+                }
                 self.send(offer).await;
                 if let Some(dc) = &self.dc {
                     self.sending = Some(Sending::new(dc.clone(), peer::max_message(&remote)));
@@ -1712,8 +2016,7 @@ impl Session {
                     (self.out)(SessionEvent::Request {
                         sid: self.state.sid.clone(),
                         from: self.state.peer.clone(),
-                        // Its setup came through the server, from that id.
-                        vouched: true,
+                        proven: self.proven,
                         name: self.name.clone(),
                         code: self.state.code.clone(),
                         offer,
@@ -1920,7 +2223,7 @@ mod tests {
             speaks: Speaks::default(),
             direct: false,
             p2p: None,
-            listed_key: false,
+            pairs: Vec::new(),
         }
     }
 
@@ -1987,49 +2290,79 @@ mod tests {
     }
 
     #[test]
-    fn a_paired_app_is_known_by_the_key_the_server_gives() {
+    fn an_app_is_known_by_its_key() {
         let key = "ab".repeat(32);
-        // The server lists it as paired, with its key.
+        // The server lists it, with its key.
         let listed_app = Peer::of(&json!({ "id": "p1", "tag": "t1", "via": ["paired"], "p2p": key })).unwrap();
-        assert!(listed_app.listed_key);
         let shown = merged(&[listed_app], &[], false);
         let app = known(&shown, &key);
-        assert_eq!((app.id.as_str(), app.vouched), ("p1", true));
-        assert!(app.vouched && paired_with(&shown, &app.id));
-
-        // The server gives no key for a paired device, and something on the
-        // network announces that device's tag with a key of its own: shown as
-        // that device, it may still ask, but never as the paired device.
-        let browser = Peer::of(&json!({ "id": "p2", "tag": "t2", "via": ["paired"] })).unwrap();
-        assert!(!browser.listed_key);
-        let mut posing = found("t2", &["quic"]);
-        posing.id = "cd".repeat(32);
-        let shown = merged(&[browser], &[posing], false);
-        assert_eq!(shown[0].p2p.as_deref(), Some("cd".repeat(32).as_str()));
-        let poser = known(&shown, &"cd".repeat(32));
-        assert_eq!((poser.id.as_str(), poser.vouched), ("p2", false));
+        assert_eq!((app.id.as_str(), app.name.as_str()), ("p1", ""));
 
         // An app found on the network alone, and a key nobody shows.
         let shown = merged(&[], &[found("t3", &["quic"])], false);
         let near = known(&shown, &format!("{:0>64}", "t3"));
-        assert_eq!((near.id.as_str(), near.vouched), ("direct-t3", false));
-        assert!(!paired_with(&shown, &near.id));
-        assert!(!known(&shown, &"ef".repeat(32)).vouched);
+        assert_eq!((near.id.as_str(), near.name.as_str()), ("direct-t3", "Found t3"));
+        assert!(known(&shown, &"ef".repeat(32)).id.starts_with("direct-"));
     }
 
     #[test]
-    fn paired_only_as_the_server_says() {
-        let peer = |id: &str, via: &[&str]| Peer::of(&json!({ "id": id, "via": via })).unwrap();
-        let shown = [
-            peer("a", &["network"]),
-            peer("b", &["network", "paired"]),
-            peer("c", &["room"]),
+    fn a_sender_proves_only_a_pairing_made_end_to_end_the_server_lists() {
+        let (a, b, c) = ("aa".repeat(32), "bb".repeat(32), "cc".repeat(32));
+        let pairs = [
+            PairKey {
+                key: a.clone(),
+                secret: None,
+            },
+            PairKey {
+                key: b.clone(),
+                secret: Some([2; 32]),
+            },
         ];
-        assert!(!paired_with(&shown, "a"));
-        assert!(paired_with(&shown, "b"));
-        assert!(!paired_with(&shown, "c"));
-        // One that isn't listed at all.
-        assert!(!paired_with(&shown, "d"));
+        let peer = |listed: &[&String], caps: &[&str]| {
+            Peer::of(&json!({ "id": "p", "via": ["paired"], "pairs": listed, "caps": caps })).unwrap()
+        };
+        // Shared, and made end to end: proved, by its id and secret.
+        let proof = proof_for(&peer(&[&a, &b], &["pair2"]), &pairs).expect("a proof");
+        assert_eq!((proof.key, proof.secret), ([0xbb; 32], [2; 32]));
+        // Made the old way (no secret), or one this device doesn't have.
+        assert!(proof_for(&peer(&[&a], &["pair2"]), &pairs).is_none());
+        assert!(proof_for(&peer(&[&c], &["pair2"]), &pairs).is_none());
+        // A device that doesn't take a proof gets none: it would be no use to it.
+        assert!(proof_for(&peer(&[&b], &["retry"]), &pairs).is_none());
+        // The server listing nothing shared.
+        assert!(proof_for(&peer(&[], &["pair2"]), &pairs).is_none());
+    }
+
+    #[test]
+    fn a_proof_holds_for_its_own_connection_and_pairing_alone() {
+        let transcript = |n: u8| Transcript {
+            fp_offerer: "sha-256 AA".into(),
+            fp_answerer: "sha-256 BB".into(),
+            n_offerer: [n; NONCE_BYTES],
+            n_answerer: [9; NONCE_BYTES],
+        };
+        let proof = Proof {
+            key: [0xbb; 32],
+            secret: [2; 32],
+        };
+        let sent = transcript(1).proof_frame(&proof);
+        assert_eq!((sent.len(), sent[0]), (65, PROOF));
+        let secrets: Secrets = Arc::new(Mutex::new(vec![PairKey {
+            key: "bb".repeat(32),
+            secret: Some([2; 32]),
+        }]));
+        assert!(transcript(1).proven_by(&sent, &secrets));
+        // Another connection (other nonces), another secret, or none.
+        assert!(!transcript(3).proven_by(&sent, &secrets));
+        let other: Secrets = Arc::new(Mutex::new(vec![PairKey {
+            key: "bb".repeat(32),
+            secret: Some([3; 32]),
+        }]));
+        assert!(!transcript(1).proven_by(&sent, &other));
+        assert!(!transcript(1).proven_by(&sent, &Secrets::default()));
+        // Cut short, or something else.
+        assert!(!transcript(1).proven_by(&sent[..64], &secrets));
+        assert!(!transcript(1).proven_by(&[&[COMMIT][..], &sent[1..]].concat(), &secrets));
     }
 
     #[test]

@@ -5,7 +5,7 @@
 //
 //   UPDATE_VECTORS=1 npm run unit
 import assert from 'node:assert/strict'
-import { createCipheriv, hkdfSync } from 'node:crypto'
+import { createCipheriv, createECDH, hkdfSync } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
@@ -19,6 +19,7 @@ import {
   laneReceiverToSender,
   laneSenderToReceiver,
 } from '../src/lib/crypto'
+import { pairCode, pairCommit, pairId, pairSecret, proofOf } from '../src/lib/nearby/pairing'
 import { shortCode } from '../src/lib/nearby/session'
 import { Frame, cleanFilePath, decodeAck, decodeOffer, encodeAck, frame, partFrame } from '../src/lib/transfer/protocol'
 
@@ -197,4 +198,48 @@ test('vectors: the short code nearby screens compare', async () => {
   // Swapping who offered changes the code: each side must put the offerer first.
   assert.notEqual(cases[0].code, cases[1].code)
   vectors('sas', { cases })
+})
+
+test('vectors: pairing, and the proof a paired sender gives', async () => {
+  const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64url')
+  // Fixed keys, made with Node's own P-256, and imported as WebCrypto keys.
+  const keyOf = async (d: Uint8Array) => {
+    const ecdh = createECDH('prime256v1')
+    ecdh.setPrivateKey(d)
+    const pub = new Uint8Array(ecdh.getPublicKey())
+    const jwk = { kty: 'EC', crv: 'P-256', d: b64url(d), x: b64url(pub.slice(1, 33)), y: b64url(pub.slice(33)) }
+    const privateKey = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits'])
+    return { d, pub, privateKey }
+  }
+  const owner = await keyOf(counting(32, 0x01))
+  const joiner = await keyOf(counting(32, 0x21))
+  const [ownerNonce, joinerNonce] = [counting(32, 0x41), counting(32, 0x61)]
+  const secret = await pairSecret(owner.privateKey, joiner.pub, owner.pub, joiner.pub, ownerNonce, joinerNonce)
+  // Both sides end with the same secret.
+  assert.deepEqual(secret, await pairSecret(joiner.privateKey, owner.pub, owner.pub, joiner.pub, ownerNonce, joinerNonce))
+  const fp = (from: number) =>
+    `sha-256 ${[...counting(32, from)].map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join(':')}`
+  const [fpOfferer, fpAnswerer, nOfferer, nAnswerer] = [fp(0x00), fp(0x20), counting(32, 0x40), counting(32, 0x60)]
+  const code = await pairCode(owner.pub, joiner.pub, ownerNonce, joinerNonce)
+  // Swapping who showed the pairing code changes the code.
+  assert.notEqual(code, await pairCode(joiner.pub, owner.pub, joinerNonce, ownerNonce))
+  vectors('pairing', {
+    ownerPrivate: hex(owner.d),
+    ownerKey: hex(owner.pub),
+    ownerNonce: hex(ownerNonce),
+    joinerPrivate: hex(joiner.d),
+    joinerKey: hex(joiner.pub),
+    joinerNonce: hex(joinerNonce),
+    ownerCommit: hex(await pairCommit(owner.pub, ownerNonce)),
+    code,
+    secret: hex(secret),
+    id: await pairId(secret),
+    proof: {
+      fpOfferer,
+      fpAnswerer,
+      nOfferer: hex(nOfferer),
+      nAnswerer: hex(nAnswerer),
+      mac: hex(await proofOf(secret, fpOfferer, fpAnswerer, nOfferer, nAnswerer)),
+    },
+  })
 })

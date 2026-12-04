@@ -11,15 +11,16 @@ import {
   saveName,
   savePairings,
 } from '../lib/nearby/identity'
-import { asciiDigits, speedometer } from '../lib/bytes'
+import { type Bytes, asciiDigits, speedometer } from '../lib/bytes'
 import { offered, record } from '../lib/history'
 import { LobbyClient, type LobbyStatus, type NearbyPeer } from '../lib/nearby/lobby'
 import { type OfflineLink, offlineIceServers } from '../lib/nearby/offline'
+import { PairingSession, secretBytes } from '../lib/nearby/pairing'
 import { type DirectFix, type NearbySignal, NearbySession, type SessionError, type SessionSignal } from '../lib/nearby/session'
 import { type Route, allowLocalAddresses } from '../lib/rtc'
 import { loadIceServers } from '../lib/signaling'
 import type { OutgoingPhase } from '../lib/transfer/outgoing'
-import { type Offer, entryOf, totalSize } from '../lib/transfer/protocol'
+import { CAN_PAIR, type Offer, entryOf, totalSize } from '../lib/transfer/protocol'
 import { type Received, type Sink, chooseSink, memorySink } from '../lib/transfer/sinks'
 import { msg, t } from '../lib/i18n'
 
@@ -72,6 +73,23 @@ export interface PairCode {
   expiresAt: number
 }
 
+/**
+ * Pairing with the device that entered this one's code (or whose code this
+ * one entered): both screens show a code made from what the two exchanged,
+ * and the person confirms on both that they match (lib/nearby/pairing.ts).
+ */
+export interface PairCheck {
+  /** The other device, as it names itself. */
+  name: string
+  /** The code to compare, once the two have it. */
+  code?: string
+  /** Confirmed on this device: waiting for the other. */
+  confirmed?: boolean
+}
+
+const PAIR_CANCELLED = msg('Pairing was cancelled on the other device.')
+const PAIR_FAILED = msg('Pairing didn’t finish. Try again.')
+
 const MAX_WAITING_REQUESTS = 3
 
 /** How many transfers that ended here are remembered (see forget). */
@@ -119,11 +137,14 @@ export function useNearby() {
   const [pairCode, setPairCode] = useState<PairCode | null>(null)
   const [pairError, setPairError] = useState<string | null>(null)
   const [pairedWith, setPairedWith] = useState<string | null>(null)
+  const [pairCheck, setPairCheck] = useState<PairCheck | null>(null)
   const [room, setRoom] = useState('')
   const [roomError, setRoomError] = useState<string | null>(null)
   const [acceptPaired, setAcceptPaired] = useState(loadAcceptPaired)
 
   const lobby = useRef<LobbyClient | null>(null)
+  // Pairing under way with another device (see PairCheck), by its id.
+  const pairing = useRef<{ peer: string; session: PairingSession } | null>(null)
   const links = useRef(new Map<string, OfflineLink>())
   // Where each accepted transfer is going, to read back once it's done.
   const sinks = useRef(new Map<string, Sink>())
@@ -250,15 +271,16 @@ export function useNearby() {
             patchRequest(sid, known)
           },
           onReconnecting: (reconnecting) => patchRequest(sid, { reconnecting }),
-          onRequest: (code, offer) => {
+          secretFor: (key) => secretBytes(pairingsRef.current.find((p) => p.key === key)?.secret),
+          onRequest: (code, offer, proven) => {
             asked = offer
-            // From a device this one is paired with, as the server says (it
-            // passed this request on from that device): saved without asking.
-            const now = peersRef.current.find((p) => p.id === from) ?? sender
+            // From a device this one paired with: it proved it, with the
+            // secret only the two of them know (the server's word that it's
+            // paired isn't enough). Saved without asking.
             const auto =
               acceptPairedRef.current &&
               !link &&
-              !!now?.via.includes('paired') &&
+              proven &&
               offer.files.length > 0 &&
               totalSize(offer.files) <= AUTO_ACCEPT_BYTES
             const view: IncomingView = {
@@ -316,6 +338,62 @@ export function useNearby() {
     [forget, iceFor, patchRequest, route],
   )
 
+  /** Ends the pairing under way here, if any, telling the other device. */
+  const stopPairing = useCallback(() => {
+    const current = pairing.current
+    if (!current) return
+    pairing.current = null
+    current.session.cancel()
+    lobby.current?.send({ type: 'pair-done' })
+    setPairCheck(null)
+  }, [])
+
+  /** The server matched this device with the one that entered its code (or showed the code it entered). */
+  const pairWith = useCallback(
+    (peer: string, name: string, role: 'owner' | 'joiner') => {
+      // One still under way is over: the server let it go when it matched
+      // this device anew, so nothing more is said about it.
+      const before = pairing.current
+      pairing.current = null
+      before?.session.end('failed')
+      const mine = () => pairing.current?.session === session
+      const done = () => {
+        pairing.current = null
+        lobby.current?.send({ type: 'pair-done' })
+        setPairCheck(null)
+      }
+      const session: PairingSession = new PairingSession(role, {
+        send: (data) => lobby.current?.send({ type: 'pair-signal', to: peer, data }),
+        onCode: (code) => mine() && setPairCheck({ name, code }),
+        onPaired: ({ key, secret }) => {
+          if (!mine()) return
+          done()
+          const next = [
+            // One paired the old way with a device of that name: this takes its place.
+            ...pairingsRef.current.filter((p) => p.key !== key && (p.secret || p.name !== name)),
+            { key, name, pairedAt: Date.now(), secret },
+          ]
+          savePairings(next)
+          setPairings(next)
+          // The server learns the pairing's id only now, to show the two to each other.
+          lobby.current?.send({ type: 'pair-keys', pairKeys: next.map((p) => p.key) })
+          setPairedWith(name)
+        },
+        onEnd: (why) => {
+          if (!mine()) return
+          done()
+          setPairError(why === 'cancelled' ? PAIR_CANCELLED : PAIR_FAILED)
+        },
+      })
+      pairing.current = { peer, session }
+      setPairCode(null)
+      setPairError(null)
+      setPairedWith(null)
+      setPairCheck({ name })
+    },
+    [],
+  )
+
   useEffect(() => {
     const client = new LobbyClient({
       hello: () => ({
@@ -331,6 +409,9 @@ export function useNearby() {
         if (s !== 'online') {
           setLobbyPeers([])
           setRoom('')
+          // The server forgot this device, and with it the pairing under way.
+          setPairCode(null)
+          pairing.current?.session.end('failed')
         }
       },
       onEvent: (event) => {
@@ -351,6 +432,8 @@ export function useNearby() {
             setPairedWith(null)
             break
           case 'paired': {
+            // With a device too old to pair end to end: the server made up the
+            // key, so files from it ask first (see Pairing.secret).
             const next = [
               ...pairingsRef.current.filter((p) => p.key !== event.key),
               { key: event.key, name: event.name, pairedAt: Date.now() },
@@ -362,6 +445,16 @@ export function useNearby() {
             setPairedWith(event.name)
             break
           }
+          case 'pair-match':
+            pairWith(event.peer, event.name, event.role)
+            break
+          case 'pair-signal':
+            if (pairing.current?.peer === event.from) pairing.current.session.handle(event.data)
+            break
+          case 'pair-ended':
+            // It left before the two finished.
+            if (pairing.current?.peer === event.peer) pairing.current.session.end('failed')
+            break
           case 'pair-error':
             setPairError(event.reason)
             break
@@ -382,13 +475,15 @@ export function useNearby() {
 
     const offline = links.current
     return () => {
+      pairing.current?.session.cancel()
+      pairing.current = null
       client.close()
       offline.forEach((link) => link.close())
       offline.clear()
       sessions.current.forEach((s) => s.session?.close())
       sessions.current.clear()
     }
-  }, [onSignal])
+  }, [onSignal, pairWith])
 
   const sendTo = useCallback(
     async (peerId: string, files: File[], text?: string) => {
@@ -418,6 +513,8 @@ export function useNearby() {
         sid,
         files,
         text,
+        // Paired with it, end to end: proves it, so its files arrive without asking.
+        proof: shared || link ? undefined : proofFor(peersRef.current.find((p) => p.id === peerId), pairingsRef.current),
         iceServers,
         over: shared ? { pc: shared.pc, channel: shared.nextChannel() } : undefined,
         near: isNear(peersRef.current.find((p) => p.id === peerId)),
@@ -479,6 +576,7 @@ export function useNearby() {
     incoming: current,
     pairings,
     pairCode,
+    pairCheck,
     pairError,
     pairedWith,
     room,
@@ -543,18 +641,28 @@ export function useNearby() {
     },
 
     startPairing() {
+      stopPairing()
       setPairError(null)
       setPairedWith(null)
       lobby.current?.send({ type: 'pair-start' })
     },
+    /** Stops pairing: the code this device shows, or comparing codes with another device (which is told). */
     cancelPairing() {
       setPairCode(null)
+      stopPairing()
       lobby.current?.send({ type: 'pair-cancel' })
     },
     joinPairing(code: string) {
+      stopPairing()
       setPairError(null)
       setPairedWith(null)
       lobby.current?.send({ type: 'pair-join', code: asciiDigits(code) })
+    },
+    /** The code on the other device is the same as on this one. */
+    confirmPairing() {
+      if (!pairing.current || !pairCheck?.code) return
+      pairing.current.session.confirm()
+      setPairCheck((prev) => prev && { ...prev, confirmed: true })
     },
     unpair(key: string) {
       const next = pairingsRef.current.filter((p) => p.key !== key)
@@ -583,6 +691,20 @@ export function useNearby() {
 }
 
 export type Nearby = ReturnType<typeof useNearby>
+
+/**
+ * What a sender proves it's paired with a device with (NearbySession's
+ * proof): a pairing made end to end that the server says the two share, if
+ * the device takes a proof at all (it says CAN_PAIR).
+ */
+function proofFor(peer: NearbyPeer | undefined, pairings: Pairing[]): { key: string; secret: Bytes } | undefined {
+  if (!peer?.caps?.includes(CAN_PAIR)) return undefined
+  for (const key of peer.pairs ?? []) {
+    const secret = secretBytes(pairings.find((p) => p.key === key)?.secret)
+    if (secret) return { key, secret }
+  }
+  return undefined
+}
 
 function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
   const { [key]: _removed, ...rest } = record
