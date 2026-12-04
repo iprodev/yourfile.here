@@ -1,14 +1,19 @@
 # The Docker base images are pinned by digest (Dockerfile,
 # deploy/turn.Dockerfile), so a server builds the same image every time and a
-# cached one never stands in for a newer one. This proposes newer digests, in
-# one pull request a month. (The relay for apps' image in docker-compose.yml
-# moves with the app's iroh version, by hand.)
+# cached one never stands in for a newer one. This proposes newer digests of
+# the same versions (and patch releases), in one pull request a month; a new
+# version of Node, Go or coturn is a change of its own, made by hand. (The
+# relay for apps' image in docker-compose.yml moves with the app's iroh
+# version, by hand too.)
 version: 2
 updates:
   - package-ecosystem: docker
     directories: ["/", "/deploy"]
     schedule:
       interval: monthly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       base-images:
         patterns: ["*"]
