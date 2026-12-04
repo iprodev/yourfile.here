@@ -315,6 +315,7 @@ class _RequestSheet extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               switch (request.problem) {
+                _ when request.noRoom => t('There isn’t enough free space on this device.'),
                 TransferProblem.tampered => t('The connection didn’t verify, so nothing was saved.'),
                 null => t('Couldn’t save the files on this device.'),
                 _ => t('The connection to {name} dropped before the files finished.', {'name': name}),

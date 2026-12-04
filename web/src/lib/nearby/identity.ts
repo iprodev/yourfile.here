@@ -73,9 +73,26 @@ export function loadName(): string {
 }
 
 export function saveName(name: string): string {
-  const clean = name.replace(/\s+/g, ' ').trim().slice(0, 40)
+  const clean = cleanName(name)
   if (clean) write(NAME_KEY, clean)
   return clean || loadName()
+}
+
+// Invisible, but kept: Persian words and emoji need them.
+const ZWNJ = String.fromCharCode(0x200c)
+const ZWJ = String.fromCharCode(0x200d)
+
+/**
+ * A device's name as it's shown: without control characters or invisible
+ * ones (Unicode's format characters, but for the zero-width non-joiner and
+ * joiner), so one can't look like another's; its spaces as one; at most 40
+ * characters. The server does the same to the names it lists (lobby.go,
+ * cleanName); this is for this device's own, and the ones that come
+ * without it (an offline link).
+ */
+export function cleanName(name: string): string {
+  const kept = name.replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === ZWNJ || c === ZWJ ? c : ''))
+  return [...kept.replace(/\s+/g, ' ').trim()].slice(0, 40).join('').trim()
 }
 
 export function loadPairings(): Pairing[] {

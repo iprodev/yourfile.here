@@ -342,6 +342,14 @@ pub fn link_problem(text: String) -> Option<LinkProblem> {
     read_link(&text).err()
 }
 
+/// Whether `bytes` fit on the disk `folder` is on, with some to spare (the
+/// core's `room_for`): asked before saving what's offered. True when it
+/// can't be told.
+#[frb(sync)]
+pub fn has_room(folder: String, bytes: i64) -> bool {
+    yourfile_core::files::room_for(std::path::Path::new(&folder), bytes.max(0) as u64).is_ok()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReceiveEvent {
     /// Waiting for something before it can go on (`waiting_for`).

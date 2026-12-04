@@ -589,6 +589,33 @@ void main() {
     expect(find.byTooltip('Scan QR'), findsNothing);
   });
 
+  testWidgets('not enough room on this device: turned down, and it says why', (tester) async {
+    final backend = FakeBackend()..freeSpace = 1000;
+    final device = FakeDevice();
+    await pumpApp(tester, backend: backend, device: device);
+    backend.near.add(NearbyEvent.status, status: NearbyStatus.online);
+    backend.near.add(NearbyEvent.devices, devices: [desk, phone]);
+    await settle(tester);
+    const big = [OfferedFile(name: 'film.mkv', size: 4096, mime: '')];
+    backend.near.add(NearbyEvent.request, request: request('r1', files: big));
+    await settle(tester);
+    await tester.tap(find.text('Accept'));
+    await settle(tester);
+    expect(backend.near.accepted, isEmpty);
+    expect(backend.near.declined, ['r1']);
+    expect(find.text('There isn’t enough free space on this device.'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await settle(tester);
+
+    // From a paired device, taken without asking: the same.
+    backend.near.add(NearbyEvent.request, request: request('r2', files: big, paired: true));
+    await settle(tester);
+    expect(backend.near.accepted, isEmpty);
+    expect(backend.near.declined, ['r1', 'r2']);
+    expect(find.text('There isn’t enough free space on this device.'), findsOneWidget);
+    expect(device.busyCalls, isEmpty);
+  });
+
   testWidgets('a paired device’s files are saved without asking, unless that’s turned off', (tester) async {
     final backend = FakeBackend();
     final device = FakeDevice();

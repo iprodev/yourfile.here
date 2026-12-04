@@ -14,6 +14,12 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 LinkProblem? linkProblem({required String text}) =>
     RustLib.instance.api.crateApiTransferLinkProblem(text: text);
 
+/// Whether `bytes` fit on the disk `folder` is on, with some to spare (the
+/// core's `room_for`): asked before saving what's offered. True when it
+/// can't be told.
+bool hasRoom({required String folder, required int bytes}) =>
+    RustLib.instance.api.crateApiTransferHasRoom(folder: folder, bytes: bytes);
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Receive>>
 abstract class Receive implements RustOpaqueInterface {
   /// Takes what was offered, saving it into `folder` (made if it isn't

@@ -52,13 +52,14 @@ class FakeReceive implements ReceiveSession {
   final updates = StreamController<ReceiveUpdate>(sync: true);
   String? acceptedInto;
   bool cancelled = false;
+  bool declined = false;
 
   @override
   Stream<ReceiveUpdate> run() => updates.stream;
   @override
   void accept(String folder) => acceptedInto = folder;
   @override
-  void decline() {}
+  void decline() => declined = true;
   @override
   void cancel() => cancelled = true;
 
@@ -97,6 +98,12 @@ class FakeBackend implements Backend {
   /// What files look like once read: the name is the path's, the size is set here.
   int sizeOfEach = 3355443;
   ShareProblem? shareProblem;
+
+  /// The bytes free on the disk a folder is on.
+  int freeSpace = 1 << 40;
+
+  @override
+  bool hasRoom(String folder, int bytes) => bytes <= freeSpace;
 
   @override
   String get site => 'https://yourfile.here';

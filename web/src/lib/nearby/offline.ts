@@ -1,6 +1,6 @@
 import { relayPolicy, withOwnRelay } from '../relay'
 import { type Route, maskAddress as mask, pairLines } from '../rtc'
-import { type DeviceKind, PLATFORMS, type Platform } from './identity'
+import { type DeviceKind, PLATFORMS, type Platform, cleanName } from './identity'
 import type { NearbySignal } from './session'
 import { t } from '../i18n'
 
@@ -294,7 +294,7 @@ export class OfflineLink {
         return
       }
       if (message.t === 'hello' && typeof message.name === 'string') {
-        const name = message.name.trim().slice(0, 40) || t('A nearby device')
+        const name = cleanName(message.name) || t('A nearby device')
         const device = KINDS.includes(message.device) ? message.device : 'desktop'
         const platform = message.platform && PLATFORMS.includes(message.platform) ? message.platform : undefined
         const tag = typeof message.tag === 'string' && /^[0-9a-f]{16}$/.test(message.tag) ? message.tag : undefined

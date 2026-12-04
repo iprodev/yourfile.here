@@ -69,6 +69,16 @@ jobs:
           diff <(grep -o 'node e2e/[a-z-]*' web/package.json | sed 's|node e2e/||' | sort -u) \
                <(grep -oP '^ +suites: \K.*' .github/workflows/ci.yml | tr ' ' '\n' | sort -u)
 
+      # The app's image, as a server builds it (Dockerfile): its base images,
+      # pinned by digest, are still there, and the app in it answers.
+      - name: App image
+        run: |
+          docker build -q -t yourfile-here:test .
+          docker run -d --name app-test -p 127.0.0.1:18089:8080 --read-only yourfile-here:test
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:18089/healthz && break; sleep 1; done
+          curl -fs http://127.0.0.1:18089/ | grep -q '<div id="root">'
+          docker rm -f app-test
+
       # The TURN container as docker-compose.yml runs it: it sets up its
       # bandwidth queue, runs both coturns (the second for transfers' lanes)
       # as nobody with no capabilities, keeps the secret off every command

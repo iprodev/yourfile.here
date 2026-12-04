@@ -143,9 +143,19 @@ class _ReceivePageState extends State<ReceivePage> {
   Device? _device;
 
   Future<void> _save() async {
-    final device = Services.of(context).device;
+    final services = Services.of(context);
+    final device = services.device;
     final folder = await device.saveFolder();
     if (!mounted || _phase != _Phase.ready) return;
+    if (!services.backend.hasRoom(folder.path, _total)) {
+      // Turned down, so the sender isn't left waiting; this device says why.
+      _session?.decline();
+      setState(() {
+        _phase = _Phase.failed;
+        _problem = (t('There isn’t enough free space on this device.'), t('Free some up, then open the link again.'));
+      });
+      return;
+    }
     setState(() {
       _folder = folder;
       _phase = _Phase.saving;

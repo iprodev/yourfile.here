@@ -155,6 +155,10 @@ abstract class Backend {
   /// Reads what's to be sent. Throws a [core.ShareProblem].
   Future<ShareSession> share({required List<core.SendItem> items, String? text});
 
+  /// Whether `bytes` fit on the disk a folder is on, with some to spare:
+  /// asked before saving what's offered (true when it can't be told).
+  bool hasRoom(String folder, int bytes);
+
   /// `device` is `mobile` or `tablet`; `pairs` the devices this one is paired with.
   NearbySession nearby({required String name, required String device, required List<near.KeptPairing> pairs});
 
@@ -219,6 +223,9 @@ class CoreBackend implements Backend {
   @override
   Future<ShareSession> share({required List<core.SendItem> items, String? text}) async =>
       _CoreShare(await core.Share.open(site: site, items: items, text: text));
+
+  @override
+  bool hasRoom(String folder, int bytes) => core.hasRoom(folder: folder, bytes: bytes);
 
   @override
   NearbySession nearby({required String name, required String device, required List<near.KeptPairing> pairs}) =>

@@ -264,7 +264,7 @@ Open the app on two devices on the same Wi-Fi and they appear in each other's **
 
 For devices that aren't on the same network:
 
-- **Pair a device** (in **This device**): one shows a six-digit code, the other types it in. Paired devices find each other from then on, on any network.
+- **Pair a device** (in **This device**): one shows a six-digit code, the other types it in. Then both show a second code, made from what the two devices sent each other: if it's the same on both, tap **Pair** on each. Paired devices find each other from then on, on any network. The server never learns what pairs them, and a device only takes files without asking from one that proves it's the device it paired with.
 - **Temporary room** (in **This device**): one device creates a room and gets a five-letter code; everyone who enters it sees each other until they leave.
 
 With no internet (Wi-Fi without a connection, or a phone's hotspot), devices can't find each other by themselves, but they can still connect:
@@ -278,7 +278,7 @@ With no internet (Wi-Fi without a connection, or a phone's hotspot), devices can
 A home server, a NAS or a Raspberry Pi can take what your devices send, without a screen: the command-line app (each release has it for Linux on Intel/AMD, Arm and RISC-V, for macOS and for Windows, and as a Docker image). Pair it once with your devices, and it saves what they send, and turns down anyone else:
 
 ```sh
-yourfile-cli pair --name "Home server"     # shows a code: type it on your phone, under Pair a device
+yourfile-cli pair --name "Home server"     # shows a code: type it on your phone, under Pair a device, then compare the second code
 yourfile-cli nearby --name "Home server" --paired --out ~/Inbox
 ```
 

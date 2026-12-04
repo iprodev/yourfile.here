@@ -337,7 +337,7 @@ fn found_of(value: &Value, from: SocketAddr) -> Option<Found> {
     Some(Found {
         tag,
         id: id.to_ascii_lowercase(),
-        name: text("name").chars().take(64).collect(),
+        name: crate::nearby::clean_name(&text("name")),
         device: text("device").chars().take(16).collect(),
         platform: text("platform").chars().take(16).collect(),
         speaks: Speaks { v, caps },

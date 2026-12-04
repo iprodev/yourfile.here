@@ -101,6 +101,9 @@ class Request {
   bool reconnecting = false;
   TransferProblem? problem;
 
+  /// Not taken: there wasn't room for it on this device.
+  bool noRoom = false;
+
   /// Where it's being saved, as it's said ("Download/yourfile.here"), and what was.
   String folder = '';
   List<String> saved = const [];
@@ -435,6 +438,15 @@ class NearbyController extends ChangeNotifier {
   Future<void> accept(Request request) async {
     if (request.phase != RequestPhase.asking) return;
     final folder = await device.saveFolder();
+    if (request.phase != RequestPhase.asking) return;
+    if (!backend.hasRoom(folder.path, request.request.total)) {
+      // Turned down, so the sender isn't left waiting; this device says why.
+      (request.offline != null) ? request.offline!.decline(request.sid) : _session?.decline(request.sid);
+      request.noRoom = true;
+      request.phase = RequestPhase.failed;
+      _changed();
+      return;
+    }
     final ok = request.offline != null
         ? request.offline!.accept(request.sid, folder.path)
         : (_session?.accept(request.sid, folder.path) ?? false);

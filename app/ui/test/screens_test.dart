@@ -179,6 +179,24 @@ void main() {
     ]);
   });
 
+  testWidgets('receive: not enough room on this device, so it’s turned down, and it says why', (tester) async {
+    final backend = FakeBackend()..freeSpace = 100000;
+    await pumpApp(tester, backend: backend, device: FakeDevice(), home: const ReceivePage(link: link));
+    backend.receiving!.send(
+      ReceiveEvent.offer,
+      files: const [OfferedFile(name: 'film.mkv', size: 250000, mime: '')],
+      total: 250000,
+    );
+    await tester.pump();
+    await tester.tap(find.text('Save file'));
+    await tester.pump();
+    await tester.pump();
+    expect(backend.receiving!.acceptedInto, isNull);
+    expect(backend.receiving!.declined, isTrue);
+    expect(find.text('There isn’t enough free space on this device.'), findsOneWidget);
+    expect(find.text('Free some up, then open the link again.'), findsOneWidget);
+  });
+
   testWidgets('receive: several files, a text alone, and what can go wrong', (tester) async {
     final backend = FakeBackend();
     await pumpApp(tester, backend: backend, device: FakeDevice(), home: const ReceivePage(link: link));
@@ -205,6 +223,7 @@ void main() {
     await tester.pump();
     expect(find.text('The sender left before the file finished.'), findsOneWidget);
     await shot(tester, 'receive-interrupted');
+
 
     final texts = FakeBackend();
     await pumpApp(tester, backend: texts, device: FakeDevice(), home: const ReceivePage(link: '$link '));

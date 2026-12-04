@@ -157,7 +157,7 @@ fn found_of(service: &mdns_sd::ResolvedService) -> Option<Found> {
     Some(Found {
         tag,
         id: id.to_ascii_lowercase(),
-        name: text("name").chars().take(64).collect(),
+        name: crate::nearby::clean_name(&text("name")),
         device: text("device"),
         platform: text("platform"),
         speaks: Speaks { v, caps },

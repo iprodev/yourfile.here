@@ -1,0 +1,14 @@
+# The Docker base images are pinned by digest (Dockerfile,
+# deploy/turn.Dockerfile), so a server builds the same image every time and a
+# cached one never stands in for a newer one. This proposes newer digests, in
+# one pull request a month. (The relay for apps' image in docker-compose.yml
+# moves with the app's iroh version, by hand.)
+version: 2
+updates:
+  - package-ecosystem: docker
+    directories: ["/", "/deploy"]
+    schedule:
+      interval: monthly
+    groups:
+      base-images:
+        patterns: ["*"]

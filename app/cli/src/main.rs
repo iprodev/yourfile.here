@@ -22,7 +22,7 @@ use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 use tokio::io::AsyncBufReadExt;
 use tokio::sync::mpsc;
-use yourfile_core::files::{DiskFiles, FolderSink};
+use yourfile_core::files::{DiskFiles, FolderSink, NoRoom, room_for};
 use yourfile_core::link::parse_link;
 use yourfile_core::nearby::{Me, NearbyEvent, Peer, Phase, Problem, Status, Transfer, nearby};
 use yourfile_core::net::relay::{self, OwnRelay, RelayCheck, RelayUse, set_own_relay};
@@ -402,6 +402,8 @@ async fn be_nearby(
     let near = nearby(site, me, events);
     // Each transfer that arrives, and the folder it's saved through.
     let mut sinks: std::collections::HashMap<String, yourfile_core::files::SharedSink> = Default::default();
+    // What each request offers, in bytes: for an answer that comes later (--json).
+    let mut asked: std::collections::HashMap<String, u64> = Default::default();
     let mut sent: Option<String> = None;
     let mut code = if leave_after_sending {
         ExitCode::FAILURE
@@ -507,10 +509,12 @@ async fn be_nearby(
                     if offer.files.is_empty() {
                         continue;
                     }
+                    let bytes = offer.total_size();
+                    asked.insert(sid.clone(), bytes);
                     match answer {
                         // Only from a device it paired with end to end, which
                         // proved it's that device (the core's `paired`).
-                        Answer::Paired if paired => accept(out, &near, &sid, &dir, &mut sinks),
+                        Answer::Paired if paired => accept(out, &near, &sid, &dir, bytes, &mut sinks),
                         Answer::Paired => {
                             near.decline(&sid);
                             out.event(
@@ -518,9 +522,9 @@ async fn be_nearby(
                                 "Turned down: not from a device this one is paired with.",
                             );
                         }
-                        Answer::Yes => accept(out, &near, &sid, &dir, &mut sinks),
+                        Answer::Yes => accept(out, &near, &sid, &dir, bytes, &mut sinks),
                         Answer::Ask if out.json => {}
-                        Answer::Ask if ask("Save it? [y/N] ").await => accept(out, &near, &sid, &dir, &mut sinks),
+                        Answer::Ask if ask("Save it? [y/N] ").await => accept(out, &near, &sid, &dir, bytes, &mut sinks),
                         Answer::Ask => near.decline(&sid),
                     }
                 }
@@ -551,7 +555,10 @@ async fn be_nearby(
                 }
             },
             Some(answer) = answered.recv() => match answer.trim().split_once(' ') {
-                Some(("accept", sid)) => accept(out, &near, sid.trim(), &dir, &mut sinks),
+                Some(("accept", sid)) => {
+                    let bytes = asked.get(sid.trim()).copied().unwrap_or(0);
+                    accept(out, &near, sid.trim(), &dir, bytes, &mut sinks)
+                }
                 Some(("decline", sid)) => near.decline(sid.trim()),
                 _ => {}
             },
@@ -706,13 +713,36 @@ fn show_saved(out: &Out, sid: &str, sink: &yourfile_core::files::SharedSink) {
     );
 }
 
-/// A folder to save a request's files through, or the reason there's none.
-fn folder(out: &Out, dir: &std::path::Path) -> Option<yourfile_core::files::SharedSink> {
+/// A folder to save a request's files through (`bytes` of them), or the
+/// reason there's none: it can't be made, or its disk hasn't room for them.
+fn folder(out: &Out, dir: &std::path::Path, bytes: u64) -> Option<yourfile_core::files::SharedSink> {
+    if !has_room(out, dir, bytes) {
+        return None;
+    }
     match FolderSink::new(dir) {
         Ok(sink) => Some(sink.shared()),
         Err(e) => {
             out.error("folder", &format!("Can't save into {}: {e}", dir.display()));
             None
+        }
+    }
+}
+
+/// Whether `bytes` fit on the disk `dir` is on, with some to spare; said if not.
+fn has_room(out: &Out, dir: &std::path::Path, bytes: u64) -> bool {
+    match room_for(dir, bytes) {
+        Ok(()) => true,
+        Err(NoRoom { free, needed }) => {
+            out.error(
+                "no-room",
+                &format!(
+                    "Not enough free space in {}: {} to save, {} free. Free some up, then ask for it again.",
+                    dir.display(),
+                    size(needed),
+                    size(free)
+                ),
+            );
+            false
         }
     }
 }
@@ -776,6 +806,8 @@ async fn be_offline(
     );
     let mut lines = stdin_lines();
     let mut sinks: std::collections::HashMap<String, yourfile_core::files::SharedSink> = Default::default();
+    // What each request offers, in bytes: for an answer that comes later (--json).
+    let mut asked: std::collections::HashMap<String, u64> = Default::default();
     let mut sent: Option<String> = None;
     let mut exit = if leave_after_sending {
         ExitCode::FAILURE
@@ -805,10 +837,11 @@ async fn be_offline(
                 }
                 Some(OfflineEvent::Request { sid, name, code: sas, offer }) => {
                     show_request(out, &sid, "offline", &name, &sas, &offer, false);
+                    asked.insert(sid.clone(), offer.total_size());
                     if offer.files.is_empty() || (out.json && !yes) {
                         continue;
                     }
-                    match (yes || ask("Save it? [y/N] ").await).then(|| folder(out, &dir)).flatten() {
+                    match (yes || ask("Save it? [y/N] ").await).then(|| folder(out, &dir, offer.total_size())).flatten() {
                         Some(sink) => {
                             link.accept(&sid, Box::new(sink.clone()));
                             sinks.insert(sid, sink);
@@ -835,7 +868,7 @@ async fn be_offline(
             Some(line) = lines.recv() => {
                 let line = line.trim();
                 match line.split_once(' ') {
-                    Some(("accept", sid)) => match folder(out, &dir) {
+                    Some(("accept", sid)) => match folder(out, &dir, asked.get(sid.trim()).copied().unwrap_or(0)) {
                         Some(sink) => {
                             link.accept(sid.trim(), Box::new(sink.clone()));
                             sinks.insert(sid.trim().to_string(), sink);
@@ -1162,9 +1195,10 @@ fn accept(
     near: &yourfile_core::nearby::Nearby,
     sid: &str,
     dir: &std::path::Path,
+    bytes: u64,
     sinks: &mut std::collections::HashMap<String, yourfile_core::files::SharedSink>,
 ) {
-    match folder(out, dir) {
+    match folder(out, dir, bytes) {
         Some(sink) => {
             near.accept(sid, Box::new(sink.clone()));
             sinks.insert(sid.to_string(), sink);
@@ -1313,7 +1347,9 @@ async fn receive_link(out: &Out, link: &str, dir: PathBuf, yes: bool) -> ExitCod
                     if offer.files.is_empty() {
                         continue;
                     }
-                    if yes || ask("Save it? [y/N] ").await {
+                    if !has_room(out, &dir, offer.total_size()) {
+                        receiving.decline();
+                    } else if yes || ask("Save it? [y/N] ").await {
                         receiving.accept(Box::new(sink.clone()));
                     } else {
                         receiving.decline();

@@ -181,7 +181,7 @@ impl Peer {
             .map(str::to_ascii_lowercase);
         (!id.is_empty()).then(|| Peer {
             id,
-            name: text("name"),
+            name: clean_name(&text("name")),
             device: text("device"),
             platform: text("platform"),
             tag: text("tag"),
@@ -247,6 +247,55 @@ fn proof_for(peer: &Peer, pairs: &[PairKey]) -> Option<Proof> {
             secret,
         })
     })
+}
+
+/// The longest name a device is shown with (as the server keeps names).
+const MAX_NAME_CHARS: usize = 40;
+
+/// A name another device gives itself, as it's shown: without control
+/// characters or invisible ones (Unicode's format characters, but for the
+/// zero-width non-joiner and joiner that Persian and emoji need), so one
+/// can't look like another's; its spaces as one; at most 40 characters. The
+/// server does the same to the names it lists (lobby.go, cleanName); this is
+/// for the ones that come without it: an offline link, another app on the network.
+pub fn clean_name(name: &str) -> String {
+    let kept: String = name.chars().filter(|c| !c.is_control() && !invisible(*c)).collect();
+    let one = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    one.chars()
+        .take(MAX_NAME_CHARS)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
+
+/// Unicode's format characters (general category Cf), but for the zero-width
+/// non-joiner and joiner (0x200C, 0x200D).
+fn invisible(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x00AD
+            | 0x0600..=0x0605
+            | 0x061C
+            | 0x06DD
+            | 0x070F
+            | 0x0890..=0x0891
+            | 0x08E2
+            | 0x180E
+            | 0x200B
+            | 0x200E..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0x110BD
+            | 0x110CD
+            | 0x13430..=0x1343F
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0001
+            | 0xE0020..=0xE007F
+    )
 }
 
 /// Whether it's an endpoint's key as the protocol writes one: 64 hex digits.
@@ -2387,6 +2436,26 @@ mod tests {
             assert_eq!(paths(direct, relay_only, own), want, "{direct} {relay_only} {own:?}");
         }
         assert!(Paths::Everywhere.relay() && Paths::Relayed.relay() && !Paths::Network.relay());
+    }
+
+    #[test]
+    fn names_lose_what_would_make_one_look_like_another() {
+        let ch = |n: u32| char::from_u32(n).unwrap().to_string();
+        // A right-to-left override, a zero-width space, a control character.
+        let posing = format!("Mom{}s phone{}{}x", ch(0x202E), ch(0x200B), ch(0x07));
+        assert_eq!(clean_name(&posing), "Moms phonex");
+        // Persian keeps its zero-width non-joiner, an emoji its joiner.
+        let persian = format!("گوشی{}ها", ch(0x200C));
+        assert_eq!(clean_name(&persian), persian);
+        let family = format!("{}{}{}", ch(0x1F469), ch(0x200D), ch(0x1F467));
+        assert_eq!(clean_name(&family), family);
+        // Spaces as one, and at most 40 characters.
+        assert_eq!(clean_name("  Desk \t\n  PC  "), "Desk PC");
+        assert_eq!(clean_name(&"x".repeat(60)).len(), 40);
+        assert_eq!(clean_name(&ch(0xFEFF)), "");
+        // From the server too.
+        let listed = Peer::of(&json!({ "id": "p", "name": format!("A{}B", ch(0x2066)) })).unwrap();
+        assert_eq!(listed.name, "AB");
     }
 
     #[test]

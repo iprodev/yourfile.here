@@ -28,8 +28,16 @@ String randomName([Random? random]) {
   return '${_adjectives[r.nextInt(_adjectives.length)]} ${_animals[r.nextInt(_animals.length)]}';
 }
 
-/// A name as it's kept and sent: one line, 40 characters at most.
+/// A name as it's kept and sent: without control characters or invisible
+/// ones (Unicode's format characters, but for the zero-width non-joiner and
+/// joiner that Persian and emoji need), one line, 40 characters at most, as
+/// the server and the core keep names.
 String cleanName(String name) {
-  final one = name.replaceAll(RegExp(r'\s+'), ' ').trim();
-  return one.length > 40 ? one.substring(0, 40).trim() : one;
+  final kept = name.replaceAllMapped(
+    RegExp(r'[\p{Cc}\p{Cf}]', unicode: true),
+    (m) => m[0]!.runes.first == 0x200c || m[0]!.runes.first == 0x200d ? m[0]! : '',
+  );
+  final one = kept.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final runes = one.runes.toList();
+  return runes.length > 40 ? String.fromCharCodes(runes.take(40)).trim() : one;
 }

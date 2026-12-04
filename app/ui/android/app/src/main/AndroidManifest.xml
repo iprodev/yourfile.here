@@ -43,11 +43,18 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
+    <!-- What the app keeps (pairings and their secrets, this device's own
+         relay and its password) stays on this device: no backup to the
+         cloud, and none taken along to a new phone (data_extraction_rules,
+         Android 12 and later). -->
     <application
         android:label="yourfile.here"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:banner="@drawable/banner">
+        android:banner="@drawable/banner"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"

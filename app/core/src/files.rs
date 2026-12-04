@@ -216,6 +216,39 @@ pub fn type_of(name: &str) -> &'static str {
     }
 }
 
+/// What's kept free on a disk beyond what arrives: a phone or a computer
+/// whose disk is full stops working well, and so does what's being saved.
+pub const KEEP_FREE: u64 = 64 * 1024 * 1024;
+
+/// The bytes free for this user on the disk a folder is on (or would be:
+/// the nearest folder up that's there), if the system says.
+pub fn free_space(folder: &Path) -> Option<u64> {
+    let mut at = Some(folder);
+    while let Some(dir) = at {
+        if dir.is_dir() {
+            return fs4::available_space(dir).ok();
+        }
+        at = dir.parent().filter(|p| !p.as_os_str().is_empty());
+    }
+    fs4::available_space(".").ok()
+}
+
+/// Whether `bytes` fit in a folder with [`KEEP_FREE`] to spare: if it can't
+/// be told, they're taken to fit (writing fails later if they don't).
+pub fn room_for(folder: &Path, bytes: u64) -> Result<(), NoRoom> {
+    match free_space(folder) {
+        Some(free) if free < bytes.saturating_add(KEEP_FREE) => Err(NoRoom { free, needed: bytes }),
+        _ => Ok(()),
+    }
+}
+
+/// Not enough room on the disk: what's free, and what it would take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoRoom {
+    pub free: u64,
+    pub needed: u64,
+}
+
 /// Saves what arrives into a folder, keeping the folders it was sent in.
 /// Each file is written under a temporary name (`.part` added) and gets its
 /// own once it's complete; a name already taken gets a number, "a (1).jpg".
@@ -411,6 +444,22 @@ fn is_format(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn room_on_the_disk() {
+        let dir = std::env::temp_dir();
+        let free = free_space(&dir).expect("the system says what's free");
+        assert!(free > 0);
+        // A folder not made yet: the disk of the nearest one that is.
+        let later = dir.join("yourfile-not-yet").join("deeper");
+        let there = free_space(&later).expect("the disk of a folder up");
+        // The same disk (what else is written meanwhile aside).
+        assert!(there.abs_diff(free) < KEEP_FREE);
+        assert!(room_for(&dir, 1).is_ok() || free < KEEP_FREE);
+        let too_much = room_for(&later, u64::MAX).unwrap_err();
+        assert_eq!(too_much.needed, u64::MAX);
+        assert!(too_much.free > 0);
+    }
 
     #[test]
     fn a_file_already_open() {

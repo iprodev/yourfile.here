@@ -11,6 +11,7 @@ import 'package:yourfile/src/app.dart';
 import 'package:yourfile/src/backend.dart';
 import 'package:yourfile/src/desktop.dart';
 import 'package:yourfile/src/i18n.dart';
+import 'package:yourfile/src/names.dart';
 import 'package:yourfile/src/pages/about.dart';
 import 'package:yourfile/src/pages/device.dart';
 import 'package:yourfile/src/pages/relay.dart';
@@ -44,6 +45,19 @@ Finder fieldAfter(String label) => find.descendant(
 );
 
 void main() {
+  test('a name loses what would make it look like another, and keeps what Persian and emoji need', () {
+    String ch(List<int> codes) => String.fromCharCodes(codes);
+    // A right-to-left override, a zero-width space, a control character.
+    expect(cleanName('Mom${ch([0x202e])}s phone${ch([0x200b, 0x07])}x'), 'Moms phonex');
+    final persian = 'گوشی${ch([0x200c])}ها';
+    expect(cleanName(persian), persian);
+    final family = ch([0x1f469, 0x200d, 0x1f467]);
+    expect(cleanName(family), family);
+    expect(cleanName('  Desk \t\n  PC  '), 'Desk PC');
+    expect(cleanName('x' * 60), 'x' * 40);
+    expect(cleanName(ch([0x1f600]) * 50).runes.length, 40);
+  });
+
   setUpAll(loadFonts);
   setUp(() {
     useLanguage('en');

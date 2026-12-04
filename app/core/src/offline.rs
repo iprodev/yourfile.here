@@ -396,7 +396,7 @@ impl Link {
         match message["t"].as_str().unwrap_or_default() {
             "hello" => {
                 let Some(name) = message["name"].as_str() else { return };
-                let name: String = name.trim().chars().take(40).collect();
+                let name = crate::nearby::clean_name(name);
                 // Said again (it answers ours, or it was renamed): told once per name.
                 let news = !self.heard || name != self.name;
                 self.heard = true;
