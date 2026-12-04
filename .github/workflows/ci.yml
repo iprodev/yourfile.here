@@ -61,7 +61,7 @@ jobs:
         run: make test
 
       - name: Lint the installer
-        run: shellcheck -S warning yourfile deploy/turn-entrypoint.sh
+        run: shellcheck -S warning yourfile deploy/turn-entrypoint.sh deploy/check-doctor.sh
 
       # A new suite in web/package.json's e2e script needs a job below too.
       - name: Every end-to-end suite has a job
@@ -78,6 +78,14 @@ jobs:
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:18089/healthz && break; sleep 1; done
           curl -fs http://127.0.0.1:18089/ | grep -q '<div id="root">'
           docker rm -f app-test
+
+      # Doctor's checks of what the app gives devices (the installer's own
+      # functions), against that image: set up as an install sets it up, the
+      # app has to pass them, and set up wrong in the ways doctor has to
+      # notice, they have to say so. A change to /api/config that doctor
+      # doesn't know about fails here, before a server gets it.
+      - name: Doctor's checks of the app
+        run: deploy/check-doctor.sh yourfile-here:test
 
       # The TURN container as docker-compose.yml runs it: it sets up its
       # bandwidth queue, runs both coturns (the second for transfers' lanes)

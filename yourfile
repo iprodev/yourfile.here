@@ -641,6 +641,172 @@ print(f"{'auth' if code in (401, 438) else 'error'} {code}"); sys.exit(2)
 PY
 }
 
+# What the app gives devices (GET /api/config), seen as they see it: asked
+# without a session, the way anyone could, and from inside one, a nearby
+# session opened as a browser opens one (a WebSocket and a hello), closed
+# again once it has asked. Since 0.15.0 the relay's credentials (TURN, and
+# the lanes' relay) go only to a request that names a session open now
+# (X-Yourfile-Session). Prints key=value lines, never a credential:
+#   answered=yes|no   the app answered at all
+#   relay=yes|no      the answer without a session says the site has a relay
+#   open=yes|no       ...and carries the relay's credentials (it mustn't)
+#   p2p=yes|no        ...and tells apps about the relay for apps
+#   session=ok|failed|unchecked   a nearby session was opened (unchecked: no python3)
+#   turn=yes|no       inside it, the answer carries TURN with credentials
+#   lanes=yes|no      ...and the lanes' relay with credentials
+app_config() { # app_config PORT
+  if ! command -v python3 >/dev/null; then
+    local cfg; cfg=$(curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$1/api/config" 2>/dev/null || true)
+    [[ -n "$cfg" ]] && echo "answered=yes" || echo "answered=no"
+    [[ "$cfg" == *'"relay":true'* ]] && echo "relay=yes" || echo "relay=no"
+    [[ "$cfg" == *'"turn:'* || "$cfg" == *'"turns:'* ]] && echo "open=yes" || echo "open=no"
+    [[ "$cfg" == *'"p2pRelays"'* ]] && echo "p2p=yes" || echo "p2p=no"
+    echo "session=unchecked"
+    return 0
+  fi
+  APP_PORT=$1 python3 - 2>/dev/null <<'PY' || echo "session=failed"
+import base64, json, os, socket, struct, urllib.request
+
+HOST, PORT = "127.0.0.1", int(os.environ["APP_PORT"])
+fetch = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+
+def config(session=None):
+    request = urllib.request.Request(f"http://{HOST}:{PORT}/api/config")
+    if session:
+        request.add_header("X-Yourfile-Session", session)
+    with fetch(request, timeout=5) as answer:
+        return json.load(answer)
+
+def relay(servers):
+    # A TURN server, with the credentials to use it.
+    for server in servers or []:
+        urls = server.get("urls")
+        urls = [urls] if isinstance(urls, str) else urls or []
+        if any(str(u).startswith(("turn:", "turns:")) for u in urls) and server.get("username") and server.get("credential"):
+            return True
+    return False
+
+def exactly(sock, n):
+    data = b""
+    while len(data) < n:
+        chunk = sock.recv(n - len(data))
+        if not chunk:
+            raise OSError("closed")
+        data += chunk
+    return data
+
+def send(sock, opcode, payload):
+    # A client's frames are masked (RFC 6455); these are always short.
+    mask = os.urandom(4)
+    masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+    sock.sendall(bytes([0x80 | opcode, 0x80 | len(payload)]) + mask + masked)
+
+def receive(sock):
+    first, second = exactly(sock, 2)
+    n = second & 0x7F
+    if n == 126:
+        n = struct.unpack("!H", exactly(sock, 2))[0]
+    elif n == 127:
+        n = struct.unpack("!Q", exactly(sock, 8))[0]
+    return first & 0x0F, exactly(sock, n)
+
+def say(**found):
+    for key, value in found.items():
+        print(f"{key}={value}", flush=True)
+
+try:
+    plain = config()
+except (OSError, ValueError):
+    say(answered="no")
+    raise SystemExit(0)
+say(answered="yes", relay="yes" if plain.get("relay") is True else "no",
+    open="yes" if relay(plain.get("iceServers")) or relay(plain.get("laneServers")) else "no",
+    p2p="yes" if plain.get("p2pRelays") else "no")
+
+sock = socket.create_connection((HOST, PORT), timeout=5)
+try:
+    key = base64.b64encode(os.urandom(16)).decode()
+    sock.sendall((f"GET /ws/nearby HTTP/1.1\r\nHost: {HOST}:{PORT}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                  f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+    head = b""
+    while not head.endswith(b"\r\n\r\n"):
+        head += exactly(sock, 1)
+    if head.split(b" ", 2)[1:2] != [b"101"]:
+        raise OSError("no WebSocket")
+    send(sock, 1, json.dumps({"type": "hello", "name": "yourfile.here doctor", "device": "desktop"}).encode())
+    welcome = None
+    for _ in range(20):
+        opcode, data = receive(sock)
+        if opcode == 8:
+            break
+        if opcode == 1 and json.loads(data).get("type") == "welcome":
+            welcome = json.loads(data)
+            break
+    if not welcome:
+        raise OSError("no welcome")
+    inside = config(f"nearby {welcome['peer']} {welcome['token']}")
+    say(session="ok", turn="yes" if relay(inside.get("iceServers")) else "no",
+        lanes="yes" if relay(inside.get("laneServers")) else "no")
+    send(sock, 8, struct.pack("!H", 1000))  # done: the server forgets this device
+    try:
+        while receive(sock)[0] != 8:
+            pass
+    except OSError:
+        pass
+finally:
+    sock.close()
+PY
+}
+
+# One of app_config's answers: answer_of KEY ANSWER
+answer_of() { sed -n "s/^$1=//p" <<<"$2" | head -1; }
+
+# What doctor (and CI, against a server of its own) makes of what the app
+# gives devices about the relay. Uses ok, note and problem (doctor's).
+app_relay_checks() { # app_relay_checks ANSWER LANES(1 if the lanes' relay is set up)
+  local given=$1 lanes=$2
+  # Not answering at all is a problem of its own, said already.
+  [[ "$(answer_of answered "$given")" == yes ]] || return 0
+  if [[ "$(answer_of open "$given")" == yes ]]; then
+    problem "The app gives the relay's credentials to anyone who asks, not only to devices in a link or in nearby mode." "sudo ./yourfile update"
+  fi
+  if [[ "$(answer_of relay "$given")" != yes ]]; then
+    problem "The app doesn't say it has a relay, so connections that need one give up." "sudo ./yourfile update   (TURN_SECRET must be set in .env)"
+  fi
+  case $(answer_of session "$given") in
+    ok)
+      if [[ "$(answer_of turn "$given")" == yes ]]; then
+        ok "The app gives the relay's credentials to a device in nearby mode, and to nobody outside a link or nearby mode"
+      else
+        problem "The app doesn't give a device in nearby mode the relay's credentials, so connections that need the relay fail." "sudo ./yourfile update   (TURN_SECRET must be set in .env)"
+      fi
+      if ((lanes)); then
+        if [[ "$(answer_of lanes "$given")" == yes ]]; then
+          ok "It gives the relay for transfers' extra connections to that device too"
+        else
+          problem "The app doesn't give devices the relay for transfers' extra connections." "sudo ./yourfile update"
+        fi
+      fi
+      ;;
+    unchecked)
+      note "python3 isn't installed, so only what the app gives without a session was checked (it says it has a relay; the relay's credentials go only to a device in a link or in nearby mode). Install python3 to check those too."
+      ;;
+    *)
+      problem "Couldn't open a nearby session on the app (as a browser opens one), so what it gives devices about the relay wasn't checked." "sudo ./yourfile logs"
+      ;;
+  esac
+}
+
+# Whether the app tells apps about the relay for apps (it does with or without a session).
+app_p2p_check() { # app_p2p_check ANSWER
+  [[ "$(answer_of answered "$1")" == yes ]] || return 0
+  if [[ "$(answer_of p2p "$1")" == yes ]]; then
+    ok "The app tells apps about it"
+  else
+    problem "The app doesn't tell apps about the relay for apps." "sudo ./yourfile p2p"
+  fi
+}
+
 # A container that keeps crashing still "exists", so this watches TURN for a
 # few seconds and asks it for an answer. Says what's wrong and returns 1 if
 # it isn't working.
@@ -1459,9 +1625,11 @@ cmd_doctor() {
 
   step "Checking yourfile.here"
   [[ -f "$ENV_FILE" ]] || { problem "Not installed in $ROOT." "sudo ./yourfile install"; return; }
-  local domain turn_domain port ip site
+  local domain turn_domain port ip site given
   domain=$(env_get DOMAIN); turn_domain=$(env_get TURN_DOMAIN); port=$(env_get APP_PORT)
   ip=$(env_get PUBLIC_IP); site=$(env_get NGINX_SITE)
+  # What the app gives devices, asked once (it opens a nearby session, and closes it).
+  given=$(app_config "$port")
 
   if docker info >/dev/null 2>&1; then ok "Docker is running"; else problem "Docker isn't running." "sudo systemctl start docker"; fi
   if curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/healthz" >/dev/null 2>&1; then
@@ -1469,6 +1637,9 @@ cmd_doctor() {
   else
     problem "The app isn't answering." "sudo ./yourfile logs   (then: cd $ROOT && sudo docker compose up -d)"
   fi
+  local lane_port lanes=0
+  lane_port=$(env_get TURN_LANE_PORT)
+  [[ -z "$(env_get TURN_LANE_MIN_PORT)" ]] || lanes=1
   if ! service_up turn; then
     problem "The TURN server isn't running (or keeps restarting)." "sudo ./yourfile logs   (then: sudo ./yourfile update)"
   else
@@ -1489,9 +1660,7 @@ cmd_doctor() {
       unchecked) ;;
       *) problem "TURN didn't hand out a relay session (${relay})." "sudo ./yourfile logs" ;;
     esac
-    local lane_port
-    lane_port=$(env_get TURN_LANE_PORT)
-    if [[ -z "$(env_get TURN_LANE_MIN_PORT)" ]]; then
+    if ! ((lanes)); then
       problem "No ports are set aside for the relay for transfers' extra connections (lanes), so Docker uses its defaults, which may be taken." "sudo ./yourfile update"
     else
       relay=$(turn_allocates "${lane_port:-3479}")
@@ -1503,15 +1672,12 @@ cmd_doctor() {
         *) problem "The relay for transfers' extra connections didn't hand out a session on port ${lane_port:-3479} (${relay}), so transfers through the relay use one connection each." \
           "sudo docker compose -f $ROOT/docker-compose.yml logs turn | grep -E 'turn-entrypoint|lanes:'   (that relay's lines say \"lanes:\"; the turn-entrypoint lines say if it's off and why)" ;;
       esac
-      if curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/api/config" 2>/dev/null | grep -q '"laneServers"'; then
-        ok "The app tells browsers about that relay"
-      else
-        problem "The app doesn't tell browsers about the relay for transfers' extra connections." "sudo ./yourfile update"
-      fi
     fi
   fi
+  # What the app gives devices about the relay, whether or not TURN is up.
+  app_relay_checks "$given" "$lanes"
   if p2p_on; then
-    local p2p_port cfg
+    local p2p_port
     p2p_port=$(env_get P2P_PORT)
     if ! service_up p2p; then
       problem "The relay for apps isn't running (or keeps restarting)." "sudo ./yourfile logs   (then: sudo ./yourfile p2p, or turn it off: sudo ./yourfile p2p off)"
@@ -1539,12 +1705,7 @@ cmd_doctor() {
     else
       problem "The relay for apps' certificate is missing, expires within 30 days, isn't for $turn_domain, or isn't the one the app hands out." "sudo ./yourfile p2p"
     fi
-    cfg=$(curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/api/config" 2>/dev/null || true)
-    if [[ "$cfg" == *'"p2pRelays"'* ]]; then
-      ok "The app tells apps about it"
-    else
-      problem "The app doesn't tell apps about the relay for apps." "sudo ./yourfile p2p"
-    fi
+    app_p2p_check "$given"
   else
     note "The relay for apps is off (sudo ./yourfile p2p turns it on)."
   fi
@@ -1660,4 +1821,9 @@ main() {
   esac
 }
 
-main "$@"
+# Run, it does what it's told; sourced (as deploy/check-doctor.sh does, to
+# run doctor's checks of the app against a server of its own), it only
+# defines the functions.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi
