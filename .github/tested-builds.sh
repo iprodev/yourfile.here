@@ -120,10 +120,12 @@ signed() {
   for apk in "$dir"/*.apk; do
     [ -e "$apk" ] || continue
     checked=$((checked + 1))
-    got=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' | sort -u)
+    said=$("$apksigner" verify --print-certs "$apk")
+    got=$(printf '%s\n' "$said" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' | sort -u)
     if [ "$got" != "$want" ]; then
       echo "$(basename "$apk") isn't signed with the release key alone: its certificates are" >&2
-      echo "${got:-(none)}, the key's is $want." >&2
+      echo "${got:-(none)}, the key's is $want. apksigner says:" >&2
+      printf '%s\n' "$said" >&2
       exit 1
     fi
   done
