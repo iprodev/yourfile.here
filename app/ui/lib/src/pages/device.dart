@@ -386,10 +386,11 @@ class _VersionState extends State<_Version> {
     Newer? newer;
     var failed = false;
     try {
+      final releases = await device.releases();
       newer = newerVersion(
         running: device.version,
-        releases: await device.releases(),
-        pre: device.updates == 'pre',
+        releases: releases,
+        pre: seesTestVersions(updates: device.updates, running: device.version, releases: releases),
         packages: device.packages,
       );
     } catch (_) {

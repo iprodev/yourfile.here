@@ -19,8 +19,9 @@
 # with Inno Setup 6 (iscc), from windows/installer.iss.
 #
 # The app checks GitHub for a newer one when asked (This device, Check for
-# updates): UPDATES=pre makes it see pre-releases too. NAMED names the
-# files something other than the version (a build between releases: dev).
+# updates), pre-releases too when it's from one (UPDATES=github; pre and
+# stable, as older ones were built, say which at build time). NAMED names the
+# files something other than the version.
 #
 # None of them is signed with a developer's certificate: Windows and macOS
 # ask before they open one the first time.
@@ -28,7 +29,7 @@ set -eu
 cd "$(dirname "$0")/.."
 version=${1:-$(cat ../../VERSION)}
 named=${NAMED:-$version}
-updates=${UPDATES:-stable}
+updates=${UPDATES:-github}
 # The numbers alone: the systems' own version fields take nothing after them.
 numbers=${version%%-*}
 out=build/desktop

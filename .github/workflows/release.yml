@@ -2,11 +2,14 @@ name: Release
 
 # Push a tag like v0.2.0 (matching the VERSION file) to publish a release,
 # or publish a release with a new tag on GitHub's Releases page: the files
-# are then added to that release. The source with the installer comes
-# first (servers build from it: sudo ./yourfile install or update); the app's
-# Android APKs and its builds for computers (setup programs for Windows on
-# Intel/AMD and on Arm, a disk image for macOS, a folder for Linux) are
-# added when they're built.
+# are then added to that release. They are the source with the installer
+# (servers build from it: sudo ./yourfile install or update), and the app as
+# the App workflow (app.yml) built and tested it for the commit: the Android
+# APKs and the bundle for Google Play, setup programs for Windows on
+# Intel/AMD and on Arm, a disk image for macOS, a folder, a package and an
+# AppImage for Linux, and the command-line app. Nothing is built again here:
+# the very files that were tested are published (.github/tested-builds.sh), so
+# the App workflow has to have finished for the commit first.
 #
 # An annotated tag whose first line says "pre-release" publishes a test
 # version (a pre-release), and the rest of its message goes before GitHub's
@@ -18,12 +21,20 @@ name: Release
 # "Set as a pre-release".
 #
 # Or, without pushing a tag: Actions → Release → Run workflow on main (or
-# over the API, as below). The run tags the commit with v<VERSION> itself,
-# then publishes and builds as for a pushed tag. A tag made by the run
-# doesn't start another run, so everything happens in this one.
+# over the API, as below), once the App workflow has passed for that commit.
+# The run tags the commit with v<VERSION> itself, then publishes as for a
+# pushed tag. A tag made by the run doesn't start another run, so everything
+# happens in this one.
 #
 #   gh api -X POST repos/iprodev/yourfile.here/actions/workflows/release.yml/dispatches \
 #     -f ref=main -F 'inputs[prerelease]=true' -f 'inputs[notes]=What to know.'
+#
+# With check, it only finds the App workflow's files for the commit and checks
+# them (all there, the Android ones signed with the release key), as a
+# release would, and tags and publishes nothing:
+#
+#   gh api -X POST repos/iprodev/yourfile.here/actions/workflows/release.yml/dispatches \
+#     -f ref=main -F 'inputs[check]=true'
 on:
   push:
     tags: ['v*']
@@ -37,9 +48,15 @@ on:
         description: What to know, before GitHub's own notes (optional)
         type: string
         default: ''
+      check:
+        description: Only find and check the files a release of this commit would have; tag and publish nothing
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+  # To find and fetch the App workflow's builds.
+  actions: read
 
 jobs:
   release:
@@ -51,13 +68,12 @@ jobs:
       - uses: actions/checkout@v4
 
       # A pushed tag is the release's; run by hand, the release is VERSION's,
-      # tagged here on the commit the run is on.
+      # tagged on the commit the run is on once its builds are found.
       - name: The tag
         id: tag
         env:
           EVENT: ${{ github.event_name }}
-          PRE: ${{ inputs.prerelease }}
-          NOTES: ${{ inputs.notes }}
+          CHECK: ${{ inputs.check }}
         run: |
           if [ "$EVENT" = push ]; then
             tag=$GITHUB_REF_NAME
@@ -69,36 +85,69 @@ jobs:
             tag="v$(cat VERSION)"
             # The commit the tag is on (an annotated tag's ^{} line, sorted last).
             there=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}" | sort -k2 | tail -1 | cut -f1)
-            if [ -n "$there" ] && [ "$there" != "$(git rev-parse HEAD)" ]; then
+            if [ -n "$there" ] && [ "$there" != "$(git rev-parse HEAD)" ] && [ "$CHECK" != true ]; then
               # Not this commit's: an earlier release's. Raise VERSION first.
               echo "$tag is already on another commit ($there). Change VERSION for a new release." >&2
               exit 1
             fi
-            if [ -z "$there" ]; then
-              subject="yourfile.here $tag"
-              if [ "$PRE" = true ]; then subject="$subject, pre-release"; fi
-              git config user.name "github-actions[bot]"
-              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-              if [ -n "$NOTES" ]; then
-                git tag -a "$tag" -m "$subject" -m "$NOTES"
-              else
-                git tag -a "$tag" -m "$subject"
-              fi
-              git push origin "refs/tags/$tag"
-            fi
+            if [ -z "$there" ]; then echo "make=true" >> "$GITHUB_OUTPUT"; fi
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "TAG=$tag" >> "$GITHUB_ENV"
 
-      - name: Bundle the source with the installer
+      # The App workflow's run that built and tested this commit's app (or
+      # one with the same app), and what it kept for a release: every file,
+      # or the release doesn't go ahead.
+      - name: The builds that were tested
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          fingerprint=$(.github/tested-builds.sh fingerprint)
+          if ! run=$(.github/tested-builds.sh find "$fingerprint"); then
+            echo "::error::No App run has built and tested this commit's app ($fingerprint) yet. Once the App workflow has passed for it (Actions, App, Run workflow if it didn't run), run the release again."
+            exit 1
+          fi
+          echo "Built and tested in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --pattern "release-$fingerprint-*" --dir "$RUNNER_TEMP/built"
           mkdir -p dist
-          git archive --format=tar.gz --prefix="yourfile.here-$TAG/" -o "dist/yourfile.here-$TAG.tar.gz" HEAD
+          find "$RUNNER_TEMP/built" -type f -exec mv -t dist {} +
+          .github/tested-builds.sh expect "${TAG#v}" dist
+          ls -l dist
+
+      # Every APK and the bundle, with the key every release is signed with
+      # (the repository's secrets) and no other.
+      - name: Signed with the release key
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: .github/tested-builds.sh signed dist
+
+      - name: Tag the commit
+        if: steps.tag.outputs.make == 'true' && inputs.check != true
+        env:
+          PRE: ${{ inputs.prerelease }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          subject="yourfile.here $TAG"
+          if [ "$PRE" = true ]; then subject="$subject, pre-release"; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$NOTES" ]; then
+            git tag -a "$TAG" -m "$subject" -m "$NOTES"
+          else
+            git tag -a "$TAG" -m "$subject"
+          fi
+          git push origin "refs/tags/$TAG"
+
+      - name: Bundle the source with the installer
+        run: git archive --format=tar.gz --prefix="yourfile.here-$TAG/" -o "dist/yourfile.here-$TAG.tar.gz" HEAD
 
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS
 
       - name: Publish the release
+        if: inputs.check != true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -119,301 +168,14 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body >> notes.md
           gh release create "$TAG" dist/* --title "yourfile.here $TAG" --notes-file notes.md --verify-tag "${pre[@]}"
 
-  # The app for Android, added to the same release: an APK per kind of
-  # processor (arm64-v8a, armeabi-v7a, x86_64), a universal one, and the
-  # bundle Google Play takes.
-  android:
-    needs: release
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    env:
-      TAG: ${{ needs.release.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.release.outputs.tag }}
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.50.1'
-          channel: stable
-          cache: true
-
-      - name: Rust for Android, and the NDK the app names
-        run: |
-          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-          ndk=$(grep -oP 'ndkVersion = "\K[^"]+' app/ui/android/app/build.gradle.kts)
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" >/dev/null
-
-      # The core is built into the interface's build folder, not app/target.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: app -> ui/build/rust_lib_yourfile/build
-          key: android-release
-
-      # The key every release is signed with, from the repository's secrets.
-      # Without them the APKs are signed with a key made for this run alone:
-      # they install, but the next release won't install over them, so their
-      # names say so.
-      - name: The release key
-        id: key
-        env:
-          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          app/ui/tool/signing-key.sh >> "$GITHUB_OUTPUT"
-          grep -q signed=true "$GITHUB_OUTPUT" || echo "::warning::No ANDROID_KEYSTORE secret: these APKs are signed with a throwaway key."
-
-      # The APKs of a pre-release see pre-releases too when they check for
-      # updates; those of a full release, only full releases.
-      - name: Build the APKs
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          pre=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .prerelease)
-          if [ "$pre" = true ]; then export UPDATES=pre; fi
-          app/ui/tool/build-apks.sh
-
-      - name: Add them to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SIGNED: ${{ steps.key.outputs.signed }}
-        run: |
-          cd app/ui/build/apks
-          if [ "$SIGNED" != true ]; then
-            for apk in *.apk; do mv "$apk" "${apk%.apk}-debug-key.apk"; done
-            # Play takes no bundle signed with a throwaway key.
-            rm -f *.aab
-          fi
-          gh release download "$TAG" --pattern SHA256SUMS --repo "$GITHUB_REPOSITORY"
-          # Run again, this job replaces its own lines rather than adding to them.
-          grep -v '\.apk$\|\.aab$' SHA256SUMS > sums || true
-          sha256sum *.apk $(ls *.aab 2>/dev/null) >> sums
-          mv sums SHA256SUMS
-          gh release upload "$TAG" *.apk $(ls *.aab 2>/dev/null) SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
-
-      - name: Remove the key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/yourfile-release.jks" app/ui/android/key.properties
-
-  # The app for a computer, added to the same release: a setup program for
-  # Windows on Intel/AMD and one for Windows on Arm, a disk image with an app
-  # for both kinds of Mac, and for Linux on Intel/AMD and on Arm a folder to
-  # unpack, a package (.deb) and an AppImage. None is signed with a
-  # developer's certificate.
-  desktop:
-    needs: release
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Linux, os: ubuntu-latest }
-          - { name: Linux arm64, os: ubuntu-24.04-arm }
-          - { name: Windows, os: windows-latest }
-          - { name: Windows arm64, os: windows-11-arm }
-          # GitHub's Intel Macs: its Apple silicon ones were turning jobs away for
-          # lack of room (December 2026). What's built is for both kinds of Mac
-          # all the same, and checked to be. GitHub keeps these until August 2027.
-          - { name: macOS, os: macos-15-intel }
-    env:
-      TAG: ${{ needs.release.outputs.tag }}
-      FLUTTER_VERSION: '3.50.1'
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.release.outputs.tag }}
-
-      - uses: subosito/flutter-action@v2
-        if: matrix.os != 'windows-11-arm' && matrix.os != 'ubuntu-24.04-arm'
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-
-      # Flutter's downloads for Linux are for Intel/AMD too: on Arm, as on
-      # Windows, Flutter from its own repository fetches the Dart made for Arm.
-      - name: Flutter for Linux on Arm
-        if: matrix.os == 'ubuntu-24.04-arm'
-        run: |
-          flutter="$RUNNER_TEMP/flutter"
-          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$flutter"
-          echo "$flutter/bin" >> "$GITHUB_PATH"
-          "$flutter/bin/dart" --version 2>&1 | tee "$RUNNER_TEMP/dart-version"
-          grep -q linux_arm64 "$RUNNER_TEMP/dart-version" || { echo "This Dart isn't the one for Arm." >&2; exit 1; }
-
-      - name: Rust for Linux on Arm
-        if: matrix.os == 'ubuntu-24.04-arm'
-        run: |
-          if ! command -v rustup >/dev/null; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
-            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          fi
-
-      # Flutter's downloads for Windows are for Intel/AMD; on Arm, Flutter
-      # from its own repository fetches the Dart made for Arm, and builds
-      # for Arm with it.
-      - name: Flutter for Windows on Arm
-        if: matrix.os == 'windows-11-arm'
-        shell: pwsh
-        run: |
-          git config --system core.longpaths true
-          $flutter = "$env:RUNNER_TEMP\flutter"
-          git clone --quiet --depth 1 --branch $env:FLUTTER_VERSION https://github.com/flutter/flutter.git $flutter
-          Add-Content $env:GITHUB_PATH "$flutter\bin"
-          $dart = & "$flutter\bin\dart.bat" --version 2>&1 | Out-String
-          Write-Host $dart
-          if ($dart -notmatch 'windows_arm64') { throw "This Dart isn't the one for Arm." }
-
-      - name: Rust for Windows on Arm
-        if: matrix.os == 'windows-11-arm'
-        shell: pwsh
-        run: |
-          $rustup = (Get-Command rustup -ErrorAction SilentlyContinue).Source
-          if (-not $rustup) {
-            Invoke-WebRequest https://static.rust-lang.org/rustup/dist/aarch64-pc-windows-msvc/rustup-init.exe -OutFile "$env:RUNNER_TEMP\rustup-init.exe"
-            & "$env:RUNNER_TEMP\rustup-init.exe" -y --profile minimal --default-toolchain stable
-            if ($LASTEXITCODE -ne 0) { throw "rustup-init failed." }
-            Add-Content $env:GITHUB_PATH "$env:USERPROFILE\.cargo\bin"
-            $rustup = "$env:USERPROFILE\.cargo\bin\rustup.exe"
-          }
-          & $rustup target add aarch64-pc-windows-msvc
-
-      # The setup program is made with Inno Setup 6, which Windows on Intel/AMD
-      # machines have; the Arm ones may not.
-      - name: Inno Setup
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") { exit 0 }
-          if (Get-Command choco -ErrorAction SilentlyContinue) {
-            choco install innosetup -y --no-progress
-          } else {
-            Invoke-WebRequest https://jrsoftware.org/download.php/is.exe -OutFile "$env:RUNNER_TEMP\is.exe"
-            Start-Process "$env:RUNNER_TEMP\is.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait
-          }
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { throw "Inno Setup didn't install." }
-
-      - name: What a Linux build needs
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config g++ libgtk-3-dev desktop-file-utils
-
-      # The AppImage is made with appimagetool, itself an AppImage, which runs
-      # unpacked: runners have no FUSE.
-      - name: appimagetool
-        if: runner.os == 'Linux'
-        run: |
-          tool="$RUNNER_TEMP/appimagetool"
-          curl -fsSL -o "$tool" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$(uname -m).AppImage"
-          chmod +x "$tool"
-          echo "APPIMAGETOOL=$tool" >> "$GITHUB_ENV"
-          echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
-
-      - name: Rust for both kinds of Mac
-        if: runner.os == 'macOS'
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-
-      # As with the APKs: the builds of a pre-release see pre-releases too.
-      - name: Build
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          pre=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .prerelease)
-          if [ "$pre" = true ]; then export UPDATES=pre; fi
-          app/ui/tool/build-desktop.sh
-
-      # Built on an Intel Mac, it has to run on Apple silicon too.
-      - name: Both kinds of Mac
-        if: runner.os == 'macOS'
-        run: app/ui/tool/both-macs.sh app/ui/build/desktop/yourfile.here.app
-
-      - name: Add it to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cd app/ui/build/desktop
-          # Linux has all three kinds, or none goes up.
-          if [ "$RUNNER_OS" = Linux ]; then
-            for kind in tar.gz deb AppImage; do
-              ls yourfile.here-*-linux-*."$kind" >/dev/null || { echo "No $kind was made." >&2; exit 1; }
-            done
-          fi
-          # Whichever this system made: a setup program, a disk image, or for Linux a
-          # folder to unpack, a package and an AppImage.
-          # shellcheck disable=SC2046
-          gh release upload "$TAG" $(ls yourfile.here-*-setup.exe yourfile.here-*.dmg yourfile.here-*.tar.gz \
-            yourfile.here-*.deb yourfile.here-*.AppImage 2>/dev/null) --clobber --repo "$GITHUB_REPOSITORY"
-
-  # The command-line app, for computers without a screen too (a home server,
-  # a NAS, a Raspberry Pi): static programs for Linux on four kinds of
-  # processor, one program for both kinds of Mac, and Windows on Intel/AMD
-  # and on Arm (tool/build-cli.sh).
-  cli:
-    needs: release
-    name: Command line (${{ matrix.system }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { system: linux, os: ubuntu-latest }
-          # GitHub's Intel Macs: its Apple silicon ones were turning jobs away for
-          # lack of room (December 2026). What's built is for both kinds of Mac
-          # all the same, and checked to be. GitHub keeps these until August 2027.
-          - { system: macos, os: macos-15-intel }
-          - { system: windows, os: windows-latest }
-    env:
-      TAG: ${{ needs.release.outputs.tag }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.release.outputs.tag }}
-
-      - uses: mlugg/setup-zig@v2
-        if: matrix.system == 'linux'
-        with:
-          version: 0.14.1
-
-      - uses: taiki-e/install-action@v2
-        if: matrix.system == 'linux'
-        with:
-          tool: cargo-zigbuild
-
-      - name: Build
-        env:
-          SYSTEM: ${{ matrix.system }}
-        run: app/tool/build-cli.sh "$SYSTEM" "${TAG#v}"
-
-      - name: Add them to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" app/target/cli/* --clobber --repo "$GITHUB_REPOSITORY"
-
-  # The same as an image for Docker (a NAS's, say), for each kind of Linux
-  # processor, from the programs above: ghcr.io/<owner>/yourfile-cli, tagged
+  # The command-line app as an image for Docker (a NAS's, say), for each kind
+  # of Linux processor, from the release's programs: ghcr.io/<owner>/yourfile-cli, tagged
   # with the version and "latest" (the newest release, pre-releases too, as
   # the apps from GitHub see them). GitHub keeps a new image private until
   # it's made public in the package's settings.
   cli-image:
-    needs: [release, cli]
+    needs: release
+    if: inputs.check != true
     name: Command line image
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -461,23 +223,3 @@ jobs:
             --label "org.opencontainers.image.version=$version" \
             --label "org.opencontainers.image.description=yourfile.here from a terminal: always ready to receive from paired devices" \
             --push app/cli
-
-  # The checksums of everything the release ends up with, written once more
-  # when the jobs above are through (whichever of them made it).
-  checksums:
-    needs: [release, android, desktop, cli]
-    if: ${{ always() && needs.release.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      TAG: ${{ needs.release.outputs.tag }}
-    steps:
-      - name: Write SHA256SUMS again
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir files && cd files
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY"
-          rm -f SHA256SUMS
-          sha256sum * > ../SHA256SUMS
-          gh release upload "$TAG" ../SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"

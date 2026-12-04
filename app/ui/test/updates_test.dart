@@ -66,6 +66,31 @@ void main() {
     expect(newer('0.11.1-dev', pre: true), isNull);
   });
 
+  test('test versions too: a copy from a pre-release, or one between releases, sees them', () {
+    final releases = Release.listFrom([
+      release('v0.17.0', pre: true),
+      release('v0.16.1'),
+      release('v0.16.0', pre: true),
+      release('v0.15.0'),
+    ]);
+    bool sees(String running, [String updates = 'github']) =>
+        seesTestVersions(updates: updates, running: running, releases: releases);
+
+    // Its own release says.
+    expect(sees('0.16.0'), isTrue);
+    expect(sees('0.16.1'), isFalse);
+    expect(sees('0.17.0'), isTrue);
+    // A build newer than every release; one whose release isn't listed.
+    expect(sees('0.17.1'), isTrue);
+    expect(sees('0.14.0'), isFalse);
+    expect(seesTestVersions(updates: 'github', running: '0.16.1', releases: const []), isTrue);
+    // As older copies were built, whatever their release.
+    expect(sees('0.16.1', 'pre'), isTrue);
+    expect(sees('0.16.0', 'stable'), isFalse);
+    // Not from GitHub.
+    expect(sees('0.16.0', ''), isFalse);
+  });
+
   test('on a computer: the file for it, and none where there isn’t one', () {
     final releases = Release.listFrom([
       release(

@@ -62,6 +62,21 @@ int compareVersions(String a, String b) {
   return 0;
 }
 
+/// Whether a copy from GitHub sees test versions too when it checks, by how
+/// it was built (`UPDATES`): `github`, as copies are now, when its own
+/// release is a test version, or it's newer than every release (a build
+/// between releases); `pre` and `stable`, as older copies were built, say so
+/// themselves. A copy whose release isn't among those listed (an old one)
+/// sees full releases only.
+bool seesTestVersions({required String updates, required String running, required List<Release> releases}) {
+  if (updates == 'pre') return true;
+  if (updates != 'github') return false;
+  for (final release in releases) {
+    if (release.version == running) return release.pre;
+  }
+  return releases.every((release) => compareVersions(release.version, running) < 0);
+}
+
 /// The newest release that's newer than `running` and has a file for this
 /// device: the first of `packages` it has, each the end of a file's name
 /// after the version (`android-arm64-v8a.apk`, `windows-x64-setup.exe`). Test

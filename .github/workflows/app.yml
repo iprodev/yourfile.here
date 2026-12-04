@@ -1,11 +1,17 @@
 name: App
 
-# The app's interface (app/ui, Flutter) and its bridge to the core, an Android
-# build of it to try on a phone, and one for each kind of computer (Linux,
-# Windows, macOS), started once to see that it comes up. Runs when the app
-# changes, or what
-# it shares with the web app (the translations, the protocol's examples); the
-# core itself is checked on every push (ci.yml).
+# The app's interface (app/ui, Flutter) and its bridge to the core, and the
+# app built for every system as a release has it: the Android APKs and the
+# bundle for Google Play, the app for each kind of computer (Linux, Windows,
+# macOS), each started once to see that it comes up, and the command-line app.
+# Runs when the app changes, or what it shares with the web app (the
+# translations, the protocol's examples); the core itself is checked on every
+# push (ci.yml).
+#
+# What a release needs is kept as artifacts named after what it was built from
+# (.github/tested-builds.sh), and a release publishes those very files
+# (release.yml) rather than building them again. A run whose app an earlier
+# run already built and tested (a pull request's, then main's) builds nothing.
 on:
   push:
     branches: [main]
@@ -35,8 +41,45 @@ env:
   FLUTTER_VERSION: '3.50.1'
 
 jobs:
+  # What this run's builds are made from, and whether an earlier run of this
+  # repository's own built and tested exactly that and passed: then nothing
+  # here is done again. Run by hand, all of it is.
+  inputs:
+    name: What it's built from
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      fingerprint: ${{ steps.inputs.outputs.fingerprint }}
+      version: ${{ steps.inputs.outputs.version }}
+      built: ${{ steps.inputs.outputs.built }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          .github/tested-builds.sh check
+          fingerprint=$(.github/tested-builds.sh fingerprint)
+          built=false
+          if [ "$EVENT" != workflow_dispatch ] && run=$(.github/tested-builds.sh find "$fingerprint"); then
+            echo "Already built and tested: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+            built=true
+          fi
+          {
+            echo "fingerprint=$fingerprint"
+            echo "version=$(cat VERSION)"
+            echo "built=$built"
+          } >> "$GITHUB_OUTPUT"
+
   interface:
     name: Interface and bridge
+    needs: inputs
+    if: needs.inputs.outputs.built != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -74,10 +117,16 @@ jobs:
       - name: Interface and bridge
         run: make app-check
 
+  # The APK for each kind of processor, the one for all of them, and the
+  # bundle Google Play takes (tool/build-apks.sh).
   android:
     name: Android build
+    needs: inputs
+    if: needs.inputs.outputs.built != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
+    env:
+      VERSION: ${{ needs.inputs.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -94,7 +143,7 @@ jobs:
 
       - name: Rust for Android, and the NDK the app names
         run: |
-          rustup target add aarch64-linux-android
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
           ndk=$(grep -oP 'ndkVersion = "\K[^"]+' app/ui/android/app/build.gradle.kts)
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" >/dev/null
 
@@ -102,7 +151,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app -> ui/build/rust_lib_yourfile/build
-          key: android-arm64
+          key: android-release
 
       - uses: actions/cache@v4
         with:
@@ -112,27 +161,21 @@ jobs:
           key: gradle-${{ hashFiles('app/ui/android/**/*.kts', 'app/ui/android/gradle/wrapper/gradle-wrapper.properties', 'app/ui/pubspec.lock') }}
           restore-keys: gradle-
 
-      # For today's phones only: the release workflow builds every kind. Signed
-      # with the release key when the repository has it, so it installs over
-      # the release on a phone (and the next release over it); with a key made
-      # for this run alone otherwise.
+      # Signed with the release key when the repository has it, so they install
+      # over a release on a phone (and the next release over them), and a
+      # release can publish them; with a key made for this run alone otherwise
+      # (a fork's pull request), when no release takes them.
       - name: The release key
+        id: key
         env:
           ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: app/ui/tool/signing-key.sh
+        run: app/ui/tool/signing-key.sh >> "$GITHUB_OUTPUT"
 
-      - name: Build the APK
-        working-directory: app/ui
-        run: |
-          version=$(cat ../../VERSION)
-          code=$(echo "$version" | awk -F. '{ print $1 * 1000000 + $2 * 1000 + $3 }')
-          flutter build apk --release --target-platform android-arm64 --split-per-abi \
-            --build-name="$version-dev" --build-number="$code" --dart-define=APP_VERSION="$version-dev" \
-            --dart-define=UPDATES=pre --android-project-arg=force-version-code-ignoring-abi=true
-          mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk yourfile.here-dev-android-arm64-v8a.apk
+      - name: Build the APKs and the bundle
+        run: app/ui/tool/build-apks.sh
 
       - name: Remove the key
         if: always()
@@ -147,7 +190,7 @@ jobs:
         working-directory: app/ui
         run: |
           aapt2=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
-          apk=yourfile.here-dev-android-arm64-v8a.apk
+          apk=build/apks/yourfile.here-$VERSION-android-arm64-v8a.apk
           "$aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -q "^leanback-launchable-activity: name='app.yourfile.here.MainActivity'" "$RUNNER_TEMP/badging.txt" || { echo "It isn't in a TV's row of apps." >&2; exit 1; }
           grep -q "^application: .* banner='" "$RUNNER_TEMP/badging.txt" || { echo "It has no banner for a TV." >&2; exit 1; }
@@ -159,32 +202,45 @@ jobs:
           fi
           "$aapt2" dump xmltree --file AndroidManifest.xml "$apk" | grep -q "defaultWidth" || { echo "It has no window size for a Chromebook." >&2; exit 1; }
 
+      # The one for today's phones on its own, to try on one.
       - uses: actions/upload-artifact@v4
         with:
-          name: yourfile.here-dev-android-arm64-v8a
-          path: app/ui/yourfile.here-dev-android-arm64-v8a.apk
+          name: yourfile.here-${{ env.VERSION }}-android-arm64-v8a${{ steps.key.outputs.signed != 'true' && '-debug-key' || '' }}
+          path: app/ui/build/apks/yourfile.here-${{ env.VERSION }}-android-arm64-v8a.apk
           retention-days: 14
           compression-level: 0
+          if-no-files-found: error
+
+      # What a release publishes, signed with its key.
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.signed == 'true'
+        with:
+          name: release-${{ needs.inputs.outputs.fingerprint }}-android
+          path: app/ui/build/apks/yourfile.here-${{ env.VERSION }}-*
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
 
   # The app for a computer, built on each kind. Nobody is there to try it, so
   # the job starts it and looks that it's still up a while later; a picture of
   # the screen then is kept beside the build.
   desktop:
     name: ${{ matrix.name }} build
+    needs: inputs
+    if: needs.inputs.outputs.built != 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
+    env:
+      VERSION: ${{ needs.inputs.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: Linux, os: ubuntu-latest, arch: x64, package: linux-x64.tar.gz }
-          - { name: Linux arm64, os: ubuntu-24.04-arm, arch: arm64, package: linux-arm64.tar.gz }
-          - { name: Windows, os: windows-latest, arch: x64, package: windows-x64-setup.exe }
-          - { name: Windows arm64, os: windows-11-arm, arch: arm64, package: windows-arm64-setup.exe }
-          # GitHub's Intel Macs: its Apple silicon ones were turning jobs away for
-          # lack of room (December 2026). What's built is for both kinds of Mac
-          # all the same, and checked to be. GitHub keeps these until August 2027.
-          - { name: macOS, os: macos-15-intel, package: macos.dmg }
+          - { name: Linux, os: ubuntu-latest, arch: x64, part: linux-x64, package: linux-x64.tar.gz }
+          - { name: Linux arm64, os: ubuntu-24.04-arm, arch: arm64, part: linux-arm64, package: linux-arm64.tar.gz }
+          - { name: Windows, os: windows-latest, arch: x64, part: windows-x64, package: windows-x64-setup.exe }
+          - { name: Windows arm64, os: windows-11-arm, arch: arm64, part: windows-arm64, package: windows-arm64-setup.exe }
+          - { name: macOS, os: macos-latest, part: macos, package: macos.dmg }
     defaults:
       run:
         shell: bash
@@ -285,7 +341,7 @@ jobs:
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - name: Build
-        run: NAMED=dev UPDATES=pre VERBOSE=1 app/ui/tool/build-desktop.sh "$(cat VERSION)-dev"
+        run: VERBOSE=1 app/ui/tool/build-desktop.sh
 
       # The Windows app makes a hotspot with Windows' Wi-Fi Direct, and this
       # machine has no Wi-Fi: the check has to say there's none and end by
@@ -313,7 +369,7 @@ jobs:
               { echo "A second copy stayed, or failed." >&2; exit 1; }
             kill -0 $app || { echo "The first copy stopped." >&2; exit 1; }
             kill $app'
-          sudo apt-get install -y "./yourfile.here-dev-linux-$LINUX_ARCH.deb"
+          sudo apt-get install -y "./yourfile.here-$VERSION-linux-$LINUX_ARCH.deb"
           test -x /opt/yourfile.here/yourfile || { echo "The package didn't put the app in /opt/yourfile.here." >&2; exit 1; }
           desktop-file-validate /usr/share/applications/app.yourfile.here.desktop
           dbus-run-session -- xvfb-run -a -s "-screen 0 1280x1024x24" sh -c '
@@ -325,9 +381,9 @@ jobs:
           if [ -e /opt/yourfile.here ] || [ -e /usr/bin/yourfile.here ]; then
             echo "Removing the package left the app behind." >&2; exit 1
           fi
-          chmod +x "yourfile.here-dev-linux-$LINUX_ARCH.AppImage"
+          chmod +x "yourfile.here-$VERSION-linux-$LINUX_ARCH.AppImage"
           dbus-run-session -- xvfb-run -a -s "-screen 0 1280x1024x24" sh -c '
-            LIBGL_ALWAYS_SOFTWARE=1 "./yourfile.here-dev-linux-$LINUX_ARCH.AppImage" & app=$!
+            LIBGL_ALWAYS_SOFTWARE=1 "./yourfile.here-$VERSION-linux-$LINUX_ARCH.AppImage" & app=$!
             sleep 15
             kill -0 $app || { echo "The AppImage stopped." >&2; exit 1; }
             kill $app'
@@ -337,7 +393,7 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: app/ui/build/desktop
         env:
-          PACKAGE: yourfile.here-dev-${{ matrix.package }}
+          PACKAGE: yourfile.here-${{ needs.inputs.outputs.version }}-${{ matrix.package }}
         run: |
           disk=$(mktemp -d)
           hdiutil attach "$PACKAGE" -nobrowse -readonly -mountpoint "$disk"
@@ -366,7 +422,7 @@ jobs:
         working-directory: app/ui/build/desktop
         shell: pwsh
         env:
-          PACKAGE: yourfile.here-dev-${{ matrix.package }}
+          PACKAGE: yourfile.here-${{ needs.inputs.outputs.version }}-${{ matrix.package }}
         run: |
           $setup = Start-Process -FilePath ".\$env:PACKAGE" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/LOG=install.log' -PassThru -Wait
           if ($setup.ExitCode -ne 0) { Get-Content install.log -Tail 40; throw "The setup program failed: $($setup.ExitCode)" }
@@ -419,13 +475,113 @@ jobs:
           if (Test-Path $entry) { throw "Uninstalling left the Start menu entry." }
           if (Test-Path $sendTo) { throw "Uninstalling left the Send to entry." }
 
+      # What a release publishes: for Linux, the folder to unpack, the package
+      # and the AppImage.
       - uses: actions/upload-artifact@v4
         with:
-          name: yourfile.here-dev-${{ matrix.package }}
+          name: release-${{ needs.inputs.outputs.fingerprint }}-${{ matrix.part }}
           path: |
-            app/ui/build/desktop/yourfile.here-dev-${{ matrix.package }}
-            app/ui/build/desktop/yourfile.here-dev-*.deb
-            app/ui/build/desktop/yourfile.here-dev-*.AppImage
-            app/ui/build/desktop/screen.png
-          retention-days: 14
+            app/ui/build/desktop/yourfile.here-${{ env.VERSION }}-${{ matrix.package }}
+            app/ui/build/desktop/yourfile.here-${{ env.VERSION }}-*.deb
+            app/ui/build/desktop/yourfile.here-${{ env.VERSION }}-*.AppImage
+          retention-days: 90
           compression-level: 0
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screen-${{ matrix.part }}
+          path: app/ui/build/desktop/screen.png
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # The command-line app for each kind of computer a release has it for
+  # (tool/build-cli.sh), each started once: Linux's static programs on four
+  # kinds of processor (under QEMU where it isn't this one), one for both
+  # kinds of Mac, and Windows on Intel/AMD and on Arm.
+  cli:
+    name: Command line (${{ matrix.system }})
+    needs: inputs
+    if: needs.inputs.outputs.built != 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.inputs.outputs.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, os: ubuntu-latest }
+          - { system: macos, os: macos-latest }
+          - { system: windows, os: windows-latest }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+          key: cli-${{ matrix.system }}
+
+      - uses: mlugg/setup-zig@v2
+        if: matrix.system == 'linux'
+        with:
+          version: 0.14.1
+
+      - uses: taiki-e/install-action@v2
+        if: matrix.system == 'linux'
+        with:
+          tool: cargo-zigbuild
+
+      - name: Build
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: app/tool/build-cli.sh "$SYSTEM" "$VERSION"
+
+      - name: Each one starts
+        working-directory: app/target/cli
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          version=$VERSION
+          says() {
+            got=$("$@" --version)
+            [ "$got" = "yourfile-cli $version" ] || { echo "$* says \"$got\"" >&2; exit 1; }
+          }
+          case $SYSTEM in
+            linux)
+              sudo apt-get update && sudo apt-get install -y qemu-user
+              for kind in x64 arm64:qemu-aarch64 armv7:qemu-arm riscv64:qemu-riscv64; do
+                dir=$(mktemp -d)
+                tar -xzf "yourfile.here-cli-$version-linux-${kind%%:*}.tar.gz" -C "$dir"
+                file "$dir/yourfile-cli" | tee /dev/stderr | grep -Eq 'statically linked|static-pie linked' ||
+                  { echo "It isn't one static program." >&2; exit 1; }
+                case $kind in
+                  *:*) says "${kind#*:}" "$dir/yourfile-cli" ;;
+                  *) says "$dir/yourfile-cli"
+                     "$dir/yourfile-cli" --state "$dir/state.json" pair --list | grep -q 'Not paired' ;;
+                esac
+              done
+              ;;
+            macos)
+              tar -xzf "yourfile.here-cli-$version-macos.tar.gz"
+              kinds=$(lipo -archs yourfile-cli)
+              case $kinds in *x86_64*arm64* | *arm64*x86_64*) ;; *) echo "Not both kinds of Mac: $kinds" >&2; exit 1 ;; esac
+              says ./yourfile-cli
+              ;;
+            windows)
+              says "./yourfile.here-cli-$version-windows-x64.exe"
+              test -s "yourfile.here-cli-$version-windows-arm64.exe"
+              ;;
+          esac
+
+      # What a release publishes.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ needs.inputs.outputs.fingerprint }}-cli-${{ matrix.system }}
+          path: app/target/cli/yourfile.here-cli-${{ env.VERSION }}-*
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error

@@ -307,6 +307,13 @@ void main() {
     await tapText(tester, 'Download');
     expect(device.opened.last, '$github/v0.10.3/arm64');
 
+    // As copies from GitHub are built now, their own release says: 0.10.1 is
+    // a full one.
+    device.updates = 'github';
+    await open();
+    await tapText(tester, 'Download');
+    expect(device.opened.last, '$github/v0.10.2/universal');
+
     // The newest already; GitHub out of reach.
     device.version = '0.10.3';
     await open();

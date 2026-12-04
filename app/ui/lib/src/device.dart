@@ -706,9 +706,10 @@ class Device {
   /// This copy's version (the repository's VERSION when it was built).
   String get version => appVersion;
 
-  /// Where this copy came from, for Check for updates: `stable` or `pre` for
-  /// one from GitHub (`pre` sees test versions too); empty when it came from
-  /// an app store, which updates it, or was built by hand.
+  /// Where this copy came from, for Check for updates: `github` for one from
+  /// GitHub (`stable` or `pre` for older ones, `pre` seeing test versions
+  /// too); empty when it came from an app store, which updates it, or was
+  /// built by hand.
   String get updates => const String.fromEnvironment('UPDATES');
 
   /// The files of a release this device can use, the best first, each named
