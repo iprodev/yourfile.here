@@ -36,7 +36,7 @@ https://yourfile.here/k9x4m#m3Le6eUlBMX1l1a5ZLznQg
                    share code     encryption key (never sent to the server)
 ```
 
-A share code has 5 characters from a 31-character alphabet (about 29 million codes). A network (an IPv4 address or IPv6 /64) that tries 30 codes that don't exist within 10 minutes is refused until the window passes, before its code is even looked up.
+A share code has 5 characters from a 31-character alphabet (about 29 million codes). A network (an IPv4 address or IPv6 /64) that tries 30 codes that don't exist within 10 minutes is refused until the window passes, before its code is even looked up. The code of a link that has ended isn't a wrong guess. Wrong codes count for guesses (see Built-in limits): per network, per IPv6 /48 and across the server.
 
 When the sender stops sharing or closes the tab, the room is deleted and its code is tombstoned for 24 hours, so an old link keeps saying "gone" instead of pointing at someone else's files. When the sender's connection only drops (a phone changing networks, the server restarting for an update), the link waits for it:
 
@@ -61,7 +61,7 @@ Every open app connects to `/ws/nearby` with a display name (random, one of 4,09
 - **Paired**: one device shows a six-digit code (valid five minutes, single use), the other types it in. Both get a random pair key, kept only in their browsers; reconnecting with it puts them back together on any network. Unpairing on either side ends it.
 - **Temporary room**: a five-letter code. Everyone who enters it sees each other until they leave or close the app. At most 20 devices in a room, and 8 on one pair key.
 
-Signaling is relayed only between devices that can see each other. Pairing codes may be typed with Persian or Arabic digits. A network (an IPv4 address or IPv6 /64) that tries 20 wrong pairing or room codes within 10 minutes is refused until the window passes.
+Signaling is relayed only between devices that can see each other. Pairing codes may be typed with Persian or Arabic digits. A network (an IPv4 address or IPv6 /64) that tries 20 wrong pairing or room codes within 10 minutes is refused until the window passes, and so is the rest of its IPv6 /48 once that has tried 80 (see Built-in limits).
 
 The app pings its socket every 20 seconds and counts it as dead after 45 seconds without hearing anything, or 8 seconds after the network changes or the page comes back into view without an answer. A phone that changed networks can otherwise keep a dead socket "open" for minutes, and look online to everyone else. The link socket is watched the same way.
 
@@ -249,6 +249,7 @@ Built-in limits, where a network is an IPv4 address or an IPv6 /64 (one househol
 
 - 2,000 open links per server, 20 per network, 16 recipients per link; 30 wrong share codes per network in 10 minutes.
 - 50 nearby devices per network group, 20 per room, 8 per pair key; 20 wrong pairing or room codes per network in 10 minutes.
+- Wrong codes count three ways, because someone with a block of IPv6 addresses has a /64 for every try: per network, per IPv6 /48 (four times a network's tries: 120 share codes, 80 pairing or room codes) and across the server. Past 50 times a network's tries across the server in one window (many addresses guessing at once), a network that has already guessed wrong is refused until its window passes, while one that hasn't still gets its tries.
 - Per connection: 64 KB per signaling message, 40 signaling messages a second (bursts of 200) and 512 KB a second (bursts of 2 MB), 2 other messages a second (bursts of 20). A connection past that is closed. A message for a connection that can't keep up is dropped rather than closing it, so nobody can get someone else disconnected by flooding them.
 - TURN credentials per network in a burst of 60, then one a second.
 

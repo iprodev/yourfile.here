@@ -36,8 +36,10 @@ type Lobby struct {
 	groups   map[string]map[string]*device
 	pairings map[string]*pairing
 	failures *failures
-	// The endpoint keys of apps that left nearby mode, and when.
-	left map[string]time.Time
+	// The endpoint keys of the apps in nearby mode now (how many devices say
+	// each), and of those that left in the last p2pGrace.
+	keys map[string]int
+	left *recentKeys
 }
 
 // LobbyConfig holds the lobby limits.
@@ -190,7 +192,8 @@ func NewLobby(cfg LobbyConfig, ipFor func(*http.Request) string, log *slog.Logge
 		devices:  make(map[string]*device),
 		groups:   make(map[string]map[string]*device),
 		pairings: make(map[string]*pairing),
-		left:     make(map[string]time.Time),
+		keys:     make(map[string]int),
+		left:     newRecentKeys(maxRecentKeys),
 		failures: newFailures(cfg.MaxFailures, cfg.FailureWindow),
 	}
 }
@@ -214,6 +217,7 @@ func (l *Lobby) Run(ctx context.Context) {
 				}
 			}
 			l.failures.sweep(now)
+			l.left.sweep(now.Add(-p2pGrace))
 			l.mu.Unlock()
 		}
 	}
@@ -329,6 +333,9 @@ func (l *Lobby) join(c *client, network string, hello *lobbyMessage) (*device, b
 		limits:   newMessageLimits(),
 	}
 	l.devices[id] = d
+	if d.p2p != "" {
+		l.keys[d.p2p]++
+	}
 	c.send(envelope{Type: "welcome", Peer: id, Token: l.token(id)})
 
 	if !l.cfg.DisableNetworkKey {
@@ -362,7 +369,12 @@ func (l *Lobby) leaveLocked(d *device) {
 	}
 	delete(l.devices, d.id)
 	if d.p2p != "" {
-		l.left[d.p2p] = time.Now()
+		if l.keys[d.p2p] <= 1 {
+			delete(l.keys, d.p2p)
+		} else {
+			l.keys[d.p2p]--
+		}
+		l.left.add(d.p2p, time.Now())
 	}
 	l.refreshLocked(affected...)
 }
@@ -371,6 +383,11 @@ func (l *Lobby) leaveLocked(d *device) {
 // connection to nearby mode closes: a transfer under way finishes, and one
 // that comes back in the meantime carries on.
 const p2pGrace = 10 * time.Minute
+
+// maxRecentKeys is how many keys of apps that left the lobby remembers: far
+// more than leave in p2pGrace, but few enough (about 200 bytes each) that
+// connections opened and closed again and again can't fill the memory.
+const maxRecentKeys = 20000
 
 // KnowsKey says whether an app with this endpoint key is in nearby mode now,
 // or was in the last p2pGrace: whom the relay for apps lets in.
@@ -381,20 +398,60 @@ func (l *Lobby) KnowsKey(key string, now time.Time) bool {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for id, at := range l.left {
-		if now.Sub(at) > p2pGrace {
-			delete(l.left, id)
-		}
+	return l.keys[key] > 0 || l.left.since(key, now.Add(-p2pGrace))
+}
+
+// recentKeys remembers when keys were last added, at most max of them: the
+// oldest go first, whether they're too old or there are too many. Not safe
+// for concurrent use (the lobby's lock covers it).
+type recentKeys struct {
+	at    map[string]time.Time
+	order []recentKey // oldest first; a key added again also has older entries here
+	max   int
+}
+
+type recentKey struct {
+	key string
+	at  time.Time
+}
+
+func newRecentKeys(max int) *recentKeys {
+	return &recentKeys{at: make(map[string]time.Time), max: max}
+}
+
+func (r *recentKeys) add(key string, now time.Time) {
+	r.at[key] = now
+	r.order = append(r.order, recentKey{key, now})
+	for len(r.order) > r.max {
+		r.dropOldest()
 	}
-	if _, ok := l.left[key]; ok {
-		return true
+}
+
+// since says whether the key was added at the given time or after it.
+func (r *recentKeys) since(key string, t time.Time) bool {
+	at, ok := r.at[key]
+	return ok && !at.Before(t)
+}
+
+// sweep forgets the keys last added before the given time.
+func (r *recentKeys) sweep(before time.Time) {
+	for len(r.order) > 0 && r.order[0].at.Before(before) {
+		r.dropOldest()
 	}
-	for _, d := range l.devices {
-		if d.p2p == key {
-			return true
-		}
+}
+
+func (r *recentKeys) dropOldest() {
+	oldest := r.order[0]
+	r.order[0] = recentKey{}
+	r.order = r.order[1:]
+	// Unless it was added again since.
+	if r.at[oldest.key].Equal(oldest.at) {
+		delete(r.at, oldest.key)
 	}
-	return false
+}
+
+func (r *recentKeys) len() int {
+	return len(r.at)
 }
 
 // handle acts on one message. It returns false when the device sends more

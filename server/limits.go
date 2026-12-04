@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/netip"
 	"sync"
 	"time"
 )
@@ -124,10 +125,17 @@ func (m *messageLimits) allowControl(now time.Time) bool {
 
 // failures counts wrong codes per network within a window, for codes that
 // could be guessed (share links, pairing, rooms). Callers hold their own lock.
+//
+// A network is an IPv4 address or an IPv6 /64, and someone with a block of
+// IPv6 addresses has thousands of /64s: so the /48 around one counts too,
+// with room for a few times as many. And when wrong codes pile up across the
+// whole server (many addresses at once), a network that has already guessed
+// wrong waits for its window to end; one that hasn't still gets its tries.
 type failures struct {
 	max    int
 	window time.Duration
 	byNet  map[string]*failureWindow
+	total  failureWindow
 }
 
 type failureWindow struct {
@@ -135,22 +143,75 @@ type failureWindow struct {
 	until time.Time
 }
 
+const (
+	// An IPv6 /48 may make this many times a network's wrong guesses.
+	siteFailuresFactor = 4
+	// Past this many times a network's wrong guesses across the server in one
+	// window, every network that has guessed wrong waits.
+	serverFailuresFactor = 50
+)
+
 func newFailures(max int, window time.Duration) *failures {
 	return &failures{max: max, window: window, byNet: make(map[string]*failureWindow)}
 }
 
 func (f *failures) blocked(net string, now time.Time) bool {
-	w := f.byNet[net]
-	return w != nil && w.count >= f.max && now.Before(w.until)
+	if w := f.live(net, now); w != nil {
+		if w.count >= f.max {
+			return true
+		}
+		if now.Before(f.total.until) && f.total.count >= f.max*serverFailuresFactor {
+			return true
+		}
+	}
+	if site := siteOf(net); site != "" {
+		if w := f.live(site, now); w != nil && w.count >= f.max*siteFailuresFactor {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *failures) add(net string, now time.Time) {
-	w := f.byNet[net]
-	if w == nil || now.After(w.until) {
+	f.bump(net, now)
+	if site := siteOf(net); site != "" {
+		f.bump(site, now)
+	}
+	if !now.Before(f.total.until) {
+		f.total = failureWindow{until: now.Add(f.window)}
+	}
+	f.total.count++
+}
+
+// live is the key's window if it hasn't ended.
+func (f *failures) live(key string, now time.Time) *failureWindow {
+	if w := f.byNet[key]; w != nil && now.Before(w.until) {
+		return w
+	}
+	return nil
+}
+
+func (f *failures) bump(key string, now time.Time) {
+	w := f.live(key, now)
+	if w == nil {
 		w = &failureWindow{until: now.Add(f.window)}
-		f.byNet[net] = w
+		f.byNet[key] = w
 	}
 	w.count++
+}
+
+// siteOf is the IPv6 /48 a network (an IPv6 /64, as networkKey writes it)
+// is in, or "" for any other network.
+func siteOf(net string) string {
+	prefix, err := netip.ParsePrefix(net)
+	if err != nil || !prefix.Addr().Is6() {
+		return ""
+	}
+	site, err := prefix.Addr().Prefix(48)
+	if err != nil {
+		return ""
+	}
+	return "site:" + site.String()
 }
 
 func (f *failures) sweep(now time.Time) {

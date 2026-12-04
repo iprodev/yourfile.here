@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -234,6 +235,28 @@ func TestWrongLinkCodesAreLimitedPerNetwork(t *testing.T) {
 	expect(t, recv(t, ok), "joined")
 }
 
+// An old link, opened again and again, is no guess: only codes that never
+// were count.
+func TestEndedLinksAreNoWrongGuesses(t *testing.T) {
+	hub, srv := newHubWith(t, HubConfig{MaxFailures: 2})
+	sender := mustDialFrom(t, srv, "198.51.100.1", "role=sender")
+	code := expect(t, recv(t, sender), "room").Code
+	sender.Close(websocket.StatusNormalClosure, "tab closed")
+	waitFor(t, func() bool {
+		hub.mu.Lock()
+		defer hub.mu.Unlock()
+		_, dead := hub.tombstones[code]
+		return dead
+	})
+	for range 4 {
+		expect(t, recv(t, mustDialFrom(t, srv, "203.0.113.9", "role=receiver&code="+code)), "gone")
+	}
+	for range 2 {
+		expect(t, recv(t, mustDialFrom(t, srv, "203.0.113.9", "role=receiver&code=zzzzz")), "gone")
+	}
+	expect(t, recv(t, mustDialFrom(t, srv, "203.0.113.9", "role=receiver&code="+code)), "limited")
+}
+
 func TestConnectionsAreCappedPerNetwork(t *testing.T) {
 	limits := newConnLimits(100, 2)
 	_, srv := newHubWith(t, HubConfig{Limits: limits})
@@ -317,6 +340,62 @@ func TestWrongLobbyCodesAreLimitedPerSlash64(t *testing.T) {
 	d.send(map[string]any{"type": "room-join", "code": "ZZZZZ"})
 	if reason := d.next("room-error").Reason; !strings.Contains(reason, "Too many") {
 		t.Fatalf("a new address in the same /64 wasn't held back: %q", reason)
+	}
+}
+
+// Someone with a block of IPv6 addresses has a /64 for every try: the /48
+// around them runs out too, at four times a network's tries.
+func TestWrongLobbyCodesAreLimitedPerSlash48(t *testing.T) {
+	srv := newTestLobby(t) // MaxFailures: 3
+	for i := range 12 {
+		d := connectDevice(t, srv, fmt.Sprintf("2001:db8:aa:%x::1", i), "Guesser")
+		d.send(map[string]any{"type": "pair-join", "code": "000000"})
+		if reason := d.next("pair-error").Reason; strings.Contains(reason, "Too many") {
+			t.Fatalf("try %d held back already", i+1)
+		}
+	}
+	d := connectDevice(t, srv, "2001:db8:aa:ff::1", "Guesser")
+	d.send(map[string]any{"type": "pair-join", "code": "000000"})
+	if reason := d.next("pair-error").Reason; !strings.Contains(reason, "Too many") {
+		t.Fatalf("a new /64 in the same /48 wasn't held back: %q", reason)
+	}
+	// Another /48 is another site.
+	other := connectDevice(t, srv, "2001:db8:bb:1::1", "Neighbour")
+	other.send(map[string]any{"type": "pair-join", "code": "000000"})
+	if reason := other.next("pair-error").Reason; strings.Contains(reason, "Too many") {
+		t.Fatalf("another /48 was held back: %q", reason)
+	}
+}
+
+func TestFailuresAcrossTheServer(t *testing.T) {
+	f := newFailures(3, 10*time.Minute)
+	now := time.Now()
+	// Wrong codes from many addresses at once, one each.
+	for i := range 3*serverFailuresFactor - 1 {
+		f.add(fmt.Sprintf("198.51.%d.%d", i/250, i%250), now)
+	}
+	if f.blocked("198.51.0.0", now) || f.blocked("203.0.113.5", now) {
+		t.Fatal("held back before the server-wide limit")
+	}
+	f.add("198.51.99.1", now)
+	// Now one that has guessed wrong waits; one that hasn't still gets its tries.
+	if !f.blocked("198.51.0.0", now) {
+		t.Fatal("a network that guessed wrong wasn't held back")
+	}
+	if f.blocked("203.0.113.5", now) {
+		t.Fatal("a network with no wrong guesses was held back")
+	}
+	// The window ends for everyone.
+	later := now.Add(11 * time.Minute)
+	if f.blocked("198.51.0.0", later) {
+		t.Fatal("still held back after the window")
+	}
+	f.sweep(later)
+	if len(f.byNet) != 0 {
+		t.Fatalf("%d windows left after the sweep", len(f.byNet))
+	}
+	if siteOf("2001:db8:aa:bb::/64") != "site:2001:db8:aa::/48" || siteOf("198.51.100.1") != "" || siteOf("lan") != "" {
+		t.Fatal("siteOf")
 	}
 }
 

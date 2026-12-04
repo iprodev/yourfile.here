@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -384,5 +385,70 @@ func TestAppKeysArePassedOnAndKnownToTheRelay(t *testing.T) {
 	c := connectWith(t, srv, "203.0.113.10", map[string]any{"type": "hello", "name": "Odd", "device": "mobile", "p2p": "not-a-key"})
 	if peers = a.waitPeers(hasPeer(c.id, "network")); peers[0].P2P != "" {
 		t.Fatalf("unexpected view %+v", peers[0])
+	}
+}
+
+// Apps that came and went are remembered for p2pGrace, then forgotten, and
+// never more than maxRecentKeys of them: connections opened and closed again
+// and again, each with a key of its own, mustn't fill the server's memory.
+func TestKeysOfAppsThatLeftAreForgotten(t *testing.T) {
+	srv := newTestLobby(t)
+	lobby := srv.Config.Handler.(*Lobby)
+	key := func(i int) string { return fmt.Sprintf("%064x", i) }
+	for i := range 3 {
+		d := connectWith(t, srv, "203.0.113.20", map[string]any{"type": "hello", "name": "App", "device": "mobile", "p2p": key(i)})
+		if !lobby.KnowsKey(key(i), time.Now()) {
+			t.Fatalf("app %d in nearby mode isn't known", i)
+		}
+		_ = d.ws.Close(websocket.StatusNormalClosure, "")
+		if !d.closed(5 * time.Second) {
+			t.Fatal("connection didn't close")
+		}
+	}
+	waitFor(t, func() bool {
+		lobby.mu.Lock()
+		defer lobby.mu.Unlock()
+		return lobby.left.len() == 3 && len(lobby.keys) == 0
+	})
+	// What the lobby's sweep does every 30 seconds, p2pGrace later.
+	later := time.Now().Add(p2pGrace + time.Minute)
+	lobby.mu.Lock()
+	lobby.left.sweep(later.Add(-p2pGrace))
+	remembered := lobby.left.len()
+	lobby.mu.Unlock()
+	if remembered != 0 || lobby.KnowsKey(key(0), later) {
+		t.Fatalf("%d keys still remembered after p2pGrace", remembered)
+	}
+
+	// At most maxRecentKeys, the oldest going first; one added again stays.
+	r := newRecentKeys(3)
+	now := time.Now()
+	for i := range 5 {
+		r.add(key(i), now.Add(time.Duration(i)*time.Second))
+		if i == 1 {
+			r.add(key(0), now.Add(1500*time.Millisecond))
+		}
+		if i == 2 && !r.since(key(0), now) {
+			t.Fatal("a key added again went with its older entry")
+		}
+	}
+	if r.len() > 3 || len(r.order) > 3 {
+		t.Fatalf("remembered %d keys (%d entries), want at most 3", r.len(), len(r.order))
+	}
+	for i, want := range []bool{false, false, true, true, true} {
+		if got := r.since(key(i), now); got != want {
+			t.Fatalf("key %d remembered: %v, want %v", i, got, want)
+		}
+	}
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

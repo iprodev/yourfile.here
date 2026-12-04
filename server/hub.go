@@ -632,7 +632,11 @@ func (h *Hub) joinRoom(c *client, network, code string, back rejoin) (rm *room, 
 			h.mu.Unlock()
 			return nil, "", false, "wait"
 		}
-		h.failures.add(network, now)
+		// A link that ended is no guess: someone opening an old link isn't
+		// held back for it.
+		if !dead {
+			h.failures.add(network, now)
+		}
 		h.mu.Unlock()
 		return nil, "", false, "gone"
 	}
