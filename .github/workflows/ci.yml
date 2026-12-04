@@ -187,7 +187,10 @@ jobs:
       matrix:
         include:
           - { system: linux, os: ubuntu-latest }
-          - { system: macos, os: macos-latest }
+          # GitHub's Intel Macs: its Apple silicon ones were turning jobs away for
+          # lack of room (December 2026). What's built is for both kinds of Mac
+          # all the same, and checked to be. GitHub keeps these until August 2027.
+          - { system: macos, os: macos-15-intel }
           - { system: windows, os: windows-latest }
     defaults:
       run:

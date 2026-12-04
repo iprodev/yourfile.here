@@ -181,7 +181,10 @@ jobs:
           - { name: Linux arm64, os: ubuntu-24.04-arm, arch: arm64, package: linux-arm64.tar.gz }
           - { name: Windows, os: windows-latest, arch: x64, package: windows-x64-setup.exe }
           - { name: Windows arm64, os: windows-11-arm, arch: arm64, package: windows-arm64-setup.exe }
-          - { name: macOS, os: macos-latest, package: macos.dmg }
+          # GitHub's Intel Macs: its Apple silicon ones were turning jobs away for
+          # lack of room (December 2026). What's built is for both kinds of Mac
+          # all the same, and checked to be. GitHub keeps these until August 2027.
+          - { name: macOS, os: macos-15-intel, package: macos.dmg }
     defaults:
       run:
         shell: bash
@@ -344,8 +347,7 @@ jobs:
           cp -R "$disk/yourfile.here.app" "$HOME/Applications/"
           hdiutil detach "$disk"
           # Both kinds of Mac, in the app and in its core.
-          find "$HOME/Applications/yourfile.here.app/Contents" -type f \( -name yourfile.here -o -name rust_lib_yourfile \) \
-            -exec lipo -archs {} \; -print
+          "$GITHUB_WORKSPACE/app/ui/tool/both-macs.sh" "$HOME/Applications/yourfile.here.app"
           open "$HOME/Applications/yourfile.here.app"
           sleep 20
           pgrep -x yourfile.here >/dev/null || { echo "The app stopped." >&2; exit 1; }

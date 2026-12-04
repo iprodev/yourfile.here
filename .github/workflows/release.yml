@@ -221,7 +221,10 @@ jobs:
           - { name: Linux arm64, os: ubuntu-24.04-arm }
           - { name: Windows, os: windows-latest }
           - { name: Windows arm64, os: windows-11-arm }
-          - { name: macOS, os: macos-latest }
+          # GitHub's Intel Macs: its Apple silicon ones were turning jobs away for
+          # lack of room (December 2026). What's built is for both kinds of Mac
+          # all the same, and checked to be. GitHub keeps these until August 2027.
+          - { name: macOS, os: macos-15-intel }
     env:
       TAG: ${{ needs.release.outputs.tag }}
       FLUTTER_VERSION: '3.50.1'
@@ -333,6 +336,11 @@ jobs:
           if [ "$pre" = true ]; then export UPDATES=pre; fi
           app/ui/tool/build-desktop.sh
 
+      # Built on an Intel Mac, it has to run on Apple silicon too.
+      - name: Both kinds of Mac
+        if: runner.os == 'macOS'
+        run: app/ui/tool/both-macs.sh app/ui/build/desktop/yourfile.here.app
+
       - name: Add it to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -364,7 +372,10 @@ jobs:
       matrix:
         include:
           - { system: linux, os: ubuntu-latest }
-          - { system: macos, os: macos-latest }
+          # GitHub's Intel Macs: its Apple silicon ones were turning jobs away for
+          # lack of room (December 2026). What's built is for both kinds of Mac
+          # all the same, and checked to be. GitHub keeps these until August 2027.
+          - { system: macos, os: macos-15-intel }
           - { system: windows, os: windows-latest }
     env:
       TAG: ${{ needs.release.outputs.tag }}
