@@ -121,7 +121,9 @@ signed() {
     [ -e "$apk" ] || continue
     checked=$((checked + 1))
     said=$("$apksigner" verify --print-certs "$apk")
-    got=$(printf '%s\n' "$said" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' | sort -u)
+    # "Signer #1 certificate SHA-256 digest: …", or per scheme ("V2 Signer:
+    # certificate SHA-256 digest: …") as newer apksigners say it.
+    got=$(printf '%s\n' "$said" | grep -v '^Source Stamp' | sed -n 's/^.*[Ss]igner.*certificate SHA-256 digest: //p' | sort -u)
     if [ "$got" != "$want" ]; then
       echo "$(basename "$apk") isn't signed with the release key alone: its certificates are" >&2
       echo "${got:-(none)}, the key's is $want. apksigner says:" >&2
