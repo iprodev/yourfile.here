@@ -167,7 +167,6 @@
  "t6kd4w": "Sunucumuzun gördükleri",
  "1qb5v91": "İki cihazı tanıştırmak için aralarında kısa mesajlar taşır: IP adresiniz, doğrudan bağlantının gerektirdiği adresler ve çevrenizdeki cihazların gördüğü cihaz adınız ve türü. Bağlı olduğunuz sürece bellekte tutulurlar ve ayrıldığınızda yok olurlar. Diske hiçbir şey yazılmaz.",
  "1rywb2d": "Cihazınızda kalanlar",
- "x0srnq": "Cihazınızın adı, eşleştiğiniz cihazlar, ayarlarınız ve geçmişiniz cihazınızda tutulur, başka hiçbir yerde değil. Hesap, reklam ya da izleme yoktur.",
  "fhxgqf": "Tüm ayrıntılar İngilizce olarak, uygulamada {about} altındaki {privacy} sayfasındadır.",
  "4p4wkf": "Kamera yalnızca bir QR kodunu okumak için ya da tarayıcınız cihazınızın ağınızdaki adresini gösterebilsin diye bir anlığına açılır. Gördüğü hiçbir şey kaydedilmez ya da gönderilmez.",
  "356pl9": "Dosyalarınız için bir bağlantı oluşturun. Onu açan herkes, her cihazda ve her tarayıcıda dosyaları indirebilir.",
@@ -230,5 +229,9 @@
  "1c28gn": "İkinci kod ikisinde de aynıysa, her birinde {pair} düğmesine dokunun. Ardından ikisi de kiminle eşleştiğini söyler. Kodlar farklıysa {cancel} düğmesine dokunun.",
  "1u8f6qf": "İkinci kod, iki cihazın birbirine gönderdiklerinden yapılır; bu yüzden ancak araya hiçbir şey girmediyse ikisinde de aynıdır. Onları eşleştiren şey iki cihazda kalır: sunucu bunu asla öğrenmez.",
  "1ixblv6": "yourfile.here’in eski bir sürümüyle eşleştirilmiş bir cihaz, dosyaları gelmeden önce sorar. Bunu değiştirmek için iki cihazı yeniden eşleştirin.",
- "1tmy9yd": "Bir şey gönderilmek istendiğinde ve geldiğinde bir ses, Android telefonda da kısa bir titreşim haber verir. Sessiz kalmak için {device} içinde {setting} seçeneğini kapatın."
+ "1tmy9yd": "Bir şey gönderilmek istendiğinde ve geldiğinde bir ses, Android telefonda da kısa bir titreşim haber verir. Sessiz kalmak için {device} içinde {setting} seçeneğini kapatın.",
+ "x6fdv0": "Cihazınızın adı, eşleştiğiniz cihazlar, ayarlarınız ve geçmişiniz cihazınızda tutulur, başka hiçbir yerde değil. Hesap ya da reklam yoktur.",
+ "1f4wrfd": "Duyurular ve istatistikler",
+ "byvh4x": "Hizmetle ilgili haberler, örneğin yeni bir sürüm ya da sunucudaki bir çalışma, uygulamada ve üstteki zilin altında görünebilir. Bunları almak için uygulama, bildirim hizmetimize cihazınız için uydurulmuş, sizin hakkınızda hiçbir şey söylemeyen bir kimlikle sorar.",
+ "fz2xg8": "Hizmet ayrıca uygulamanın hangi bölümlerinin açıldığını ve ziyaretçilerin hangi siteden geldiğini, kim olduklarını bilmeden sayar. Dosyalarınız, bağlantılarınız ve gönderdikleriniz asla buna dahil değildir. Durdurmak için {device} bölümünde {setting} seçeneğini kapatın. Sitelerden kendisini izlememelerini isteyen bir tarayıcı asla sayılmaz."
 }

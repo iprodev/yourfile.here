@@ -167,7 +167,6 @@
  "t6kd4w": "Was unser Server sieht",
  "1qb5v91": "Um zwei Geräte einander vorzustellen, leitet er kurze Nachrichten zwischen ihnen weiter: deine IP-Adresse, die Adressen, die eine direkte Verbindung braucht, und Name und Art deines Geräts, die die Geräte um dich herum sehen. Sie bleiben im Speicher, solange du verbunden bist, und sind weg, wenn du gehst. Nichts wird auf die Festplatte geschrieben.",
  "1rywb2d": "Was auf deinem Gerät bleibt",
- "x0srnq": "Der Name deines Geräts, die gekoppelten Geräte, deine Einstellungen und dein Verlauf bleiben auf deinem Gerät und nirgends sonst. Keine Konten, keine Werbung, kein Tracking.",
  "fhxgqf": "Alle Einzelheiten stehen auf Englisch unter {privacy}, in {about} in der App.",
  "4p4wkf": "Die Kamera schaltet sich nur ein, um einen QR-Code zu lesen, oder kurz, damit dein Browser die Adresse deines Geräts in deinem Netzwerk zeigen kann. Nichts davon wird aufgenommen oder gesendet.",
  "356pl9": "Erstell einen Link für deine Dateien. Wer ihn öffnet, kann sie herunterladen, auf jedem Gerät, in jedem Browser.",
@@ -230,5 +229,9 @@
  "1c28gn": "Wenn der zweite Code auf beiden gleich ist, tipp auf beiden auf {pair}. Dann sagen beide, mit wem sie gekoppelt sind. Wenn die Codes abweichen, tipp auf {cancel}.",
  "1u8f6qf": "Der zweite Code entsteht aus dem, was sich die beiden Geräte geschickt haben, deshalb ist er nur dann auf beiden gleich, wenn sich nichts dazwischengeschoben hat. Was sie koppelt, bleibt auf den beiden Geräten: Der Server erfährt es nie.",
  "1ixblv6": "Ein Gerät, das mit einer älteren Version von yourfile.here gekoppelt wurde, fragt, bevor seine Dateien ankommen. Kopple die beiden erneut, um das zu ändern.",
- "1tmy9yd": "Ein Ton, auf einem Android-Handy auch eine kurze Vibration, sagt Bescheid, wenn dir etwas angeboten wird und wenn es angekommen ist. Für Ruhe schalte {setting} unter {device} aus."
+ "1tmy9yd": "Ein Ton, auf einem Android-Handy auch eine kurze Vibration, sagt Bescheid, wenn dir etwas angeboten wird und wenn es angekommen ist. Für Ruhe schalte {setting} unter {device} aus.",
+ "x6fdv0": "Der Name deines Geräts, die gekoppelten Geräte, deine Einstellungen und dein Verlauf bleiben auf deinem Gerät und nirgends sonst. Keine Konten, keine Werbung.",
+ "1f4wrfd": "Ankündigungen und Statistik",
+ "byvh4x": "Neuigkeiten zum Dienst, etwa eine neue Version oder Arbeiten am Server, können in der App und unter der Glocke oben erscheinen. Um sie zu bekommen, fragt die App unseren Benachrichtigungsdienst mit einer ausgedachten Kennung für dein Gerät, die nichts über dich verrät.",
+ "fz2xg8": "Der Dienst zählt außerdem, welche Teile der App geöffnet werden und von welcher Website Besucher kommen, ohne zu wissen, wer sie sind. Deine Dateien, deine Links und was du sendest, sind nie dabei. Um das zu beenden, schalte {setting} in {device} aus. Ein Browser, der Websites bittet, ihn nicht zu verfolgen, wird nie gezählt."
 }

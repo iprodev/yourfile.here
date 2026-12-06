@@ -33,7 +33,18 @@ export const privacy: HelpPage = {
       </Section>
       <Section title={t('What stays on your device')}>
         <p>
-          {t('Your device’s name, the devices you paired with, your settings and your history are kept on your device, and nowhere else. There are no accounts, no ads and no tracking.')}
+          {t('Your device’s name, the devices you paired with, your settings and your history are kept on your device, and nowhere else. There are no accounts and no ads.')}
+        </p>
+      </Section>
+      <Section title={t('Announcements and statistics')}>
+        <p>
+          {t('News about the service, such as a new version or work on the server, can show in the app, and under the bell at the top. To get it, the app asks our notification service with a made-up ID for your device, which says nothing about you.')}
+        </p>
+        <p>
+          {tx('The service also counts which parts of the app are opened, and which site visitors come from, without knowing who they are. Your files, your links and what you send are never part of it. To stop it, turn off {setting} in {device}. A browser that asks sites not to track it is never counted.', {
+            setting: <Ui>{t('Count my visits')}</Ui>,
+            device: <Ui>{t('This device')}</Ui>,
+          })}
         </p>
       </Section>
       <Notes title={t('Good to know')}>

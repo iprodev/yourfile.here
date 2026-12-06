@@ -54,6 +54,8 @@ func main() {
 	p2pCert := flag.String("p2p-relay-cert", env("P2P_RELAY_CERT", ""), "its certificate (PEM file), when it's one of its own rather than a public one")
 	p2pCertB64 := flag.String("p2p-relay-cert-b64", env("P2P_RELAY_CERT_B64", ""), "or that certificate as DER in base64")
 	linkGrace := flag.Duration("link-grace", envDuration("LINK_GRACE", 2*time.Minute), "how long a link waits for its sender after the sender's connection drops (negative: not at all)")
+	notifyURL := flag.String("notify-url", env("NOTIFY_URL", ""), "the address of the NotifyCenter the site's announcements and statistics come from, like https://notify.example.com (empty: none)")
+	notifyKey := flag.String("notify-key", env("NOTIFY_KEY", ""), "the site's public key there (pk_…)")
 	publicURL := flag.String("public-url", env("PUBLIC_URL", ""), "the site's public address, like https://yourfile.here, for link previews (empty: the address each request came to)")
 	maxConns := flag.Int("max-connections", envInt("MAX_CONNECTIONS", defaultMaxConnections), "open WebSocket connections at most (about 45 KB each)")
 	maxConnsPerNet := flag.Int("max-connections-per-network", envInt("MAX_CONNECTIONS_PER_NETWORK", defaultMaxConnectionsPerNet), "open WebSocket connections per IPv4 address or IPv6 /64")
@@ -134,6 +136,14 @@ func main() {
 		log.Error("bad configuration", "err", err)
 		os.Exit(1)
 	}
+	notify, err := parseNotify(*notifyURL, *notifyKey)
+	if err != nil {
+		log.Error("bad configuration", "err", err)
+		os.Exit(1)
+	}
+	if notify != nil {
+		log.Info("announcements and statistics", "from", notify.Server)
+	}
 	previews, err := loadPreviews(static, origin)
 	if err != nil {
 		log.Error("link previews", "err", err)
@@ -142,7 +152,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           newMux(hub, lobby, static, ice, previews),
+		Handler:           newMux(hub, lobby, static, ice, previews, notify),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -165,12 +175,13 @@ func main() {
 	_ = srv.Shutdown(shutdownCtx)
 }
 
-func newMux(hub *Hub, lobby *Lobby, static fs.FS, ice *iceConfig, previews *previews) http.Handler {
+func newMux(hub *Hub, lobby *Lobby, static fs.FS, ice *iceConfig, previews *previews, notify *notifyConfig) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /ws", hub)
 	mux.HandleFunc("POST /api/link/end", hub.EndLink)
 	mux.Handle("GET /ws/nearby", lobby)
 	mux.Handle("GET /api/config", ice)
+	mux.Handle("GET /api/notify", notify)
 	// The relay for apps asks whether to let an app in (P2P_RELAY_AUTH_TOKEN:
 	// the token it says who it is with; without one, it's never asked).
 	mux.Handle("POST /api/p2p/relay-auth", relayAuth(os.Getenv("P2P_RELAY_AUTH_TOKEN"), lobby.KnowsKey))
@@ -201,7 +212,7 @@ func newMux(hub *Hub, lobby *Lobby, static fs.FS, ice *iceConfig, previews *prev
 	// (Android's "app links"), by the certificate it's signed with.
 	mux.Handle("GET /.well-known/assetlinks.json", assetLinks(env("ANDROID_APP_ID", "app.yourfile.here"), os.Getenv("ANDROID_APP_FINGERPRINTS")))
 	mux.Handle("/", appHandler(static, previews))
-	return securityHeaders(mux)
+	return securityHeaders(mux, notify.origin())
 }
 
 // fromHere says whether a client address is the server's own or on its
@@ -367,10 +378,11 @@ func helpPage(w http.ResponseWriter, r *http.Request, static fs.FS, files http.H
 	http.NotFound(w, r)
 }
 
-func securityHeaders(next http.Handler) http.Handler {
+func securityHeaders(next http.Handler, notifyOrigin string) http.Handler {
+	csp := contentSecurityPolicy(notifyOrigin)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src blob:; style-src 'self'; script-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+		h.Set("Content-Security-Policy", csp)
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")

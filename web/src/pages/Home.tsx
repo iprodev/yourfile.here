@@ -15,6 +15,7 @@ import { Pip } from '../components/Pip'
 import { ScanLink } from '../components/ScanLink'
 import { msg, t, tx } from '../lib/i18n'
 import type { NearbyPeer } from '../lib/nearby/lobby'
+import { trackPage } from '../lib/notify'
 import { onOpenedFiles, takeShared, useInstall } from '../lib/pwa'
 import { canPickFolders, droppedFiles } from '../lib/transfer/paths'
 import { pickDocuments } from '../lib/transfer/pick'
@@ -53,6 +54,9 @@ export function Home() {
     setPage(null)
     history.replaceState(null, '', next === 'home' ? '/' : `/#${next}`)
   }, [])
+
+  // For the site's statistics: which part is open, by its name alone.
+  useEffect(() => trackPage(tab === 'home' ? '/' : page ? `/about/${page}` : `/${tab}`), [tab, page])
 
   useEffect(() => {
     const onHash = () => {

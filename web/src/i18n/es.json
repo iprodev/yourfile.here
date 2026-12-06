@@ -521,5 +521,16 @@
  "6nlf1m": "Libera un poco y vuelve a abrir el enlace.",
  "km8xr7": "Sonido y vibración",
  "1dvvwok": "Sonido",
- "1hzyopw": "Cuando se ofrece algo a este dispositivo y cuando termina una transferencia."
+ "1hzyopw": "Cuando se ofrece algo a este dispositivo y cuando termina una transferencia.",
+ "himqqz": "Avisos",
+ "1otduhl": {
+  "one": "Avisos: {n} nuevo",
+  "other": "Avisos: {n} nuevos"
+ },
+ "lqppki": "Nada nuevo.",
+ "17ykqay": "Estadísticas",
+ "1d3ywba": "Contar mis visitas",
+ "9s6hs1": "Tu navegador pide a los sitios que no lo rastreen, así que no se cuenta nada.",
+ "t5ls45": "Qué partes de la app se abren y de dónde vienen los visitantes, sin decir quién eres. Lo que envías nunca forma parte de ello.",
+ "1lzydwk": "Qué partes de la app se abren, sin decir quién eres. Lo que envías nunca forma parte de ello."
 }

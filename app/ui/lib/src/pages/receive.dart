@@ -7,6 +7,7 @@ import '../backend.dart';
 import '../device.dart';
 import '../format.dart';
 import '../i18n.dart';
+import '../news.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -46,6 +47,8 @@ class _ReceivePageState extends State<ReceivePage> {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
+    // For the site's statistics: a link was opened, never which one.
+    NewsScope.read(context)?.screen('/receive');
     try {
       final session = Services.of(context).backend.receive(widget.link);
       _session = session;

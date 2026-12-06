@@ -521,5 +521,16 @@
  "6nlf1m": "Libérez-en un peu, puis rouvrez le lien.",
  "km8xr7": "Son et vibration",
  "1dvvwok": "Son",
- "1hzyopw": "Quand quelque chose est proposé à cet appareil, et quand un transfert est terminé."
+ "1hzyopw": "Quand quelque chose est proposé à cet appareil, et quand un transfert est terminé.",
+ "himqqz": "Annonces",
+ "1otduhl": {
+  "one": "Annonces : {n} nouvelle",
+  "other": "Annonces : {n} nouvelles"
+ },
+ "lqppki": "Rien de nouveau.",
+ "17ykqay": "Statistiques",
+ "1d3ywba": "Compter mes visites",
+ "9s6hs1": "Votre navigateur demande aux sites de ne pas le pister : rien n’est donc compté.",
+ "t5ls45": "Quelles parties de l’app sont ouvertes et d’où viennent les visiteurs, sans dire qui vous êtes. Ce que vous envoyez n’en fait jamais partie.",
+ "1lzydwk": "Quelles parties de l’app sont ouvertes, sans dire qui vous êtes. Ce que vous envoyez n’en fait jamais partie."
 }

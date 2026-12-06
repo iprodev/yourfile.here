@@ -242,6 +242,7 @@ The installer writes these into `.env`. Flags or environment variables:
 | `CLIENT_IP_HEADER` | `-ip-header` | none | Trusted header with the client IP, e.g. `X-Real-IP` |
 | `ALLOWED_ORIGINS` | `-origins` | same host only | Extra WebSocket origin patterns, comma-separated |
 | `PUBLIC_URL` | `-public-url` | the address each request came to | The site's public address, like `https://yourfile.here`, for link previews (the containers set it from `DOMAIN`) |
+| `NOTIFY_URL` / `NOTIFY_KEY` | `-notify-url` / `-notify-key` | none | The NotifyCenter the announcements and statistics come from, and the site's public key there (`pk_…`; a secret `sk_…` key is refused). See "Announcements and statistics" |
 | `DEBUG` | `-debug` | off | Verbose logging |
 
 `-version` prints the version; `-healthcheck` probes the local server (used by the container's health check). `GET /healthz` reports the version, open links, connected link recipients and nearby devices; a visitor from the internet (an address that isn't the server's own or on its private networks) gets only the version.
@@ -253,6 +254,15 @@ Built-in limits, where a network is an IPv4 address or an IPv6 /64 (one househol
 - Wrong codes count three ways, because someone with a block of IPv6 addresses has a /64 for every try: per network, per IPv6 /48 (four times a network's tries: 120 share codes, 80 pairing or room codes) and across the server. Past 50 times a network's tries across the server in one window (many addresses guessing at once), a network that has already guessed wrong is refused until its window passes, while one that hasn't still gets its tries.
 - Per connection: 64 KB per signaling message, 40 signaling messages a second (bursts of 200) and 512 KB a second (bursts of 2 MB), 2 other messages a second (bursts of 20). A connection past that is closed. A message for a connection that can't keep up is dropped rather than closing it, so nobody can get someone else disconnected by flooding them.
 - TURN credentials per network in a burst of 60, then one a second.
+
+## Announcements and statistics
+
+With `NOTIFY_URL` and `NOTIFY_KEY` set, the site's announcements (a new version, planned work) and visit statistics come from NotifyCenter (github.com/iprodev/NotifyCenter), a notification service the site's owner runs. `GET /api/notify` gives its address and the public key (`204 No Content` without one), and the pages' Content-Security-Policy lets them connect to that address and load pictures from it, and nothing else. Browsers (`web/src/lib/notify.ts`, `components/News.tsx`) and the apps (`app/ui/lib/src/news.dart`, `pages/news.dart`, with NotifyCenter's own Flutter client) talk to it themselves; the server never does.
+
+- Announcements: each browser or app makes up an ID (`anon-` and 24 hex digits, kept on the device), asks for its inbox with its language, version and platform, and keeps a live stream open while it's in front. They show in the app's own design: banners on top of the page, a toast, a dialog, and a list under a bell in the app bar. What the person does with them (seen, read, opened, closed) goes back as events. Bodies come as HTML the service builds from escaped text; the website keeps only `p`, `br`, `strong`, `em`, `del`, `code`, `a`, `ul`, `ol` and `li`, and links only to web addresses and the site itself.
+- Statistics: page views by a path the app makes from the tab's name (`/`, `/nearby`, `/device`, `/about/<page>`, `/receive` for any link), never the page's address, so never a link's code or key; the first one says which site the visitor came from, by its address alone. No device ID goes with them, so the service counts visitors by a daily hash. They're off when the person turns off Count my visits (This device), when the browser sends Do Not Track or Global Privacy Control, and when the service says statistics are off for the site.
+
+`web/e2e/news.mjs` runs the site against a stand-in for the service; `sudo ./yourfile doctor` checks that the app names it and that it answers.
 
 ## Containers
 

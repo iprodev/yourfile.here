@@ -16,7 +16,7 @@ export function isAboutPage(value: string | undefined): value is AboutPage {
 
 /** The email address for questions, data requests and notices (also the EU DSA point of contact). */
 export const CONTACT = 'info@yourfile.here'
-const UPDATED = '3 December 2026'
+const UPDATED = '6 December 2026'
 
 interface SheetProps {
   page: AboutPage | null
@@ -257,6 +257,30 @@ function PrivacyPage({ onOpen }: PageProps) {
         This device empties it and keeps nothing from then on.
       </p>
 
+      <h3>Announcements and statistics</h3>
+      <p>
+        The website and the apps show our announcements, such as a new version or planned work on the server: as a
+        banner, a short message, or in the list under the bell at the top. They come from NotifyCenter, a notification
+        service we run ourselves. To get them, your browser or the app makes up a random ID for your device (it starts
+        with “anon-” and says nothing about you), keeps it on your device, and sends it with your language, the app’s
+        version and its kind (website, Android and so on). The service keeps which announcements that ID has seen, read,
+        opened or closed, so that they don’t come back, for as long as it keeps the announcement. While the app is open
+        it stays connected to the service, so that a new announcement shows at once.
+      </p>
+      <p>
+        The same service counts visits: which part of the app is opened, by its name (like Nearby, never the page’s
+        address, so never a link’s code or key), the site you came from (its address only), and, worked out from the
+        connection, your country and the kind of browser, system and device. Your device’s ID doesn’t go with these, and
+        neither IP addresses nor browser details are stored: a visitor is counted by a code made from the day, the IP
+        address and the browser, which changes every day and can’t be traced back. Visits are kept for 90 days, and the
+        totals per day for two years. Your files, your links and what you send are never part of it.
+      </p>
+      <p>
+        To stop the counting, turn off Count my visits in This device. Your browser’s Do Not Track or Global Privacy
+        Control setting stops it too. Announcements still show. Like any website, the service sees your IP address while
+        it answers, and pictures in an announcement load only from it.
+      </p>
+
       <h3>The app for Android and for computers</h3>
       <p>
         The yourfile.here app for Android, and for Linux, Windows and macOS, works like the website: it uses the same
@@ -322,8 +346,8 @@ function PrivacyPage({ onOpen }: PageProps) {
           on a computer, the app’s own folder stays until you delete it.
         </li>
         <li>
-          It contains no analytics or advertising code, and connects only to our server, the relay (ours or yours), our
-          relay for apps, Cloudflare’s STUN server and the other device. A copy downloaded from GitHub also asks GitHub for
+          It contains no advertising code, and connects only to our server, the relay (ours or yours), our relay for
+          apps, our notification service (described above), Cloudflare’s STUN server and the other device. A copy downloaded from GitHub also asks GitHub for
           the list of releases when you tap Check for updates, to see whether there’s a newer version; GitHub sees your
           IP address, as any website does.
         </li>
@@ -337,13 +361,16 @@ function PrivacyPage({ onOpen }: PageProps) {
 
       <h3>No tracking</h3>
       <p>
-        No accounts, no analytics, no advertising, no tracking of any kind. The app loads nothing from other websites.
+        No accounts, no advertising, no cookies, and nothing that follows you across sites or from one day to the next:
+        the statistics above count visits without knowing who makes them. The website loads nothing from other websites
+        except our announcements and their pictures, from our notification service.
       </p>
 
       <h3>Why we handle this data</h3>
       <p>
-        Only to connect your devices and to keep the service working and safe, which is our legitimate interest under the
-        GDPR. We don’t sell or share it, and we don’t use it for anything else.
+        Only to connect your devices, to keep the service working and safe, to tell you about it, and to see how it’s
+        used so that we can make it better, which is our legitimate interest under the GDPR. We don’t sell or share it,
+        and we don’t use it for anything else.
       </p>
 
       <h3>Your rights</h3>

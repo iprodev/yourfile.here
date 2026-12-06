@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { asciiDigits, isolate } from '../lib/bytes'
 import { canVibrate, chime, loadSounds, saveSounds } from '../lib/chime'
 import { LANGUAGES, type Lang, chooseLang, chosenLang, detectLang, msg, t, useLang } from '../lib/i18n'
+import { doNotTrack, loadStats, saveStats, useNews } from '../lib/notify'
 import { useInstall } from '../lib/pwa'
 import { type ThemePref, useThemePref } from '../lib/theme'
 import type { Nearby } from '../pages/useNearby'
@@ -265,6 +266,8 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
         {nearby.roomError && <p className="notice notice--alert">{t(nearby.roomError)}</p>}
       </section>
 
+      <StatsSection />
+
       <section className="panel-section">
         <h2 className="panel-section__title">{t('Install the app')}</h2>
         {installState === 'installed' && <p className="muted">{t('You’re using the installed app.')}</p>}
@@ -295,6 +298,39 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
 
       <OwnRelaySection />
     </div>
+  )
+}
+
+/** The site's visit statistics (lib/notify.ts): on unless turned off here, or by the browser. */
+function StatsSection() {
+  const { on: offered } = useNews()
+  const [on, setOn] = useState(loadStats)
+  if (!offered) return null
+  const refused = doNotTrack()
+  return (
+    <section className="panel-section">
+      <h2 className="panel-section__title">{t('Statistics')}</h2>
+      <label className="switch">
+        <input
+          className="switch__input"
+          type="checkbox"
+          role="switch"
+          checked={on && !refused}
+          disabled={refused}
+          onChange={(e) => {
+            saveStats(e.target.checked)
+            setOn(e.target.checked)
+          }}
+        />
+        <span className="switch__track" aria-hidden="true" />
+        <span className="switch__label">{t('Count my visits')}</span>
+      </label>
+      <p className="muted">
+        {refused
+          ? t('Your browser asks sites not to track it, so nothing is counted.')
+          : t('Which parts of the app are opened and where visitors come from, without saying who you are. What you send is never part of it.')}
+      </p>
+    </section>
   )
 }
 

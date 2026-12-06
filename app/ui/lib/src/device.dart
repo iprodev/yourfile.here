@@ -7,9 +7,11 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:file_selector/file_selector.dart' as selector;
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -21,6 +23,7 @@ import 'app.dart' show appVersion;
 import 'backend.dart' show KeptPairing, RelayMode, RelaySetting, SendItem, itemAt;
 import 'desktop.dart';
 import 'kept.dart';
+import 'news.dart' show NotifyService;
 import 'pages/scan.dart';
 import 'updates.dart';
 
@@ -563,6 +566,43 @@ class Device {
   Future<bool> soundsOn() async => (await _settings())['sounds'] != false;
 
   Future<void> setSounds(bool on) => _set('sounds', on ? null : false);
+
+  /// The site's notification service, for its announcements and statistics
+  /// (GET /api/notify): null when it has none, or can't be reached.
+  Future<NotifyService?> notifyService(String site) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final request = await client.getUrl(Uri.parse('$site/api/notify'));
+      request.headers.set(HttpHeaders.userAgentHeader, 'yourfile.here');
+      final response = await request.close().timeout(const Duration(seconds: 20));
+      final body = await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 20));
+      if (response.statusCode != HttpStatus.ok) return null;
+      return NotifyService.fromJson(json.decode(body));
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// This copy's made-up ID for the announcements: anon- and random, kept, and
+  /// nothing about the person.
+  Future<String> newsId() async {
+    final kept = (await _settings())['newsId'];
+    if (kept is String && RegExp(r'^anon-[0-9a-f]{24}$').hasMatch(kept)) return kept;
+    final random = Random.secure();
+    final made = 'anon-${List.generate(12, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
+    await _set('newsId', made);
+    return made;
+  }
+
+  /// Whether the site's statistics count this copy's screens (on unless turned off).
+  Future<bool> statsOn() async => (await _settings())['stats'] != false;
+
+  Future<void> setStats(bool on) => _set('stats', on ? null : false);
+
+  /// How the announcements reach the service: null for the usual way (tests stand in).
+  http.Client? get newsHttp => null;
 
   Future<void> attention() async {
     if (!desktop) return;

@@ -6,6 +6,7 @@ import '../app.dart';
 import '../backend.dart';
 import '../device.dart';
 import '../i18n.dart';
+import '../news.dart';
 import '../names.dart';
 import '../theme.dart';
 import '../updates.dart';
@@ -296,6 +297,15 @@ class _DevicePageState extends State<DevicePage> {
           t('A list of what you sent and received, kept on this device only. Turning it off clears it.'),
           style: hint,
         ),
+        // The site's statistics, when it has a service for them (news.dart).
+        if (NewsScope.of(context) case final news? when news.on) ...[
+          const SizedBox(height: 22),
+          Text(t('Statistics'), style: heading),
+          const SizedBox(height: 10),
+          _Toggle(value: news.stats, onChanged: news.setStats, title: t('Count my visits')),
+          const SizedBox(height: 8),
+          Text(t('Which parts of the app are opened, without saying who you are. What you send is never part of it.'), style: hint),
+        ],
         const SizedBox(height: 22),
         Text(t('Advanced'), style: heading),
         const SizedBox(height: 10),

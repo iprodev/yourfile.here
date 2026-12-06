@@ -79,6 +79,23 @@ need_root() {
   fi
 }
 
+doctor_notify() { # doctor_notify PORT: the announcements' service, when .env names one
+  local port=$1 url given
+  url=$(env_get NOTIFY_URL)
+  [[ -n "$url" ]] || return 0
+  if given=$(curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/api/notify" 2>/dev/null) && [[ "$given" == *'"key":"pk_'* ]]; then
+    ok "The app names the announcements' service (${url})"
+  else
+    problem "The app doesn't name the announcements' service: it refuses a NOTIFY_URL or NOTIFY_KEY it can't use (the public pk_ key, never the secret one)." "sudo ./yourfile logs"
+    return 0
+  fi
+  if curl -fsS --max-time 5 -o /dev/null "${url%/}/healthz" 2>/dev/null; then
+    ok "The announcements' service answers at ${url}"
+  else
+    note "The announcements' service doesn't answer at ${url}/healthz from here; browsers and apps reach it themselves, so check it from outside too."
+  fi
+}
+
 env_get() { # env_get KEY -> value from .env (empty if missing)
   [[ -f "$ENV_FILE" ]] || return 0
   grep -E "^$1=" "$ENV_FILE" | tail -n1 | cut -d= -f2- || true
@@ -1643,6 +1660,7 @@ cmd_doctor() {
   else
     problem "The app isn't answering." "sudo ./yourfile logs   (then: cd $ROOT && sudo docker compose up -d)"
   fi
+  doctor_notify "$port"
   local lane_port lanes=0
   lane_port=$(env_get TURN_LANE_PORT)
   [[ -z "$(env_get TURN_LANE_MIN_PORT)" ]] || lanes=1
