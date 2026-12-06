@@ -6,25 +6,38 @@
 /// device, nothing about the person), kept up to date while the app is in
 /// front. The app shows them its own way (pages/news.dart).
 ///
+/// Each shows where, as large, as late and for as long as it says (its
+/// appearance, set in the service): this class keeps the times.
+///
 /// On Android, in a build with Firebase in it, they come as notifications too
 /// while the app is closed, when the service sends with Firebase (it has the
 /// project's credentials): on unless turned off in This device, and when
-/// Android lets the app show notifications. The service then keeps this
-/// copy's Firebase token under its made-up ID. One tapped opens the app (and
-/// its link), and the service counts it as opened.
+/// Android lets the app show notifications (it asks the first time the app
+/// opens). The service then keeps this copy's Firebase token under its
+/// made-up ID. One tapped opens the app (and its link), and the service
+/// counts it as opened.
+///
+/// Targeting: an Android TV says so, as the tag `tv`.
 ///
 /// Statistics: which section of the app is on screen, by a name made here
 /// ('/nearby'), and nothing else: no device ID goes with them, so the service
 /// counts a visitor by a code made from the day, the address and the app,
-/// which it can't trace from one day to the next. Off when turned off in This
-/// device.
+/// which it can't trace from one day to the next. The app says what kind of
+/// system it runs on (its User-Agent), as a browser does. A few events too:
+/// the app's first start ('install: app'), a new version ('update: 0.17.1'),
+/// a language or a look chosen. They go with the made-up ID, which the
+/// service uses only to credit them to an announcement opened shortly before
+/// (a conversion) and doesn't keep.
 library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:notifycenter/notifycenter.dart';
 
 import 'device.dart';
@@ -62,10 +75,10 @@ class News extends ChangeNotifier {
   NotifyCenterClient? _client;
   http.Client? _own;
   AppLifecycleListener? _life;
-  bool _stats = true;
   bool _disposed = false;
   String _last = '';
   final _screens = <Map<String, Object?>>[];
+  final _happenings = <Map<String, Object?>>[];
   Timer? _screenTimer;
 
   /// Whether the site has announcements at all.
@@ -74,23 +87,128 @@ class News extends ChangeNotifier {
   /// Every live one, highest first.
   List<NotifyItem> get items => _client?.items ?? const [];
 
-  /// Those across the top of the screens: banners, and those meant for a list
-  /// (there's none), until closed.
-  List<NotifyItem> get banners => [
-    for (final i in items)
-      if ((i.display == NotifyDisplay.banner || i.display == NotifyDisplay.inbox) && !i.state.dismissed) i,
-  ];
+  // ---- When each shows
 
-  /// Whether this copy's screens are counted (This device).
-  bool get stats => _stats;
+  // What this run has done with them: when each one with a delay first came
+  // (it shows that long after), and since when each banner or dialog with a
+  // duration has been up (it goes when the time is over and, being shown
+  // once, doesn't come back).
+  final _cameAt = <String, DateTime>{};
+  final _upSince = <String, DateTime>{};
+  Timer? _due;
+  DateTime? _dueAt;
 
-  http.Client get _http => device.newsHttp ?? (_own ??= http.Client());
+  /// Whether its delay is over.
+  bool ready(NotifyItem item, DateTime now) {
+    final delay = item.display == NotifyDisplay.inbox ? null : item.appearance.delay;
+    if (delay == null || delay <= Duration.zero) return true;
+    return !_cameAt.putIfAbsent(item.id, () => now).add(delay).isAfter(now);
+  }
+
+  bool _timed(NotifyItem item) => item.display != NotifyDisplay.inbox && item.appearance.timed;
+
+  /// Whether a banner or dialog may be up now: its delay over, and, with a
+  /// duration, not shown before or still in its time.
+  bool _showable(NotifyItem item, DateTime now) {
+    if (!ready(item, now)) return false;
+    if (!_timed(item)) return true;
+    final since = _upSince[item.id];
+    if (since == null) return !item.state.seen;
+    return since.add(item.appearance.duration!).isAfter(now);
+  }
+
+  List<NotifyItem> _up(List<NotifyItem> shown, DateTime now) {
+    for (final item in shown) {
+      if (_timed(item)) _upSince.putIfAbsent(item.id, () => now);
+    }
+    _wakeForNext(now);
+    return shown;
+  }
+
+  /// Banners, until closed (where they may be) or their time is over: those
+  /// at the top of the screens, with those meant for a list (there's none),
+  /// or those at the bottom.
+  List<NotifyItem> banners({bool bottom = false}) {
+    final now = clock.now();
+    return _up([
+      for (final i in items)
+        if ((i.display == NotifyDisplay.banner || i.display == NotifyDisplay.inbox) &&
+            !i.state.dismissed &&
+            (i.display == NotifyDisplay.banner && i.appearance.position == 'bottom') == bottom &&
+            _showable(i, now))
+          i,
+    ], now);
+  }
+
+  /// The dialog that's up: closed only by the person (where it may be), its end, or its time.
+  NotifyItem? get dialog {
+    final now = clock.now();
+    for (final i in items) {
+      if (i.display == NotifyDisplay.modal && !i.state.dismissed && !(i.dismissible && i.state.clicked) && _showable(i, now)) {
+        return _up([i], now).first;
+      }
+    }
+    _wakeForNext(now);
+    return null;
+  }
+
+  /// The next toast to show: new, and its delay over.
+  NotifyItem? get nextToast {
+    final now = clock.now();
+    for (final i in items) {
+      if (i.display == NotifyDisplay.toast && !i.state.seen && !i.state.dismissed && ready(i, now)) return i;
+    }
+    _wakeForNext(now);
+    return null;
+  }
+
+  /// Tells the screens again when the next delay or time is over.
+  void _wakeForNext(DateTime now) {
+    DateTime? next;
+    void consider(DateTime? at) {
+      if (at != null && at.isAfter(now) && (next == null || at.isBefore(next!))) next = at;
+    }
+
+    for (final i in items) {
+      final delay = i.appearance.delay;
+      if (delay != null && _cameAt[i.id] != null) consider(_cameAt[i.id]!.add(delay));
+      if (_timed(i) && _upSince[i.id] != null) consider(_upSince[i.id]!.add(i.appearance.duration!));
+    }
+    final at = next;
+    if (at == null || _disposed || (at == _dueAt && (_due?.isActive ?? false))) return;
+    _due?.cancel();
+    _dueAt = at;
+    _due = Timer(at.difference(now) + const Duration(milliseconds: 20), () {
+      if (!_disposed) notifyListeners();
+    });
+  }
+
+  http.Client get _http => device.newsHttp ?? (_own ??= IOClient(HttpClient()..userAgent = _agent()));
+
+  /// What the app says it is, as a browser does, so the statistics know the
+  /// kind of system and device: yourfile.here/0.17.1 (Linux; Android; Mobile).
+  String _agent() {
+    final view = WidgetsBinding.instance.platformDispatcher.views.firstOrNull;
+    final shortest = view == null ? 0 : view.physicalSize.shortestSide / view.devicePixelRatio;
+    final system = switch (Platform.operatingSystem) {
+      'android' when device.tv => 'Linux; Android; TV',
+      'android' => shortest >= 600 ? 'Linux; Android' : 'Linux; Android; Mobile',
+      'windows' => 'Windows NT 10.0',
+      'macos' => 'Macintosh; Mac OS X',
+      'linux' => 'X11; Linux',
+      'ios' => 'iPhone; Mobile',
+      final other => other,
+    };
+    return 'yourfile.here/${device.version} ($system)';
+  }
 
   /// Asks the site for its service, then follows the inbox while the app is in front.
   Future<void> start() async {
+    // The version this copy ran before, noted first thing, before anything
+    // else writes the settings: none on its very first start.
+    final before = device.previousVersion;
     final service = await device.notifyService(site);
     if (service == null || _disposed) return;
-    _stats = await device.statsOn();
     final user = await device.newsId();
     if (_disposed) return;
     final client = NotifyCenterClient(
@@ -99,6 +217,7 @@ class News extends ChangeNotifier {
       user: user,
       locale: i18n.language.code,
       version: device.version,
+      tags: [if (device.tv) 'tv'],
       httpClient: _http,
       // A test's stand-in answers once; the real service keeps a stream open.
       realtime: device.newsHttp == null,
@@ -108,13 +227,18 @@ class News extends ChangeNotifier {
     client.addListener(_changed);
     i18n.addListener(_language);
     _life = AppLifecycleListener(
-      onShow: () {
-        unawaited(client.resume());
-        unawaited(_pushAgain());
-      },
+      onShow: () => unawaited(client.resume()),
       onHide: client.pause,
+      // Back from Android's question or its settings: whether it may show them now.
+      onResume: () => unawaited(_pushAgain()),
     );
     notifyListeners();
+    final previous = await before;
+    if (previous == null) {
+      event('install: app');
+    } else if (previous != device.version) {
+      event('update: ${device.version}', {'from': previous.isEmpty ? 'older' : previous});
+    }
     await client.start();
     _sendSoon();
     final tapped = _tapped;
@@ -268,39 +392,49 @@ class News extends ChangeNotifier {
   void screen(String path) {
     if (path == _last) return;
     _last = path;
-    if (!_stats || _disposed) return;
+    if (_disposed) return;
     if (_screens.length >= 50) _screens.removeAt(0);
     _screens.add({'type': 'pageview', 'path': path});
     _sendSoon();
   }
 
-  Future<void> setStats(bool on) async {
-    _stats = on;
-    if (!on) _screens.clear();
-    notifyListeners();
-    await device.setStats(on);
+  /// Something the person did, for the statistics, named so that the
+  /// service's list of events says it all: 'install: app', 'update: 0.17.1',
+  /// 'language: fa', 'appearance: dark'. Never anything about what's sent.
+  void event(String name, [Map<String, String>? props]) {
+    if (_disposed) return;
+    if (_happenings.length >= 50) _happenings.removeAt(0);
+    _happenings.add({'type': 'event', 'name': name, 'props': ?props});
+    _sendSoon();
   }
 
   void _sendSoon() {
-    if (_screens.isEmpty || _client?.statsEnabled != true || (_screenTimer?.isActive ?? false)) return;
+    if ((_screens.isEmpty && _happenings.isEmpty) || _client?.statsEnabled != true || (_screenTimer?.isActive ?? false)) return;
     _screenTimer = Timer(const Duration(seconds: 2), () => unawaited(_send()));
   }
 
   Future<void> _send() async {
     final service = _service;
-    if (service == null || _disposed || !_stats || _client?.statsEnabled != true || _screens.isEmpty) return;
-    final batch = [..._screens];
+    if (service == null || _disposed || _client?.statsEnabled != true) return;
+    // The page views with no ID; the events with the made-up one, which the
+    // service uses only to credit them to an announcement opened shortly before.
+    final views = [..._screens];
+    final done = [..._happenings];
     _screens.clear();
-    try {
-      await _http
-          .post(
-            service.server.replace(path: '/v1/collect', queryParameters: {'key': service.key}),
-            headers: {'Content-Type': 'text/plain'},
-            body: jsonEncode({'events': batch}),
-          )
-          .timeout(const Duration(seconds: 20));
-    } catch (_) {
-      // Offline, or the service is down: these go uncounted.
+    _happenings.clear();
+    for (final (batch, user) in [(views, null), (done, _client?.user)]) {
+      if (batch.isEmpty) continue;
+      try {
+        await _http
+            .post(
+              service.server.replace(path: '/v1/collect', queryParameters: {'key': service.key}),
+              headers: {'Content-Type': 'text/plain'},
+              body: jsonEncode({'user': ?user, 'events': batch}),
+            )
+            .timeout(const Duration(seconds: 20));
+      } catch (_) {
+        // Offline, or the service is down: these go uncounted.
+      }
     }
   }
 
@@ -308,6 +442,7 @@ class News extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _screenTimer?.cancel();
+    _due?.cancel();
     _life?.dispose();
     i18n.removeListener(_language);
     _client?.removeListener(_changed);

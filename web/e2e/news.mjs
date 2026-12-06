@@ -1,9 +1,11 @@
 // The site's announcements and statistics (lib/notify.ts, components/News.tsx),
 // against a stand-in for NotifyCenter: banners (one meant for a list among
-// them: there's no list), a toast that comes live, closing things, and the statistics, which carry only the
-// tab's name (never a link's code or key, never a device ID), stop when the
-// person turns them off, and never start when the browser asks not to be
-// tracked. The page's policy lets it reach the service and nothing else.
+// them: there's no list), a toast that comes live, closing things, where, how
+// large, how late and how long each shows, the offer of notifications on the
+// first visit, the tags, and the statistics, which carry only the
+// tab's name (never a link's code or key, never a device ID), events that
+// carry the device's made-up ID for crediting and nothing else, and never
+// start when the browser asks not to be tracked. The page's policy lets it reach the service and nothing else.
 //
 // Runs its own server (bin/yourfile-here, built by `make build`) with
 // NOTIFY_URL and NOTIFY_KEY; skipped when there is none.
@@ -199,7 +201,15 @@ try {
   assert.equal(asked.locale, 'en')
   assert.match(asked.user, /^anon-[0-9a-f]{24}$/)
   assert.ok(asked.version)
+  assert.equal(asked.tags, 'linux', 'the kind of system, as a tag')
   ok('a banner, with its safe tags and links only, for a made-up device ID')
+
+  // The first visit offers notifications, once; not now is not again.
+  await page.waitForSelector('.news-offer ::-p-text(Get announcements as notifications?)', { visible: true })
+  await clickText(page, 'Not now', '.news-offer')
+  await page.waitForFunction(() => !document.querySelector('.news-offer'))
+  assert.equal(await page.evaluate(() => localStorage.getItem('yourfile.push.asked')), '1')
+  ok('the first visit offers notifications, once')
 
   // One meant for a list shows as a banner too, and is seen there.
   await page.waitForSelector('.news-banner ::-p-text(Version 9.9 is out)', { visible: true })
@@ -223,6 +233,32 @@ try {
   await page.waitForFunction(() => !document.querySelector('.news-banner'))
   ok('banners close for good')
 
+  // Where, how large, how late and how long: a small banner at the bottom; a
+  // toast at the top start, two seconds late; a banner for two seconds, then
+  // gone without being closed, and not shown again.
+  items.push(
+    item('bb', 'banner', 'Down below', { appearance: { position: 'bottom', size: 'small' } }),
+    item('td', 'toast', 'A little later', { appearance: { position: 'top-start', delay: 2, duration: 0 } }),
+    item('bt', 'banner', 'Just a moment', { appearance: { duration: 2 } }),
+  )
+  changed()
+  await page.waitForSelector('.news-banners--bottom .news-banner--small ::-p-text(Down below)', { visible: true })
+  await page.waitForSelector('.news-banner ::-p-text(Just a moment)', { visible: true })
+  assert.equal(await page.$('.news-toast'), null, 'the late toast waits')
+  const late = await page.waitForSelector('.news-toast ::-p-text(A little later)', { visible: true })
+  assert.match(await late.evaluate((el) => el.closest('.news-toast').className), /news-toast--top.*news-toast--start/)
+  await page.waitForFunction(() => !document.body.textContent.includes('Just a moment'), { timeout: 6_000 })
+  assert.ok(!events.some((e) => e.id === 'bt' && e.type === 'dismiss'), 'its time ran out: not closed')
+  await sleep(1000)
+  assert.ok(await page.$('.news-toast ::-p-text(A little later)'), 'a toast with no time stays')
+  await page.click('.news-toast .news-close')
+  await page.reload()
+  await page.waitForSelector('.news-banners--bottom ::-p-text(Down below)', { visible: true })
+  await sleep(1000)
+  assert.ok(!(await page.evaluate(() => document.body.textContent.includes('Just a moment'))), 'shown once')
+  await page.click('.news-banners--bottom .news-close')
+  ok('where, how large, how late and how long each shows')
+
   // Statistics: the tab's name, never an address; no device ID.
   await clickText(page, 'Nearby', '.app-nav')
   await until(() => views().includes('/nearby'), 'the Nearby tab counted')
@@ -230,7 +266,7 @@ try {
   await page.goto(`${BASE}/abcde#k3y`)
   await until(() => views().includes('/receive'), 'a link counted')
   for (const c of collected) {
-    assert.equal(c.user, undefined, 'no device ID with the statistics')
+    if (c.events.some((e) => e.type === 'pageview')) assert.equal(c.user, undefined, 'no device ID with the page views')
     assert.ok(!c.raw.includes('abcde') && !c.raw.includes('k3y') && !c.raw.includes('#'), c.raw)
   }
   for (const q of inboxAsked) assert.ok(!JSON.stringify(q).includes('abcde'))
@@ -267,6 +303,7 @@ try {
   assert.equal(subscribed[0].subscription.endpoint, 'https://push.example/one')
   assert.match(subscribed[0].user, /^anon-[0-9a-f]{24}$/)
   assert.equal(subscribed[0].platform, 'web')
+  assert.deepEqual(subscribed[0].tags, ['linux'])
   assert.equal(await pusher.$eval('.switch__input[role=switch]', (el) => el.checked), true)
 
   // A push, delivered to the page's service worker as the browser would.
@@ -285,18 +322,27 @@ try {
     delivery: 'd1',
     track: { key: KEY, user: subscribed[0].user },
   }
-  await cdp.send('ServiceWorker.deliverPushMessage', {
-    origin: BASE,
-    registrationId: registration.registrationId,
-    data: JSON.stringify(payload),
-  })
-  const shown = await pusher.waitForFunction(
-    () =>
-      navigator.serviceWorker.ready
-        .then((r) => r.getNotifications())
-        .then((list) => list.find((n) => n.title === 'Back online') && list.map((n) => [n.title, n.body, n.tag])),
-    { polling: 200, timeout: 10_000 },
-  )
+  // A push can reach the worker before it's ready for one, and is then lost
+  // (the browser's own push service would deliver it again): sent again
+  // until it shows. Its tag keeps it to one notification.
+  let shown = null
+  for (let tries = 0; !shown && tries < 4; tries++) {
+    await cdp.send('ServiceWorker.deliverPushMessage', {
+      origin: BASE,
+      registrationId: registration.registrationId,
+      data: JSON.stringify(payload),
+    })
+    shown = await pusher
+      .waitForFunction(
+        () =>
+          navigator.serviceWorker.ready
+            .then((r) => r.getNotifications())
+            .then((list) => list.find((n) => n.title === 'Back online') && list.map((n) => [n.title, n.body, n.tag])),
+        { polling: 200, timeout: 5_000 },
+      )
+      .catch(() => null)
+  }
+  assert.ok(shown, 'the push shown')
   assert.deepEqual(await shown.jsonValue(), [['Back online', 'All is well again.', 'nc-p1']])
   ok('turned on, the browser subscribes, and a push shows as a notification')
 
@@ -306,16 +352,16 @@ try {
   await pusher.close()
   ok('turned off, the service forgets this browser')
 
-  // Turned off in This device: nothing more.
+  // A look chosen is an event, with the device's made-up ID (for crediting
+  // it to an announcement opened shortly before), apart from the page views.
   await page.goto(`${BASE}/#device`)
-  await clickText(page, 'Count my visits')
-  assert.equal(await page.evaluate(() => localStorage.getItem('yourfile.stats')), 'off')
-  const before = views().length
-  await clickText(page, 'About', '.app-nav')
-  await clickText(page, 'Home', '.app-nav')
-  await sleep(2500)
-  assert.equal(views().length, before, 'nothing counted once turned off')
-  ok('turned off, nothing is counted')
+  assert.equal(await page.$('::-p-text(Count my visits)'), null, 'no switch for the statistics')
+  await clickText(page, 'Dark')
+  await until(() => collected.some((c) => c.events.some((e) => e.name === 'appearance: dark')), 'the look counted')
+  const chosen = collected.find((c) => c.events.some((e) => e.name === 'appearance: dark'))
+  assert.match(chosen.user, /^anon-[0-9a-f]{24}$/)
+  assert.deepEqual(chosen.events.map((e) => e.type), ['event'])
+  ok('a look chosen is an event, credited by the device and nothing else')
 
   // A browser that asks not to be tracked is never counted.
   const quiet = await browser.createBrowserContext()
@@ -328,7 +374,9 @@ try {
   await sleep(2500)
   assert.equal(collected.length, counted, 'nothing from a browser that asks not to be tracked')
   await careful.goto(`${BASE}/#device`)
-  await careful.waitForSelector('.switch__input[disabled]')
+  await clickText(careful, 'Dark')
+  await sleep(2500)
+  assert.equal(collected.length, counted, 'nor its events')
   await quiet.close()
   ok('a browser asking not to be tracked is not counted')
 } finally {

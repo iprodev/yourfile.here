@@ -6,18 +6,26 @@
 // nothing about the person (anon-…, kept in this browser), with live updates
 // while the page is open. They show in the app's own design (components/News.tsx).
 //
-// Notifications: when the person turns them on (This device), this browser
-// subscribes with its maker's push service, and the site's service sends
-// announcements through it, so they show while the page is closed too
-// (sw.js shows them).
+// Notifications: this browser subscribes with its maker's push service, and
+// the site's service sends announcements through it, so they show while the
+// page is closed too (sw.js shows them). The first time the site is opened it
+// offers them (offerPush), once; This device turns them on and off after that.
+//
+// Targeting: the inbox and the push subscription say the kind of system the
+// browser runs on (ios, android, windows, macos, linux, chromeos) and whether
+// the site is installed as an app (installed), as tags an announcement can
+// be meant for.
 //
 // Statistics: which part of the app is opened, as a path made here from the
 // tab's name ('/nearby', '/receive'), never the page's address, which can
 // hold a link's code or key, and the site a visitor came from (only its
 // address). No device ID goes with them: the service counts visitors by a
 // hash of the day's address and browser, which it can't trace from one day to
-// the next. Off when the person turns them off (This device), or their
-// browser asks sites not to track it.
+// the next. A few events too (trackEvent): the site installed as an app, a
+// language or a look chosen. They go with the device's made-up ID, which the
+// service uses only to credit them to an announcement opened shortly before
+// (a conversion) and doesn't keep. None of it when the browser asks sites not
+// to track it.
 import { useSyncExternalStore } from 'react'
 import { currentLang } from './i18n'
 
@@ -48,12 +56,20 @@ export interface Notice {
   dismissible: boolean
   /** Whether it's listed under Announcements too. */
   inbox: boolean
-  /** Seconds a toast stays, as the service says; 0: the app's own. */
-  duration: number
-  /** Toasts and banners: at the top rather than the bottom. */
-  top: boolean
+  appearance: NoticeAppearance
   createdAt: number
   state: { seen: boolean; read: boolean; clicked: boolean; dismissed: boolean }
+}
+
+/** How a toast, banner or dialog shows, as the service says (empty for one meant for a list). */
+export interface NoticeAppearance {
+  /** Toasts: top-start, top-center, top-end, bottom-start, bottom-center or bottom-end; banners: top or bottom; dialogs: center, top or bottom. '' for the app's own. */
+  position: string
+  size: 'small' | 'medium' | 'large'
+  /** Seconds it stays (0: until closed; null: a toast's own time, others until closed). A banner or dialog with one is shown once. */
+  duration: number | null
+  /** Seconds before it shows. */
+  delay: number
 }
 
 interface Service {
@@ -65,12 +81,17 @@ interface Snapshot {
   /** Whether the site has announcements at all. */
   on: boolean
   items: Notice[]
+  /** Whether to offer notifications now (the first open). */
+  offering: boolean
 }
 
 const USER_KEY = 'yourfile.notify.user'
-const STATS_KEY = 'yourfile.stats'
 /** What the service was last told with this browser's push subscription. */
 const PUSH_KEY = 'yourfile.push'
+/** That this browser was offered notifications (offerPush). */
+const PUSH_ASKED_KEY = 'yourfile.push.asked'
+/** That the site's install as an app was counted. */
+const INSTALLED_KEY = 'yourfile.installed'
 
 let service: Service | null = null
 let asked = false
@@ -78,8 +99,10 @@ let asked = false
 let absent = false
 let user = ''
 let locale = ''
+let tags: string[] = []
 let items: Notice[] = []
-let snapshot: Snapshot = { on: false, items }
+let offering = false
+let snapshot: Snapshot = { on: false, items, offering }
 const listeners = new Set<() => void>()
 
 let etag = ''
@@ -97,9 +120,10 @@ let statsOn: boolean | null = null
 let pages: { type: 'pageview'; path: string; referrer?: string }[] = []
 let pageTimer: ReturnType<typeof setTimeout> | undefined
 let lastPath = ''
+let happenings: { type: 'event'; name: string; props?: Record<string, string> }[] = []
 
 function emit(): void {
-  snapshot = { on: service !== null, items }
+  snapshot = { on: service !== null, items, offering }
   for (const listener of listeners) listener()
 }
 
@@ -154,10 +178,12 @@ export async function startNews(): Promise<void> {
   } catch {
     absent = true
     pages = []
+    happenings = []
     return
   }
   user = deviceId()
   locale = currentLang()
+  tags = webTags(navigator.userAgent, navigator.maxTouchPoints, installed())
   emit()
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void refreshNews()
@@ -170,9 +196,46 @@ export async function startNews(): Promise<void> {
     flushEvents(true)
     sendPages(true)
   })
+  // Installed as an app: counted once, here or when it opens as one.
+  addEventListener('appinstalled', countInstall)
+  if (installed()) countInstall()
   void refreshNews()
   connect()
   void syncPush()
+  void offerPush()
+}
+
+/** Whether the site runs as an installed app (from the Home Screen, say). */
+function installed(): boolean {
+  return matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
+}
+
+function countInstall(): void {
+  if (stored(INSTALLED_KEY)) return
+  store(INSTALLED_KEY, '1')
+  trackEvent('install: pwa')
+}
+
+/**
+ * The tags announcements can be meant for: the kind of system the browser
+ * runs on, and whether the site is installed as an app. (An iPad asks for
+ * pages as a Mac does; its touch screen tells it apart.)
+ */
+export function webTags(agent: string, touchPoints: number, asApp: boolean): string[] {
+  const system = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && touchPoints > 1)
+    ? 'ios'
+    : /Android/.test(agent)
+      ? 'android'
+      : /CrOS/.test(agent)
+        ? 'chromeos'
+        : /Windows/.test(agent)
+          ? 'windows'
+          : /Macintosh|Mac OS X/.test(agent)
+            ? 'macos'
+            : /Linux|X11/.test(agent)
+              ? 'linux'
+              : ''
+  return [system, asApp ? 'installed' : ''].filter(Boolean)
 }
 
 /** Announcements in another language, when the person picks one. */
@@ -190,7 +253,7 @@ function refreshNews(): Promise<void> {
     again = true
     return fetching
   }
-  const query = new URLSearchParams({ user, platform: 'web', locale, version: __APP_VERSION__ })
+  const query = new URLSearchParams({ user, platform: 'web', locale, version: __APP_VERSION__, tags: tags.join(',') })
   const headers: Record<string, string> = { 'X-App-Key': service.key }
   if (etag) headers['If-None-Match'] = etag
   fetching = fetch(`${service.server}/v1/inbox?${query}`, {
@@ -226,8 +289,13 @@ function apply(data: { items?: unknown; pollAfter?: unknown; analytics?: unknown
   pollAfter = Math.max(5, typeof data.pollAfter === 'number' ? data.pollAfter : 60)
   statsOn = data.analytics === true
   emit()
-  if (statsOn) sendPages()
-  else pages = []
+  if (statsOn) {
+    sendPages()
+    sendHappenings()
+  } else {
+    pages = []
+    happenings = []
+  }
 }
 
 /** One item as the service sent it, checked: null when it isn't one. */
@@ -259,8 +327,7 @@ export function notice(raw: unknown): Notice | null {
     priority: typeof it.priority === 'number' ? it.priority : 0,
     dismissible: it.dismissible !== false,
     inbox: it.inbox === true || display === 'inbox',
-    duration: typeof appearance.duration === 'number' && appearance.duration > 0 ? appearance.duration : 0,
-    top: str(appearance.position).startsWith('top'),
+    appearance: display === 'inbox' ? NO_APPEARANCE : appearanceOf(display, appearance),
     createdAt: Number.isFinite(created) ? created : Date.now(),
     state: {
       seen: state.seen === true,
@@ -268,6 +335,25 @@ export function notice(raw: unknown): Notice | null {
       clicked: state.clicked === true,
       dismissed: state.dismissed === true,
     },
+  }
+}
+
+const NO_APPEARANCE: NoticeAppearance = { position: '', size: 'medium', duration: null, delay: 0 }
+
+const POSITIONS: Record<Exclude<NoticeDisplay, 'inbox'>, string[]> = {
+  toast: ['top-start', 'top-center', 'top-end', 'bottom-start', 'bottom-center', 'bottom-end'],
+  banner: ['top', 'bottom'],
+  modal: ['center', 'top', 'bottom'],
+}
+
+function appearanceOf(display: Exclude<NoticeDisplay, 'inbox'>, raw: Record<string, unknown>): NoticeAppearance {
+  // Up to an hour, as the service allows.
+  const seconds = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(v, 3600) : null)
+  return {
+    position: POSITIONS[display].find((p) => p === raw.position) ?? '',
+    size: raw.size === 'small' || raw.size === 'large' ? raw.size : 'medium',
+    duration: seconds(raw.duration),
+    delay: seconds(raw.delay) ?? 0,
   }
 }
 
@@ -352,18 +438,8 @@ export function doNotTrack(): boolean {
   return n.doNotTrack === '1' || n.globalPrivacyControl === true
 }
 
-/** The person's choice in This device: on unless turned off. */
-export function loadStats(): boolean {
-  return stored(STATS_KEY) !== 'off'
-}
-
-export function saveStats(on: boolean): void {
-  store(STATS_KEY, on ? null : 'off')
-  if (!on) pages = []
-}
-
 function counting(): boolean {
-  return loadStats() && !doNotTrack() && !absent && statsOn !== false
+  return !doNotTrack() && !absent && statsOn !== false
 }
 
 /**
@@ -400,6 +476,7 @@ export function elsewhere(referrer: string): string {
 
 function sendPages(closing = false): void {
   clearTimeout(pageTimer)
+  sendHappenings(closing)
   if (!service || !statsOn || !pages.length) return
   if (!counting()) {
     pages = []
@@ -413,6 +490,44 @@ function sendPages(closing = false): void {
     referrerPolicy: 'no-referrer',
     headers: { 'Content-Type': 'text/plain' },
     body: JSON.stringify({ events: batch }),
+  }).catch(() => {})
+}
+
+/**
+ * Something the person did, for the statistics: the site installed as an app
+ * ('install: pwa'), a language or a look chosen ('language: fa',
+ * 'appearance: dark'). The name says it all, as the service lists events by
+ * name; nothing about what's sent or received is ever one.
+ */
+export function trackEvent(name: string, props?: Record<string, string>): void {
+  if (!counting()) return
+  if (happenings.length >= 50) happenings.shift()
+  happenings.push(props ? { type: 'event', name, props } : { type: 'event', name })
+  if (statsOn) {
+    clearTimeout(pageTimer)
+    pageTimer = setTimeout(() => sendPages(), 1500)
+  }
+}
+
+/**
+ * The events, with this browser's made-up ID: the service looks with it for
+ * an announcement it opened shortly before, to credit them to (a conversion),
+ * and doesn't keep it.
+ */
+function sendHappenings(closing = false): void {
+  if (!service || !statsOn || !happenings.length) return
+  if (!counting()) {
+    happenings = []
+    return
+  }
+  const batch = happenings.splice(0, 50)
+  void fetch(`${service.server}/v1/collect?key=${encodeURIComponent(service.key)}`, {
+    method: 'POST',
+    keepalive: closing,
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ user, events: batch }),
   }).catch(() => {})
 }
 
@@ -477,7 +592,7 @@ export function keyBytes(text: string): Uint8Array<ArrayBuffer> {
 
 /** Who and what the service was last told: told again when any of it changes, and once a day. */
 function pushSignature(): string {
-  return [user, locale, __APP_VERSION__, new Date().toISOString().slice(0, 10)].join('|')
+  return [user, locale, __APP_VERSION__, tags.join(','), new Date().toISOString().slice(0, 10)].join('|')
 }
 
 async function tellService(sub: PushSubscription): Promise<void> {
@@ -487,7 +602,7 @@ async function tellService(sub: PushSubscription): Promise<void> {
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
     headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ user, type: 'webpush', subscription: sub.toJSON(), platform: 'web', locale, version: __APP_VERSION__ }),
+    body: JSON.stringify({ user, type: 'webpush', subscription: sub.toJSON(), platform: 'web', locale, version: __APP_VERSION__, tags }),
   })
   if (!res.ok) throw new Error(`subscriptions: ${res.status}`)
   store(PUSH_KEY, pushSignature())
@@ -550,4 +665,26 @@ async function syncPush(): Promise<void> {
   if (stored(PUSH_KEY) === null || stored(PUSH_KEY) === pushSignature()) return
   const sub = await subscription()
   if (sub) await tellService(sub).catch(() => {})
+}
+
+/**
+ * The first time the site is opened, it offers notifications (News.tsx shows
+ * the offer): where the browser can have them, the service sends them, and
+ * the browser hasn't been asked before. Browsers ask for leave only after a
+ * tap or click, so the offer's button is what asks. Once per browser: after
+ * that, This device turns them on and off.
+ */
+async function offerPush(): Promise<void> {
+  if (!pushSupported() || stored(PUSH_ASKED_KEY) || Notification.permission !== 'default') return
+  if ((await webPushKey()) === null || stored(PUSH_ASKED_KEY)) return
+  offering = true
+  emit()
+}
+
+/** The offer answered: notifications turned on (the browser asks), or not now. Never offered again. */
+export async function answerPushOffer(on: boolean): Promise<PushState | 'failed'> {
+  store(PUSH_ASKED_KEY, '1')
+  offering = false
+  emit()
+  return on ? turnPushOn() : 'off'
 }

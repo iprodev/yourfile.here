@@ -131,6 +131,7 @@ class _DevicePageState extends State<DevicePage> {
   }
 
   Future<void> _look(String look) async {
+    NewsScope.read(context)?.event('appearance: $look');
     setState(() => _appearance = look);
     appearance.value = themeModeOf(look);
     await Services.of(context).device.setAppearance(look);
@@ -313,15 +314,6 @@ class _DevicePageState extends State<DevicePage> {
             PushNote.failed => t('Notifications couldn’t be turned on. Try again later.'),
             null => t('New ones show as notifications, even with the app closed. Google’s push service delivers them.'),
           }, style: hint),
-        ],
-        // The site's statistics, when it has a service for them (news.dart).
-        if (NewsScope.of(context) case final news? when news.on) ...[
-          const SizedBox(height: 22),
-          Text(t('Statistics'), style: heading),
-          const SizedBox(height: 10),
-          _Toggle(value: news.stats, onChanged: news.setStats, title: t('Count my visits')),
-          const SizedBox(height: 8),
-          Text(t('Which parts of the app are opened, without saying who you are. What you send is never part of it.'), style: hint),
         ],
         const SizedBox(height: 22),
         Text(t('Advanced'), style: heading),
@@ -608,6 +600,7 @@ class _LanguageSheetState extends State<LanguageSheet> {
   }
 
   Future<void> _choose(String? code) async {
+    NewsScope.read(context)?.event('language: ${code ?? 'auto'}');
     final device = Services.of(context).device;
     setState(() => _chosen = code);
     await device.chooseLanguage(code);

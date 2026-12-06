@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:yourfile/src/app.dart' show appVersion;
 import 'package:yourfile/src/device.dart' show Incoming;
 import 'package:yourfile/src/news.dart';
 
@@ -51,7 +52,7 @@ void main() {
     }
   });
 
-  testWidgets('announcements: banners, a toast, and the statistics', (tester) async {
+  testWidgets('announcements: banners, a toast, and the statistics with their events', (tester) async {
     final asked = <Uri>[];
     final events = <Map<String, Object?>>[];
     final collected = <Map<String, Object?>>[];
@@ -82,9 +83,15 @@ void main() {
     });
     final device = FakeDevice()
       ..notify = NotifyService(Uri.parse('https://notify.example.com'), 'pk_ExampleExampleExample1')
-      ..newsHttp = service;
+      ..newsHttp = service
+      ..previous = '0.16.0';
     List<String> did() => [for (final e in events) '${e['id']} ${e['type']}'];
-    List<Object?> views() => [for (final c in collected) for (final e in c['events'] as List) (e as Map)['path']];
+    List<Object?> views() => [
+      for (final c in collected)
+        for (final e in c['events'] as List)
+          if ((e as Map)['type'] == 'pageview') e['path'],
+    ];
+    List<Map<String, Object?>> happened() => [for (final c in collected) if (c['user'] != null) c];
 
     await pumpApp(tester, backend: FakeBackend(), device: device);
     await tester.pump(const Duration(milliseconds: 100));
@@ -103,10 +110,15 @@ void main() {
     expect(did(), contains('t1 seen'));
     await shot(tester, 'news');
 
-    // The statistics: the section's name, no device ID.
+    // The statistics: the section's name, no device ID; the new version an
+    // event, with the made-up ID for crediting it, apart from the views.
     await tester.pump(const Duration(seconds: 3));
     expect(views(), ['/']);
-    expect(collected.first.containsKey('user'), isFalse);
+    expect(collected.where((c) => (c['events'] as List).any((e) => (e as Map)['type'] == 'pageview')).single.containsKey('user'), isFalse);
+    expect(happened().single['user'], 'anon-0123456789abcdef01234567');
+    expect(happened().single['events'], [
+      {'type': 'event', 'name': 'update: $appVersion', 'props': {'from': '0.16.0'}},
+    ]);
 
     // The toast goes by itself.
     await tester.pump(const Duration(seconds: 4));
@@ -133,21 +145,82 @@ void main() {
     expect(find.text('Version 9.9 is out'), findsNothing);
     expect(did(), contains('i1 dismiss'));
 
-    // This device counts as a section of its own, and has the switch; off, nothing more is counted.
+    // This device counts as a section of its own; a look chosen is an event. No switch for the statistics.
     await tester.tap(find.text('This device'));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 3));
     expect(views(), ['/', '/device']);
-    await tester.scrollUntilVisible(find.text('Count my visits'), 200, scrollable: find.byType(Scrollable).first);
-    await tester.ensureVisible(find.text('Count my visits'));
+    await tester.tap(find.text('Dark'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Count my visits'));
-    await tester.pumpAndSettle();
-    expect(device.stats, isFalse);
-    // (Around you's radar keeps moving: no settling.)
-    await tester.tap(find.text('Around you'));
-    await tester.pump(const Duration(seconds: 4));
-    expect(views(), ['/', '/device'], reason: 'turned off');
+    await tester.pump(const Duration(seconds: 3));
+    expect(happened().last['events'], [
+      {'type': 'event', 'name': 'appearance: dark'},
+    ]);
+    await tester.scrollUntilVisible(find.text('Advanced'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Count my visits'), findsNothing);
+    expect(find.text('Statistics'), findsNothing);
+  });
+
+  testWidgets('where, how large, how late and how long each shows; the first start', (tester) async {
+    final events = <String>[];
+    final collected = <Map<String, Object?>>[];
+    Uri? asked;
+    final items = [
+      item('bb', 'banner', 'Down below', {'appearance': {'position': 'bottom', 'size': 'small'}}),
+      item('bt', 'banner', 'Just a moment', {'appearance': {'duration': 2}}),
+      item('td', 'toast', 'A little later', {'appearance': {'position': 'top-start', 'delay': 2, 'duration': 0}}),
+    ];
+    final service = MockClient((request) async {
+      switch (request.url.path) {
+        case '/v1/inbox':
+          asked = request.url;
+          return http.Response(jsonEncode({'items': items, 'pollAfter': 60, 'analytics': true}), 200, headers: {'content-type': 'application/json'});
+        case '/v1/inbox/events':
+          for (final e in (jsonDecode(request.body) as Map)['events'] as List) {
+            events.add('${(e as Map)['id']} ${e['type']}');
+          }
+          return http.Response('{}', 202);
+        case '/v1/collect':
+          collected.add(Map<String, Object?>.from(jsonDecode(request.body) as Map));
+          return http.Response('{"accepted":1}', 202);
+      }
+      return http.Response('{}', 202);
+    });
+    final device = FakeDevice()
+      ..notify = NotifyService(Uri.parse('https://notify.example.com'), 'pk_ExampleExampleExample1')
+      ..newsHttp = service
+      ..previous = null
+      ..tv = true;
+    await pumpApp(tester, backend: FakeBackend(), device: device);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+
+    // A TV says so, as a tag.
+    expect(asked?.queryParameters['tags'], 'tv');
+    final height = tester.view.physicalSize.height / tester.view.devicePixelRatio;
+
+    // The small banner at the bottom; the one for two seconds; the toast not yet.
+    expect(tester.getCenter(find.text('Down below')).dy, greaterThan(height / 2));
+    expect(find.text('Just a moment'), findsOneWidget);
+    expect(find.text('A little later'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 2100));
+    await tester.pump();
+
+    // Two seconds on: the toast, at the top; the timed banner gone, not closed.
+    expect(find.text('A little later'), findsOneWidget);
+    expect(tester.getCenter(find.text('A little later')).dy, lessThan(height / 2));
+    expect(find.text('Just a moment'), findsNothing);
+    expect(events, isNot(contains('bt dismiss')));
+    expect(events, contains('bt seen'));
+
+    // A toast with no time stays.
+    await tester.pump(const Duration(seconds: 10));
+    expect(find.text('A little later'), findsOneWidget);
+
+    // The first start ever is an event.
+    expect([for (final c in collected) if (c['user'] != null) ...c['events'] as List], [
+      {'type': 'event', 'name': 'install: app'},
+    ]);
   });
 
   testWidgets('as notifications: the token with the service, the switch, and one tapped', (tester) async {
@@ -242,7 +315,7 @@ void main() {
     expect(device.pushCalls, isEmpty, reason: 'the service has no Firebase credentials');
     await tester.tap(find.text('This device'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Count my visits'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(find.text('Advanced'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Show them as notifications'), findsNothing);
   });
 

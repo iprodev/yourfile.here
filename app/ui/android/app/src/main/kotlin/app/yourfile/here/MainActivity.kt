@@ -63,7 +63,8 @@ import kotlin.concurrent.thread
  *   come back, or why there is none.
  * - push, pushAllow, pushToken, pushOff: the site's announcements as
  *   notifications (Push.kt): whether this build and device can have them and
- *   Android lets the app show them; asking for that; the token they're sent
+ *   Android lets the app show them; asking for that (Android 13 and later ask
+ *   once by themselves, the first time the app opens); the token they're sent
  *   to, with their channel named in the person's language; none any more. One
  *   tapped comes as what the app was opened with (news).
  */
@@ -216,6 +217,16 @@ class MainActivity : FlutterActivity() {
         }
         // Not when Android brings the screen back with an intent it already delivered.
         if (savedInstanceState == null) read(intent)
+        // The first time the app opens, Android 13 and later ask whether it
+        // may show notifications (announcements, a transfer under way): once.
+        // Not on a TV, which has nowhere to show them.
+        if (savedInstanceState == null && Build.VERSION.SDK_INT >= 33 && !askedToNotifyBefore() && !tv() &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askedToNotify = true
+            noteAskedToNotify()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY)
+        }
     }
 
     override fun onDestroy() {
