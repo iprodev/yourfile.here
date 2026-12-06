@@ -268,6 +268,13 @@ function PrivacyPage({ onOpen }: PageProps) {
         it stays connected to the service, so that a new announcement shows at once.
       </p>
       <p>
+        If you turn on Show them as notifications in This device, your browser subscribes to them with its own push
+        service (Google’s for Chrome, Apple’s for Safari, Mozilla’s for Firefox) and gives our notification service the
+        subscription’s address and keys, which it keeps under your device’s made-up ID until you turn them off. New
+        announcements then go through that push service, encrypted, and your browser shows them, even with the page
+        closed.
+      </p>
+      <p>
         The same service counts visits: which part of the app is opened, by its name (like Nearby, never the page’s
         address, so never a link’s code or key), the site you came from (its address only), and, worked out from the
         connection, your country and the kind of browser, system and device. Your device’s ID doesn’t go with these, and

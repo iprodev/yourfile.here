@@ -6,6 +6,11 @@
 // nothing about the person (anon-…, kept in this browser), with live updates
 // while the page is open. They show in the app's own design (components/News.tsx).
 //
+// Notifications: when the person turns them on (This device), this browser
+// subscribes with its maker's push service, and the site's service sends
+// announcements through it, so they show while the page is closed too
+// (sw.js shows them).
+//
 // Statistics: which part of the app is opened, as a path made here from the
 // tab's name ('/nearby', '/receive'), never the page's address, which can
 // hold a link's code or key, and the site a visitor came from (only its
@@ -64,6 +69,8 @@ interface Snapshot {
 
 const USER_KEY = 'yourfile.notify.user'
 const STATS_KEY = 'yourfile.stats'
+/** What the service was last told with this browser's push subscription. */
+const PUSH_KEY = 'yourfile.push'
 
 let service: Service | null = null
 let asked = false
@@ -165,6 +172,7 @@ export async function startNews(): Promise<void> {
   })
   void refreshNews()
   connect()
+  void syncPush()
 }
 
 /** Announcements in another language, when the person picks one. */
@@ -173,6 +181,7 @@ export function setNewsLocale(next: string): void {
   locale = next
   etag = ''
   void refreshNews()
+  void syncPush()
 }
 
 function refreshNews(): Promise<void> {
@@ -419,4 +428,140 @@ function sendPages(closing = false): void {
     headers: { 'Content-Type': 'text/plain' },
     body: JSON.stringify({ events: batch }),
   }).catch(() => {})
+}
+
+// ---- Notifications (web push) ----
+
+/** Whether this browser can get notifications from a closed page at all. */
+export function pushSupported(): boolean {
+  return window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+}
+
+let pushOffer: Promise<string | null> | null = null
+
+/** The service's key for web push, when it sends them: null when it doesn't. */
+export function webPushKey(): Promise<string | null> {
+  if (!service) return Promise.resolve(null)
+  const { server, key } = service
+  pushOffer ??= fetch(`${server}/v1/push/config?key=${encodeURIComponent(key)}`, {
+    credentials: 'omit',
+    cache: 'no-store',
+    referrerPolicy: 'no-referrer',
+  })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((body: { webPush?: { enabled?: unknown; publicKey?: unknown } } | null) =>
+      body?.webPush?.enabled === true && typeof body.webPush.publicKey === 'string' ? body.webPush.publicKey : null,
+    )
+    .catch(() => {
+      pushOffer = null
+      return null
+    })
+  return pushOffer
+}
+
+/** The app's service worker, once it's running; null without one. */
+async function worker(): Promise<ServiceWorkerRegistration | null> {
+  const reg = await navigator.serviceWorker.getRegistration('/')
+  if (!reg) return null
+  if (reg.active) return reg
+  return Promise.race([navigator.serviceWorker.ready, new Promise<null>((resolve) => setTimeout(() => resolve(null), 10_000))])
+}
+
+async function subscription(): Promise<PushSubscription | null> {
+  try {
+    return (await (await worker())?.pushManager.getSubscription()) ?? null
+  } catch {
+    return null
+  }
+}
+
+export type PushState = 'on' | 'off' | 'denied'
+
+export async function pushState(): Promise<PushState> {
+  if (!pushSupported()) return 'off'
+  if (Notification.permission === 'denied') return 'denied'
+  return Notification.permission === 'granted' && (await subscription()) ? 'on' : 'off'
+}
+
+/** A key as the service gives it (base64url), as bytes. */
+export function keyBytes(text: string): Uint8Array<ArrayBuffer> {
+  const raw = atob(text.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((text.length + 3) % 4))
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0))
+}
+
+/** Who and what the service was last told: told again when any of it changes, and once a day. */
+function pushSignature(): string {
+  return [user, locale, __APP_VERSION__, new Date().toISOString().slice(0, 10)].join('|')
+}
+
+async function tellService(sub: PushSubscription): Promise<void> {
+  if (!service) throw new Error('no service')
+  const res = await fetch(`${service.server}/v1/push/subscriptions?key=${encodeURIComponent(service.key)}`, {
+    method: 'POST',
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ user, type: 'webpush', subscription: sub.toJSON(), platform: 'web', locale, version: __APP_VERSION__ }),
+  })
+  if (!res.ok) throw new Error(`subscriptions: ${res.status}`)
+  store(PUSH_KEY, pushSignature())
+}
+
+/**
+ * Turns notifications on, from a tap or click (browsers ask for permission
+ * only then): asks, subscribes this browser, and tells the service.
+ */
+export async function turnPushOn(): Promise<PushState | 'failed'> {
+  if (!pushSupported() || !service) return 'failed'
+  const permission = await Notification.requestPermission()
+  if (permission === 'denied') return 'denied'
+  if (permission !== 'granted') return 'off'
+  try {
+    const [publicKey, reg] = await Promise.all([webPushKey(), worker()])
+    if (!publicKey || !reg) return 'failed'
+    const key = keyBytes(publicKey)
+    let sub = await reg.pushManager.getSubscription()
+    const had = sub?.options.applicationServerKey
+    if (sub && had && !sameBytes(new Uint8Array(had), key)) {
+      // Made for another key: of no use to this service.
+      await sub.unsubscribe()
+      sub = null
+    }
+    sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
+    await tellService(sub)
+    return 'on'
+  } catch {
+    return 'failed'
+  }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i])
+}
+
+/** Turns notifications off: the service forgets this browser, and the browser its subscription. */
+export async function turnPushOff(): Promise<void> {
+  store(PUSH_KEY, null)
+  const sub = await subscription()
+  if (!sub) return
+  if (service) {
+    await fetch(`${service.server}/v1/push/unsubscribe?key=${encodeURIComponent(service.key)}`, {
+      method: 'POST',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ type: 'webpush', endpoint: sub.endpoint }),
+    }).catch(() => {
+      // The service drops it the next time it can't deliver.
+    })
+  }
+  await sub.unsubscribe().catch(() => {})
+}
+
+/** A subscription the browser renewed by itself, or a new language: the service hears it again. */
+async function syncPush(): Promise<void> {
+  if (!service || !pushSupported() || Notification.permission !== 'granted') return
+  if (stored(PUSH_KEY) === null || stored(PUSH_KEY) === pushSignature()) return
+  const sub = await subscription()
+  if (sub) await tellService(sub).catch(() => {})
 }

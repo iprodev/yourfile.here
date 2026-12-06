@@ -5,7 +5,7 @@
 import './setup'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { elsewhere, notice, safeHref } from '../src/lib/notify'
+import { elsewhere, keyBytes, notice, safeHref } from '../src/lib/notify'
 
 ;(globalThis as { location?: unknown }).location = new URL('https://yourfile.here/#nearby')
 
@@ -79,4 +79,11 @@ test('where a visitor came from: the other site’s address alone', () => {
   assert.equal(elsewhere('https://yourfile.here/abcde'), '', 'this site')
   assert.equal(elsewhere(''), '')
   assert.equal(elsewhere('android-app://com.example'), '')
+})
+
+test('the service’s push key, from base64url to bytes', () => {
+  const bytes = Uint8Array.from({ length: 65 }, (_, i) => (i * 37 + 4) % 256)
+  const text = Buffer.from(bytes).toString('base64url')
+  assert.ok(!text.includes('=') && !text.includes('+') && !text.includes('/'))
+  assert.deepEqual(Array.from(keyBytes(text)), Array.from(bytes))
 })

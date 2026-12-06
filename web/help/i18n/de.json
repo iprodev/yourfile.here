@@ -233,5 +233,6 @@
  "x6fdv0": "Der Name deines Geräts, die gekoppelten Geräte, deine Einstellungen und dein Verlauf bleiben auf deinem Gerät und nirgends sonst. Keine Konten, keine Werbung.",
  "1f4wrfd": "Ankündigungen und Statistik",
  "byvh4x": "Neuigkeiten zum Dienst, etwa eine neue Version oder Arbeiten am Server, können in der App und unter der Glocke oben erscheinen. Um sie zu bekommen, fragt die App unseren Benachrichtigungsdienst mit einer ausgedachten Kennung für dein Gerät, die nichts über dich verrät.",
- "fz2xg8": "Der Dienst zählt außerdem, welche Teile der App geöffnet werden und von welcher Website Besucher kommen, ohne zu wissen, wer sie sind. Deine Dateien, deine Links und was du sendest, sind nie dabei. Um das zu beenden, schalte {setting} in {device} aus. Ein Browser, der Websites bittet, ihn nicht zu verfolgen, wird nie gezählt."
+ "fz2xg8": "Der Dienst zählt außerdem, welche Teile der App geöffnet werden und von welcher Website Besucher kommen, ohne zu wissen, wer sie sind. Deine Dateien, deine Links und was du sendest, sind nie dabei. Um das zu beenden, schalte {setting} in {device} aus. Ein Browser, der Websites bittet, ihn nicht zu verfolgen, wird nie gezählt.",
+ "1bhjhos": "Wenn du {setting} in {device} einschaltest, kommen neue als Benachrichtigungen, auch wenn die Seite geschlossen ist. Der Push-Dienst deines Browsers stellt sie zu: der von Google, Apple oder Mozilla zum Beispiel."
 }

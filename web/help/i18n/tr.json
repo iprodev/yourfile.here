@@ -233,5 +233,6 @@
  "x6fdv0": "Cihazınızın adı, eşleştiğiniz cihazlar, ayarlarınız ve geçmişiniz cihazınızda tutulur, başka hiçbir yerde değil. Hesap ya da reklam yoktur.",
  "1f4wrfd": "Duyurular ve istatistikler",
  "byvh4x": "Hizmetle ilgili haberler, örneğin yeni bir sürüm ya da sunucudaki bir çalışma, uygulamada ve üstteki zilin altında görünebilir. Bunları almak için uygulama, bildirim hizmetimize cihazınız için uydurulmuş, sizin hakkınızda hiçbir şey söylemeyen bir kimlikle sorar.",
- "fz2xg8": "Hizmet ayrıca uygulamanın hangi bölümlerinin açıldığını ve ziyaretçilerin hangi siteden geldiğini, kim olduklarını bilmeden sayar. Dosyalarınız, bağlantılarınız ve gönderdikleriniz asla buna dahil değildir. Durdurmak için {device} bölümünde {setting} seçeneğini kapatın. Sitelerden kendisini izlememelerini isteyen bir tarayıcı asla sayılmaz."
+ "fz2xg8": "Hizmet ayrıca uygulamanın hangi bölümlerinin açıldığını ve ziyaretçilerin hangi siteden geldiğini, kim olduklarını bilmeden sayar. Dosyalarınız, bağlantılarınız ve gönderdikleriniz asla buna dahil değildir. Durdurmak için {device} bölümünde {setting} seçeneğini kapatın. Sitelerden kendisini izlememelerini isteyen bir tarayıcı asla sayılmaz.",
+ "1bhjhos": "{device} bölümünde {setting} seçeneğini açarsanız yeniler, sayfa kapalıyken bile bildirim olarak gelir. Onları tarayıcınızın kendi anlık bildirim hizmeti iletir: örneğin Google'ınki, Apple'ınki ya da Mozilla'nınki."
 }

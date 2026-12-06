@@ -1,5 +1,6 @@
-// Service worker: lets the app install, open without a network, and receive
-// files from the system share menu. It never touches signaling (/ws), the
+// Service worker: lets the app install, open without a network, receive
+// files from the system share menu, and show the site's announcements as
+// notifications once they're turned on. It never touches signaling (/ws), the
 // API, health checks or version.json, so those always reach the live server.
 //
 // This file is a template: the build (vite.config.ts) fills in the version,
@@ -132,4 +133,93 @@ async function receiveShare(request) {
   }
   await cache.put('/__share/index.json', new Response(JSON.stringify({ files: index, text })))
   return Response.redirect('/?shared=1', 303)
+}
+
+// Announcements as notifications, once the person turned them on (This
+// device; src/lib/notify.ts): the site's NotifyCenter sends them through this
+// browser's push service, and they show here, the page open or not. Anything
+// else pushed is left alone.
+self.addEventListener('push', (event) => {
+  let data = null
+  try {
+    data = event.data ? event.data.json() : null
+  } catch {
+    data = null
+  }
+  if (!data || data.nc !== 1) return
+  const options = {
+    body: typeof data.body === 'string' ? data.body : '',
+    dir: data.dir === 'rtl' || data.dir === 'ltr' ? data.dir : 'auto',
+    lang: typeof data.lang === 'string' ? data.lang : '',
+    tag: `nc-${data.id}`,
+    data,
+    icon: '/icons/icon-192.png',
+    requireInteraction: data.display === 'modal' || data.level === 'error',
+    timestamp: Date.now(),
+  }
+  if (typeof data.image === 'string' && data.image.startsWith('https://')) options.image = data.image
+  if (Array.isArray(data.actions) && data.actions.length) {
+    options.actions = data.actions.slice(0, 2).map((a, i) => ({ action: `nc-${i}`, title: String(a?.label ?? '') }))
+  }
+  event.waitUntil(self.registration.showNotification(String(data.title || 'yourfile.here'), options))
+})
+
+self.addEventListener('notificationclick', (event) => {
+  const data = event.notification.data
+  if (!data || data.nc !== 1) return
+  event.notification.close()
+  let url = data.url
+  const pressed = /^nc-(\d+)$/.exec(event.action || '')
+  if (pressed && data.actions?.[Number(pressed[1])]?.url) url = data.actions[Number(pressed[1])].url
+  event.waitUntil(Promise.all([reportOpened(data), focusOrOpen(webAddress(url) ?? self.registration.scope)]))
+})
+
+/** A link it may open: a web address, or a page of this site; never javascript: and the like. */
+function webAddress(url) {
+  if (typeof url !== 'string' || !url.trim()) return null
+  try {
+    const u = new URL(url, self.location.origin)
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null
+  } catch {
+    return null
+  }
+}
+
+/** The page it leads to: brought to the front if it's open, opened if not. */
+async function focusOrOpen(url) {
+  const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  const same = open.find((c) => c.url === url && 'focus' in c)
+  if (same) return same.focus()
+  return self.clients.openWindow ? self.clients.openWindow(url) : null
+}
+
+/** Tells the service it was opened (for the announcement's own count), with what it came with. */
+async function reportOpened(data) {
+  let service = null
+  try {
+    const res = await fetch('/api/notify', { cache: 'no-store' })
+    service = res.status === 200 ? await res.json() : null
+  } catch {
+    service = null
+  }
+  if (!service || typeof service.server !== 'string' || typeof service.key !== 'string') return
+  const post = (path, body) =>
+    fetch(`${service.server}${path}`, {
+      method: 'POST',
+      credentials: 'omit',
+      keepalive: true,
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify(body),
+    }).catch(() => {})
+  const track = data.track
+  await Promise.all([
+    track && track.key === service.key && track.user && data.id
+      ? post(`/v1/inbox/events?key=${encodeURIComponent(service.key)}`, {
+          user: track.user,
+          userHash: track.hash || undefined,
+          events: [{ id: data.id, type: 'click' }],
+        })
+      : null,
+    data.delivery ? post('/v1/push/opened', { delivery: data.delivery }) : null,
+  ])
 }

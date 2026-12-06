@@ -2,7 +2,18 @@ import { useEffect, useState } from 'react'
 import { asciiDigits, isolate } from '../lib/bytes'
 import { canVibrate, chime, loadSounds, saveSounds } from '../lib/chime'
 import { LANGUAGES, type Lang, chooseLang, chosenLang, detectLang, msg, t, useLang } from '../lib/i18n'
-import { doNotTrack, loadStats, saveStats, useNews } from '../lib/notify'
+import {
+  type PushState,
+  doNotTrack,
+  loadStats,
+  pushState,
+  pushSupported,
+  saveStats,
+  turnPushOff,
+  turnPushOn,
+  useNews,
+  webPushKey,
+} from '../lib/notify'
 import { useInstall } from '../lib/pwa'
 import { type ThemePref, useThemePref } from '../lib/theme'
 import type { Nearby } from '../pages/useNearby'
@@ -266,6 +277,7 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
         {nearby.roomError && <p className="notice notice--alert">{t(nearby.roomError)}</p>}
       </section>
 
+      <PushSection />
       <StatsSection />
 
       <section className="panel-section">
@@ -298,6 +310,62 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
 
       <OwnRelaySection />
     </div>
+  )
+}
+
+/** The site's announcements as notifications, where its service sends them and the browser can show them. */
+function PushSection() {
+  const { on: offered } = useNews()
+  const { state: install } = useInstall()
+  const [sent, setSent] = useState<boolean | null>(null)
+  const [state, setState] = useState<PushState | 'failed' | 'busy'>('off')
+  useEffect(() => {
+    if (!offered) return
+    let live = true
+    void webPushKey().then((key) => live && setSent(key !== null))
+    if (pushSupported()) void pushState().then((now) => live && setState(now))
+    return () => {
+      live = false
+    }
+  }, [offered])
+  if (!offered || !sent) return null
+  // On iPhone and iPad, only the app on the Home Screen can have them.
+  if (!pushSupported()) {
+    if (install !== 'ios') return null
+    return (
+      <section className="panel-section">
+        <h2 className="panel-section__title">{t('Announcements')}</h2>
+        <p className="muted">{t('To get them as notifications on iPhone and iPad, add the app to your Home Screen and turn them on there.')}</p>
+      </section>
+    )
+  }
+  return (
+    <section className="panel-section">
+      <h2 className="panel-section__title">{t('Announcements')}</h2>
+      <label className="switch">
+        <input
+          className="switch__input"
+          type="checkbox"
+          role="switch"
+          checked={state === 'on'}
+          disabled={state === 'busy'}
+          onChange={(e) => {
+            const wanted = e.target.checked
+            setState('busy')
+            void (wanted ? turnPushOn() : turnPushOff().then(() => 'off' as const)).then(setState)
+          }}
+        />
+        <span className="switch__track" aria-hidden="true" />
+        <span className="switch__label">{t('Show them as notifications')}</span>
+      </label>
+      <p className="muted">
+        {state === 'denied'
+          ? t('Notifications are blocked for this site. Allow them in your browser’s settings, then turn this on.')
+          : state === 'failed'
+            ? t('Notifications couldn’t be turned on. Try again later.')
+            : t('New ones show as notifications, even with this page closed. Your browser’s own push service delivers them.')}
+      </p>
+    </section>
   )
 }
 

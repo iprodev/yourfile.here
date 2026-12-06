@@ -41,6 +41,12 @@ export const privacy: HelpPage = {
           {t('News about the service, such as a new version or work on the server, can show in the app, and under the bell at the top. To get it, the app asks our notification service with a made-up ID for your device, which says nothing about you.')}
         </p>
         <p>
+          {tx('If you turn on {setting} in {device}, new ones come as notifications, even with the page closed. Your browser’s own push service delivers them: Google’s, Apple’s or Mozilla’s, for example.', {
+            setting: <Ui>{t('Show them as notifications')}</Ui>,
+            device: <Ui>{t('This device')}</Ui>,
+          })}
+        </p>
+        <p>
           {tx('The service also counts which parts of the app are opened, and which site visitors come from, without knowing who they are. Your files, your links and what you send are never part of it. To stop it, turn off {setting} in {device}. A browser that asks sites not to track it is never counted.', {
             setting: <Ui>{t('Count my visits')}</Ui>,
             device: <Ui>{t('This device')}</Ui>,

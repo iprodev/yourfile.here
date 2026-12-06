@@ -233,5 +233,6 @@
  "x6fdv0": "El nombre de tu dispositivo, los dispositivos con los que te vinculaste, tu configuración y tu historial se guardan en tu dispositivo, y en ningún otro sitio. Sin cuentas y sin anuncios.",
  "1f4wrfd": "Avisos y estadísticas",
  "byvh4x": "Las novedades del servicio, como una versión nueva o trabajos en el servidor, pueden aparecer en la app y bajo la campana de arriba. Para recibirlas, la app consulta nuestro servicio de notificaciones con un identificador inventado para tu dispositivo, que no dice nada de ti.",
- "fz2xg8": "El servicio también cuenta qué partes de la app se abren y de qué sitio vienen los visitantes, sin saber quiénes son. Tus archivos, tus enlaces y lo que envías nunca forman parte de ello. Para detenerlo, desactiva {setting} en {device}. Un navegador que pide a los sitios que no lo rastreen nunca se cuenta."
+ "fz2xg8": "El servicio también cuenta qué partes de la app se abren y de qué sitio vienen los visitantes, sin saber quiénes son. Tus archivos, tus enlaces y lo que envías nunca forman parte de ello. Para detenerlo, desactiva {setting} en {device}. Un navegador que pide a los sitios que no lo rastreen nunca se cuenta.",
+ "1bhjhos": "Si activas {setting} en {device}, los nuevos llegan como notificaciones, incluso con la página cerrada. Los entrega el servicio push de tu propio navegador: el de Google, el de Apple o el de Mozilla, por ejemplo."
 }

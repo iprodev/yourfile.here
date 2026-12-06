@@ -532,5 +532,10 @@
  "1d3ywba": "Compter mes visites",
  "9s6hs1": "Votre navigateur demande aux sites de ne pas le pister : rien n’est donc compté.",
  "t5ls45": "Quelles parties de l’app sont ouvertes et d’où viennent les visiteurs, sans dire qui vous êtes. Ce que vous envoyez n’en fait jamais partie.",
- "1lzydwk": "Quelles parties de l’app sont ouvertes, sans dire qui vous êtes. Ce que vous envoyez n’en fait jamais partie."
+ "1lzydwk": "Quelles parties de l’app sont ouvertes, sans dire qui vous êtes. Ce que vous envoyez n’en fait jamais partie.",
+ "dk2vw6": "Les afficher en notifications",
+ "fk3ed2": "Pour les recevoir en notifications sur iPhone et iPad, ajoutez l’app à votre écran d’accueil et activez-les depuis celle-ci.",
+ "hcl54e": "Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages de votre navigateur, puis activez ceci.",
+ "1bbyzjc": "Les notifications n’ont pas pu être activées. Réessayez plus tard.",
+ "8ebyt6": "Les nouvelles s’affichent en notifications, même avec cette page fermée. C’est le service push de votre navigateur qui les livre."
 }

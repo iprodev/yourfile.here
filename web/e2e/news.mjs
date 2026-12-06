@@ -11,6 +11,7 @@
 //   node e2e/news.mjs
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { generateKeyPairSync } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
@@ -79,7 +80,15 @@ const stateOf = (user, id) => {
 const inboxAsked = []
 const events = []
 const collected = []
+const subscribed = []
+const unsubscribed = []
+const opened = []
 const streams = new Set()
+// The service's key for web push: a P-256 public key, raw, in base64url.
+const vapid = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  .publicKey.export({ format: 'der', type: 'spki' })
+  .subarray(-65)
+  .toString('base64url')
 
 const service = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x')
@@ -122,6 +131,22 @@ const service = createServer(async (req, res) => {
   if (url.pathname === '/v1/inbox/read-all') {
     events.push({ type: 'read-all' })
     for (const it of items) if (it.inbox) Object.assign(stateOf(sent.user, it.id), { seen: true, read: true })
+    return res.writeHead(202).end('{}')
+  }
+  if (url.pathname === '/v1/push/config') {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    return res.end(JSON.stringify({ webPush: { enabled: true, publicKey: vapid }, fcm: { enabled: false }, telegram: { enabled: false } }))
+  }
+  if (url.pathname === '/v1/push/subscriptions') {
+    subscribed.push(sent)
+    return res.writeHead(201).end('{}')
+  }
+  if (url.pathname === '/v1/push/unsubscribe') {
+    unsubscribed.push(sent)
+    return res.writeHead(202).end('{}')
+  }
+  if (url.pathname === '/v1/push/opened') {
+    opened.push(sent)
     return res.writeHead(202).end('{}')
   }
   if (url.pathname === '/v1/collect') {
@@ -217,6 +242,76 @@ try {
   }
   for (const q of inboxAsked) assert.ok(!JSON.stringify(q).includes('abcde'))
   ok('statistics name the tab, never a link or the device')
+
+  // Notifications: turned on from This device, the browser subscribes and the
+  // service hears of it; a push shows as a notification, even with no page
+  // open; turned off, the service forgets the browser. (The browser's own push
+  // service isn't reachable from a test: subscribing is stood in for.)
+  const pusher = await newPage(browser)
+  await browser.defaultBrowserContext().overridePermissions(BASE, ['notifications'])
+  await pusher.evaluateOnNewDocument(() => {
+    const sub = {
+      endpoint: 'https://push.example/one',
+      options: { applicationServerKey: null },
+      toJSON: () => ({ endpoint: 'https://push.example/one', keys: { p256dh: 'p', auth: 'a' } }),
+      unsubscribe: async () => {
+        window.subscribedNow = false
+        return true
+      },
+    }
+    PushManager.prototype.getSubscription = async () => (window.subscribedNow ? sub : null)
+    PushManager.prototype.subscribe = async function (options) {
+      sub.options.applicationServerKey = options.applicationServerKey.buffer
+      window.subscribedNow = true
+      return sub
+    }
+  })
+  await pusher.goto(`${BASE}/#device`)
+  await pusher.waitForFunction(() => navigator.serviceWorker.controller || navigator.serviceWorker.ready)
+  await clickText(pusher, 'Show them as notifications')
+  await until(() => subscribed.length === 1, 'the subscription told')
+  assert.equal(subscribed[0].type, 'webpush')
+  assert.equal(subscribed[0].subscription.endpoint, 'https://push.example/one')
+  assert.match(subscribed[0].user, /^anon-[0-9a-f]{24}$/)
+  assert.equal(subscribed[0].platform, 'web')
+  assert.equal(await pusher.$eval('.switch__input[role=switch]', (el) => el.checked), true)
+
+  // A push, delivered to the page's service worker as the browser would.
+  const cdp = await pusher.createCDPSession()
+  const registrations = []
+  cdp.on('ServiceWorker.workerRegistrationUpdated', (e) => registrations.push(...e.registrations))
+  await cdp.send('ServiceWorker.enable')
+  await until(() => registrations.some((r) => r.scopeURL.startsWith(BASE)), 'the service worker seen')
+  const registration = registrations.find((r) => r.scopeURL.startsWith(BASE))
+  const payload = {
+    nc: 1,
+    id: 'p1',
+    title: 'Back online',
+    body: 'All is well again.',
+    url: 'https://example.com/status',
+    delivery: 'd1',
+    track: { key: KEY, user: subscribed[0].user },
+  }
+  await cdp.send('ServiceWorker.deliverPushMessage', {
+    origin: BASE,
+    registrationId: registration.registrationId,
+    data: JSON.stringify(payload),
+  })
+  const shown = await pusher.waitForFunction(
+    () =>
+      navigator.serviceWorker.ready
+        .then((r) => r.getNotifications())
+        .then((list) => list.find((n) => n.title === 'Back online') && list.map((n) => [n.title, n.body, n.tag])),
+    { polling: 200, timeout: 10_000 },
+  )
+  assert.deepEqual(await shown.jsonValue(), [['Back online', 'All is well again.', 'nc-p1']])
+  ok('turned on, the browser subscribes, and a push shows as a notification')
+
+  await clickText(pusher, 'Show them as notifications')
+  await until(() => unsubscribed.length === 1, 'the service told to forget it')
+  assert.equal(unsubscribed[0].endpoint, 'https://push.example/one')
+  await pusher.close()
+  ok('turned off, the service forgets this browser')
 
   // Turned off in This device: nothing more.
   await page.goto(`${BASE}/#device`)
