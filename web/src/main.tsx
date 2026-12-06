@@ -5,6 +5,7 @@ import './styles.css'
 import { App } from './App'
 import { wakeSounds } from './lib/chime'
 import { chosenLang, detectLang, linkLang, setLang } from './lib/i18n'
+import { startNews } from './lib/notify'
 import { registerServiceWorker } from './lib/pwa'
 import { applyTheme } from './lib/theme'
 import { noZoom } from './lib/zoom'
@@ -28,10 +29,12 @@ if (new URLSearchParams(location.search).has('source')) {
 
 // The page's language first, so the first render is already in it: the
 // person's own pick, then the one the link asks for, then the browser's.
-void setLang(chosenLang() ?? linkLang() ?? detectLang()).finally(() =>
+void setLang(chosenLang() ?? linkLang() ?? detectLang()).finally(() => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />
     </StrictMode>,
-  ),
-)
+  )
+  // The site's announcements, in the language just set.
+  void startNews()
+})

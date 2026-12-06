@@ -10,6 +10,7 @@ import { decodeLinkKey } from '../lib/crypto'
 import { offered, record } from '../lib/history'
 import { msg, t } from '../lib/i18n'
 import { LinkReceiver } from '../lib/link/receiver'
+import { trackPage } from '../lib/notify'
 import { Signaling, loadIceServers } from '../lib/signaling'
 import { type Offer, totalSize } from '../lib/transfer/protocol'
 import { type Received, type Sink, canStreamToDisk, chooseSink } from '../lib/transfer/sinks'
@@ -43,6 +44,8 @@ const MEMORY_WARNING_BYTES = 2 * 1024 ** 3
 
 export function Receive({ code }: { code: string }) {
   const [linkKey] = useState(() => decodeLinkKey(location.hash.slice(1)))
+  // For the site's statistics: a link was opened; never which one.
+  useEffect(() => trackPage('/receive'), [])
   const [phase, setPhase] = useState<Phase>(linkKey ? 'connecting' : 'no-key')
   const [offer, setOffer] = useState<Offer | null>(null)
   const [received, setReceived] = useState(0)

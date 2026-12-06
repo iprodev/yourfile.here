@@ -17,6 +17,31 @@ val keyProperties = Properties().apply {
 }
 val releaseKey = keyProperties.getProperty("storeFile") != null
 
+// Announcements as notifications (Firebase Cloud Messaging), in a build made
+// with the Firebase project's google-services.json beside this file: never
+// committed (the App workflow writes it from the repository's secrets). A
+// build without it has nothing of Firebase in it, and shows announcements only
+// while it's open. What Google's plugin would take from the file is read here
+// instead: the values Firebase starts with, as the resources it looks for.
+fun firebaseValues(file: File, app: String): Map<String, String> {
+    val json = groovy.json.JsonSlurper().parse(file) as Map<*, *>
+    val project = json["project_info"] as Map<*, *>
+    val client = (json["client"] as List<*>).map { it as Map<*, *> }.firstOrNull {
+        val info = it["client_info"] as Map<*, *>
+        (info["android_client_info"] as Map<*, *>)["package_name"] == app
+    } ?: throw GradleException("google-services.json has no app named $app.")
+    val info = client["client_info"] as Map<*, *>
+    val key = ((client["api_key"] as List<*>).first() as Map<*, *>)["current_key"] as String
+    return buildMap {
+        put("google_app_id", info["mobilesdk_app_id"] as String)
+        put("google_api_key", key)
+        put("gcm_defaultSenderId", project["project_number"].toString())
+        put("project_id", project["project_id"] as String)
+        (project["storage_bucket"] as? String)?.let { put("google_storage_bucket", it) }
+    }
+}
+val firebase = file("google-services.json").takeIf { it.exists() }?.let { firebaseValues(it, "app.yourfile.here") }
+
 android {
     namespace = "app.yourfile.here"
     compileSdk = flutter.compileSdkVersion
@@ -39,6 +64,18 @@ android {
         // release (-P force-version-code-ignoring-abi=true).
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        firebase?.forEach { (name, value) -> resValue("string", name, value) }
+    }
+
+    buildFeatures {
+        resValues = true
+    }
+
+    sourceSets {
+        getByName("main") {
+            // Push.kt: with Firebase, or a stand-in that says there's none.
+            kotlin.srcDir(if (firebase != null) "src/fcm/kotlin" else "src/nofcm/kotlin")
+        }
     }
 
     signingConfigs {
@@ -72,4 +109,8 @@ flutter {
 dependencies {
     // FileProvider: a received file opened in another app (MainActivity's openFile).
     implementation("androidx.core:core:1.16.0")
+    if (firebase != null) {
+        implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
+        implementation("com.google.firebase:firebase-messaging")
+    }
 }

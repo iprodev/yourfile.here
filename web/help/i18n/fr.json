@@ -167,7 +167,6 @@
  "t6kd4w": "Ce que voit notre serveur",
  "1qb5v91": "Pour présenter deux appareils, il fait passer de courts messages entre eux : votre adresse IP, les adresses dont une connexion directe a besoin, et le nom et le type de votre appareil, que voient les appareils autour de vous. Ils sont gardés en mémoire tant que vous êtes connecté, et disparaissent quand vous partez. Rien n’est écrit sur le disque.",
  "1rywb2d": "Ce qui reste sur votre appareil",
- "x0srnq": "Le nom de votre appareil, les appareils associés, vos réglages et votre historique sont gardés sur votre appareil, et nulle part ailleurs. Pas de compte, pas de publicité, pas de pistage.",
  "fhxgqf": "Tous les détails, en anglais, sont dans {privacy}, sous {about} dans l’app.",
  "4p4wkf": "La caméra ne s’allume que pour lire un code QR, ou un instant pour que votre navigateur puisse montrer l’adresse de votre appareil sur votre réseau. Rien de ce qu’elle voit n’est enregistré ni envoyé.",
  "356pl9": "Créez un lien pour vos fichiers. Quiconque l’ouvre peut les télécharger, sur n’importe quel appareil, dans n’importe quel navigateur.",
@@ -230,5 +229,11 @@
  "1c28gn": "Si le second code est le même sur les deux, touchez {pair} sur chacun. Les deux disent alors avec qui ils sont associés. Si les codes diffèrent, touchez {cancel}.",
  "1u8f6qf": "Le second code est fait de ce que les deux appareils se sont envoyé, donc il n’est le même sur les deux que si rien ne s’est glissé entre eux. Ce qui les associe reste sur les deux appareils : le serveur ne l’apprend jamais.",
  "1ixblv6": "Un appareil associé avec une version plus ancienne de yourfile.here demande avant que ses fichiers arrivent. Associez les deux à nouveau pour changer cela.",
- "1tmy9yd": "Un son, et sur un téléphone Android une courte vibration, signale qu’on vous propose quelque chose et que c’est arrivé. Pour rester au calme, désactivez {setting} dans {device}."
+ "1tmy9yd": "Un son, et sur un téléphone Android une courte vibration, signale qu’on vous propose quelque chose et que c’est arrivé. Pour rester au calme, désactivez {setting} dans {device}.",
+ "x6fdv0": "Le nom de votre appareil, les appareils associés, vos réglages et votre historique sont gardés sur votre appareil, et nulle part ailleurs. Pas de compte, pas de publicité.",
+ "1f4wrfd": "Annonces et statistiques",
+ "fz2xg8": "Le service compte aussi quelles parties de l’app sont ouvertes, et de quel site viennent les visiteurs, sans savoir qui ils sont. Vos fichiers, vos liens et ce que vous envoyez n’en font jamais partie. Pour l’arrêter, désactivez {setting} dans {device}. Un navigateur qui demande aux sites de ne pas le pister n’est jamais compté.",
+ "1bhjhos": "Si vous activez {setting} dans {device}, les nouvelles arrivent en notifications, même avec la page fermée. C’est le service push de votre navigateur qui les livre : celui de Google, d’Apple ou de Mozilla, par exemple.",
+ "1qg9zxa": "Les nouvelles du service, comme une nouvelle version ou des travaux sur le serveur, peuvent s’afficher en haut de l’app. Pour les recevoir, l’app interroge notre service de notifications avec un identifiant inventé pour votre appareil, qui ne dit rien de vous.",
+ "17vqrcn": "Dans l’app Android, elles arrivent aussi en notifications, par Firebase Cloud Messaging de Google, sauf si vous désactivez {setting} dans {device}."
 }

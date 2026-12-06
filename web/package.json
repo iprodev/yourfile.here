@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "i18n": "node scripts/i18n.mjs",
     "unit": "node scripts/unit.mjs",
-    "e2e": "node e2e/link.mjs && node e2e/goodbye.mjs && node e2e/resume.mjs && node e2e/nearby.mjs && node e2e/app.mjs && node e2e/offline.mjs && node e2e/relay.mjs && node e2e/recover.mjs && node e2e/subnets.mjs && node e2e/hotspot.mjs && node e2e/native.mjs && node e2e/isolated.mjs"
+    "e2e": "node e2e/link.mjs && node e2e/goodbye.mjs && node e2e/resume.mjs && node e2e/nearby.mjs && node e2e/app.mjs && node e2e/offline.mjs && node e2e/relay.mjs && node e2e/recover.mjs && node e2e/subnets.mjs && node e2e/hotspot.mjs && node e2e/native.mjs && node e2e/isolated.mjs && node e2e/news.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.3.0",

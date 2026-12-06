@@ -167,7 +167,6 @@
  "t6kd4w": "Vad vår server ser",
  "1qb5v91": "För att presentera två enheter skickar den korta meddelanden mellan dem: din IP-adress, adresserna som en direkt anslutning behöver, och namnet och typen på din enhet, som enheterna runt dig ser. De finns i minnet så länge du är ansluten och försvinner när du går. Inget skrivs till disken.",
  "1rywb2d": "Vad som stannar på din enhet",
- "x0srnq": "Din enhets namn, enheterna du har parkopplat med, dina inställningar och din historik sparas på din enhet och ingen annanstans. Inga konton, ingen reklam, ingen spårning.",
  "fhxgqf": "Alla detaljer, på engelska, finns i {privacy}, under {about} i appen.",
  "4p4wkf": "Kameran slås på bara för att läsa en QR-kod, eller ett ögonblick så att webbläsaren kan visa din enhets adress i ditt nätverk. Inget den ser spelas in eller skickas.",
  "356pl9": "Skapa en länk för dina filer. Den som öppnar den kan ladda ned dem, på vilken enhet som helst, i vilken webbläsare som helst.",
@@ -230,5 +229,11 @@
  "1c28gn": "Om den andra koden är densamma på båda, tryck på {pair} på var och en. Sedan säger båda vem de är parkopplade med. Om koderna skiljer sig, tryck på {cancel}.",
  "1u8f6qf": "Den andra koden görs av det som de två enheterna skickade till varandra, så den är densamma på båda bara om inget kom emellan dem. Det som parkopplar dem stannar på de två enheterna: servern får aldrig veta det.",
  "1ixblv6": "En enhet som parkopplades med en äldre version av yourfile.here frågar innan dess filer kommer fram. Parkoppla de två igen för att ändra det.",
- "1tmy9yd": "Ett ljud, och på en Android-telefon en kort vibration, säger till när något erbjuds och när det har kommit fram. För att det ska vara tyst, stäng av {setting} under {device}."
+ "1tmy9yd": "Ett ljud, och på en Android-telefon en kort vibration, säger till när något erbjuds och när det har kommit fram. För att det ska vara tyst, stäng av {setting} under {device}.",
+ "x6fdv0": "Din enhets namn, enheterna du har parkopplat med, dina inställningar och din historik sparas på din enhet och ingen annanstans. Inga konton, ingen reklam.",
+ "1f4wrfd": "Meddelanden och statistik",
+ "fz2xg8": "Tjänsten räknar också vilka delar av appen som öppnas och från vilken webbplats besökare kommer, utan att veta vilka de är. Dina filer, dina länkar och det du skickar ingår aldrig. Stäng av {setting} under {device} för att stoppa det. En webbläsare som ber webbplatser att inte spåra den räknas aldrig.",
+ "1bhjhos": "Om du slår på {setting} under {device} kommer nya som aviseringar, även när sidan är stängd. Din webbläsares egen push-tjänst levererar dem: Googles, Apples eller Mozillas, till exempel.",
+ "1qg9zxa": "Nyheter om tjänsten, som en ny version eller arbete på servern, kan visas högst upp i appen. För att få dem frågar appen vår aviseringstjänst med ett påhittat id för din enhet, som inte säger något om dig.",
+ "17vqrcn": "I Android-appen kommer de också som aviseringar, via Googles Firebase Cloud Messaging, om du inte stänger av {setting} under {device}."
 }

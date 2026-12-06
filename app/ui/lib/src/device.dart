@@ -7,9 +7,11 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:file_selector/file_selector.dart' as selector;
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -21,6 +23,7 @@ import 'app.dart' show appVersion;
 import 'backend.dart' show KeptPairing, RelayMode, RelaySetting, SendItem, itemAt;
 import 'desktop.dart';
 import 'kept.dart';
+import 'news.dart' show NotifyService;
 import 'pages/scan.dart';
 import 'updates.dart';
 
@@ -50,7 +53,7 @@ class ReceivedFile {
 /// What the app was opened with, or handed while open: a link to receive
 /// from, or files or a text another app shared to send.
 class Incoming {
-  const Incoming({this.link, this.items = const [], this.text, this.nearby = false});
+  const Incoming({this.link, this.items = const [], this.text, this.nearby = false, this.news});
 
   final String? link;
   final List<SendItem> items;
@@ -59,7 +62,10 @@ class Incoming {
   /// Nothing handed over: the app was opened to show Around you (Android's Quick Settings tile).
   final bool nearby;
 
-  bool get isEmpty => link == null && items.isEmpty && (text == null || text!.isEmpty) && !nearby;
+  /// An announcement's notification, tapped (Android): its id, url and delivery (News.tapped).
+  final Map<String, String?>? news;
+
+  bool get isEmpty => link == null && items.isEmpty && (text == null || text!.isEmpty) && !nearby && news == null;
 }
 
 /// What's in a folder the person picked to send: its files, each named by its
@@ -349,6 +355,12 @@ class Device {
       items: [..._items(value['items']), for (final path in _strings(value['paths'])) itemAt(path)],
       text: value['text'] as String?,
       nearby: value['tab'] == 'nearby',
+      news: value['news'] is Map && (value['news'] as Map)['id'] is String
+          ? {
+              for (final key in const ['id', 'url', 'delivery'])
+                key: (value['news'] as Map)[key] is String ? (value['news'] as Map)[key] as String : null,
+            }
+          : null,
     );
   }
 
@@ -563,6 +575,95 @@ class Device {
   Future<bool> soundsOn() async => (await _settings())['sounds'] != false;
 
   Future<void> setSounds(bool on) => _set('sounds', on ? null : false);
+
+  /// The site's notification service, for its announcements and statistics
+  /// (GET /api/notify): null when it has none, or can't be reached.
+  Future<NotifyService?> notifyService(String site) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final request = await client.getUrl(Uri.parse('$site/api/notify'));
+      request.headers.set(HttpHeaders.userAgentHeader, 'yourfile.here');
+      final response = await request.close().timeout(const Duration(seconds: 20));
+      final body = await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 20));
+      if (response.statusCode != HttpStatus.ok) return null;
+      return NotifyService.fromJson(json.decode(body));
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// This copy's made-up ID for the announcements: anon- and random, kept, and
+  /// nothing about the person.
+  Future<String> newsId() async {
+    final kept = (await _settings())['newsId'];
+    if (kept is String && RegExp(r'^anon-[0-9a-f]{24}$').hasMatch(kept)) return kept;
+    final random = Random.secure();
+    final made = 'anon-${List.generate(12, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
+    await _set('newsId', made);
+    return made;
+  }
+
+  /// Whether the site's statistics count this copy's screens (on unless turned off).
+  Future<bool> statsOn() async => (await _settings())['stats'] != false;
+
+  Future<void> setStats(bool on) => _set('stats', on ? null : false);
+
+  /// How the announcements reach the service: null for the usual way (tests stand in).
+  http.Client? get newsHttp => null;
+
+  /// Whether the announcements can come as notifications on this device
+  /// (Android, with Firebase in the build and Google Play services on the
+  /// device), and whether Android lets the app show notifications.
+  Future<({bool available, bool allowed})> pushState() async {
+    if (!Platform.isAndroid) return (available: false, allowed: false);
+    try {
+      final state = await _channel.invokeMethod<Object?>('push');
+      if (state is Map) return (available: state['available'] == true, allowed: state['allowed'] == true);
+    } catch (_) {
+      // An Android side without it: none.
+    }
+    return (available: false, allowed: false);
+  }
+
+  /// Asks Android to let the app show notifications (from Android 13 on the
+  /// person is asked; once they've said no for good, the app's notification
+  /// settings open): whether it may.
+  Future<bool> allowNotifications() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await _channel.invokeMethod<bool>('pushAllow') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// This copy's token for the notifications, with their channel named [name]
+  /// (Android's settings show it); null when none can be had.
+  Future<String?> pushToken(String name) async {
+    if (!Platform.isAndroid) return null;
+    try {
+      return await _channel.invokeMethod<String>('pushToken', {'name': name});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// No more notifications: the token is deleted.
+  Future<void> pushOff() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('pushOff');
+    } catch (_) {
+      // Nothing to delete.
+    }
+  }
+
+  /// Whether the announcements come as notifications (on unless turned off).
+  Future<bool> pushWanted() async => (await _settings())['push'] != false;
+
+  Future<void> setPushWanted(bool on) => _set('push', on ? null : false);
 
   Future<void> attention() async {
     if (!desktop) return;

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An announcement's small icon: Pip, the page with a face, in one colour
+     (Android tints it), with its corner folded as on a transfer's. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M7,2.5h7l5,5V19a2.5,2.5 0,0 1,-2.5 2.5h-9.5A2.5,2.5 0,0 1,4.5 19V5A2.5,2.5 0,0 1,7 2.5zM13.25,4v4.25h4.25zM8.1,11.9a1.2,1.6 0,1 0,2.4 0a1.2,1.6 0,1 0,-2.4 0zM12.9,11.9a1.2,1.6 0,1 0,2.4 0a1.2,1.6 0,1 0,-2.4 0zM8.7,14.7Q11.7,18.6 14.7,14.7Q11.7,16.5 8.7,14.7z" />
+</vector>

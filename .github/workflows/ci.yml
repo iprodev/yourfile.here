@@ -187,8 +187,8 @@ jobs:
         include:
           - name: link, nearby
             suites: link goodbye resume nearby hotspot
-          - name: app, offline, subnets
-            suites: app offline subnets
+          - name: app, offline, subnets, news
+            suites: app offline subnets news
           - name: relay
             suites: relay
             part: checks

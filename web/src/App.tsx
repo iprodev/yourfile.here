@@ -1,13 +1,17 @@
+import { useEffect } from 'react'
 import { AppShell } from './components/AppShell'
 import { t, useLang } from './lib/i18n'
+import { setNewsLocale } from './lib/notify'
 import { Home } from './pages/Home'
 import { Receive } from './pages/Receive'
 
 const SHARE_PATH = /^\/([a-z0-9]{3,12})\/?$/i
 
 export function App() {
-  // Everything below renders again in a newly chosen language.
-  useLang()
+  // Everything below renders again in a newly chosen language, and the
+  // announcements come in it.
+  const lang = useLang()
+  useEffect(() => setNewsLocale(lang), [lang])
   if (!window.isSecureContext) return <NotSecure />
   const match = location.pathname.match(SHARE_PATH)
   return match ? <Receive code={match[1].toLowerCase()} /> : <Home />

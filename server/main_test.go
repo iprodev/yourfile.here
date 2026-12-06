@@ -124,7 +124,7 @@ func TestHelpPages(t *testing.T) {
 }
 
 func TestSecurityHeaders(t *testing.T) {
-	h := securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	h := securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}), "")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	policy := rec.Header().Get("Permissions-Policy")
@@ -150,7 +150,7 @@ func TestHealthCountsStayOnTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mux := newMux(hub, lobby, fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}}, ice, nil)
+	mux := newMux(hub, lobby, fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}}, ice, nil, nil)
 	ask := func(remote, realIP string) map[string]any {
 		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 		req.RemoteAddr = remote

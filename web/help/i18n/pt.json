@@ -167,7 +167,6 @@
  "t6kd4w": "O que o nosso servidor vê",
  "1qb5v91": "Para apresentar dois dispositivos, ele passa mensagens curtas entre eles: o seu endereço IP, os endereços de que uma conexão direta precisa, e o nome e o tipo do seu dispositivo, que os dispositivos ao seu redor veem. Elas ficam na memória enquanto você está conectado, e somem quando você sai. Nada é gravado em disco.",
  "1rywb2d": "O que fica no seu dispositivo",
- "x0srnq": "O nome do seu dispositivo, os dispositivos com que você pareou, as suas configurações e o seu histórico ficam no seu dispositivo, e em nenhum outro lugar. Sem contas, sem anúncios, sem rastreamento.",
  "fhxgqf": "Todos os detalhes, em inglês, estão em {privacy}, em {about} no app.",
  "4p4wkf": "A câmera só liga para ler um código QR, ou por um instante para o seu navegador poder mostrar o endereço do seu dispositivo na sua rede. Nada do que ela vê é gravado ou enviado.",
  "356pl9": "Crie um link para os seus arquivos. Quem abrir pode baixá-los, em qualquer dispositivo, em qualquer navegador.",
@@ -230,5 +229,11 @@
  "1c28gn": "Se o segundo código for o mesmo nos dois, toque em {pair} em cada um. Então os dois dizem com quem estão pareados. Se os códigos forem diferentes, toque em {cancel}.",
  "1u8f6qf": "O segundo código é feito do que os dois dispositivos enviaram um ao outro, então só é o mesmo nos dois se nada se meteu entre eles. O que os pareia fica nos dois dispositivos: o servidor nunca fica sabendo.",
  "1ixblv6": "Um dispositivo pareado com uma versão mais antiga do yourfile.here pergunta antes de os arquivos dele chegarem. Pareie os dois de novo para mudar isso.",
- "1tmy9yd": "Um som, e num celular Android uma vibração curta, avisa quando algo é oferecido e quando chegou. Para ficar em silêncio, desative {setting} em {device}."
+ "1tmy9yd": "Um som, e num celular Android uma vibração curta, avisa quando algo é oferecido e quando chegou. Para ficar em silêncio, desative {setting} em {device}.",
+ "x6fdv0": "O nome do seu dispositivo, os dispositivos com que você pareou, as suas configurações e o seu histórico ficam no seu dispositivo, e em nenhum outro lugar. Sem contas e sem anúncios.",
+ "1f4wrfd": "Avisos e estatísticas",
+ "fz2xg8": "O serviço também conta que partes do app são abertas e de que site vêm os visitantes, sem saber quem são. Os seus arquivos, os seus links e o que você envia nunca fazem parte disso. Para parar, desative {setting} em {device}. Um navegador que pede aos sites que não o rastreiem nunca é contado.",
+ "1bhjhos": "Se você ativar {setting} em {device}, os novos chegam como notificações, mesmo com a página fechada. Quem os entrega é o serviço de push do seu próprio navegador: o do Google, da Apple ou da Mozilla, por exemplo.",
+ "1qg9zxa": "As novidades do serviço, como uma versão nova ou trabalhos no servidor, podem aparecer no topo do app. Para recebê-las, o app consulta o nosso serviço de notificações com um identificador inventado para o seu dispositivo, que não diz nada sobre você.",
+ "17vqrcn": "No app para Android, elas também chegam como notificações, pelo Firebase Cloud Messaging do Google, a menos que você desative {setting} em {device}."
 }

@@ -14,3 +14,6 @@ key.properties
 **/*.jks
 /build/
 /.kotlin/
+
+# The Firebase project's values (android/app/build.gradle.kts): the App workflow writes it from the repository's secrets.
+/app/google-services.json

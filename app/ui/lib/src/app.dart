@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'backend.dart';
@@ -6,6 +8,8 @@ import 'history.dart';
 import 'hotspot.dart';
 import 'i18n.dart';
 import 'nearby.dart';
+import 'news.dart';
+import 'pages/news.dart';
 import 'pages/shell.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -66,10 +70,21 @@ class YourfileApp extends StatefulWidget {
 class _YourfileAppState extends State<YourfileApp> {
   final _kept = Kept();
 
+  /// The site's announcements, for as long as the app is open.
+  late final News _news;
+
+  @override
+  void initState() {
+    super.initState();
+    _news = News(device: widget.device, site: widget.backend.site);
+    unawaited(_news.start());
+  }
+
   @override
   void dispose() {
     _kept.nearby?.dispose();
     _kept.hotspot?.dispose();
+    _news.dispose();
     super.dispose();
   }
 
@@ -78,8 +93,10 @@ class _YourfileAppState extends State<YourfileApp> {
     backend: widget.backend,
     device: widget.device,
     kept: _kept,
-    // Everything is built again when the language changes.
-    child: ListenableBuilder(
+    child: NewsScope(
+      news: _news,
+      // Everything is built again when the language changes.
+      child: ListenableBuilder(
       listenable: Listenable.merge([i18n, appearance]),
       builder: (context, _) {
         final language = i18n.language;
@@ -96,11 +113,13 @@ class _YourfileAppState extends State<YourfileApp> {
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           builder: (context, child) => Directionality(
             textDirection: language.rtl ? TextDirection.rtl : TextDirection.ltr,
-            child: child!,
+            // Toasts and an announcement's dialog over every screen.
+            child: NewsPopups(news: _news, child: child!),
           ),
           home: KeyedSubtree(key: ValueKey(language.code), child: widget.home ?? const Shell()),
         );
       },
+      ),
     ),
   );
 }
@@ -170,6 +189,7 @@ class Screen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 14),
+                const NewsBanners(),
                 ...children,
               ],
             ),

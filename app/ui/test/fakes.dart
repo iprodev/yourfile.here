@@ -7,11 +7,13 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:yourfile/src/app.dart';
 import 'package:yourfile/src/backend.dart';
 import 'package:yourfile/src/device.dart';
 import 'package:yourfile/src/i18n.dart';
+import 'package:yourfile/src/news.dart';
 import 'package:yourfile/src/updates.dart';
 
 class FakeShare implements ShareSession {
@@ -478,6 +480,51 @@ class FakeDevice extends Device {
   Future<bool> soundsOn() async => sounds;
   @override
   Future<void> setSounds(bool on) async => sounds = on;
+
+  /// The site's notification service, when a test gives it one, and how it's reached.
+  NotifyService? notify;
+  @override
+  http.Client? newsHttp;
+  bool stats = true;
+  @override
+  Future<NotifyService?> notifyService(String site) async => notify;
+  @override
+  Future<String> newsId() async => 'anon-0123456789abcdef01234567';
+  @override
+  Future<bool> statsOn() async => stats;
+  @override
+  Future<void> setStats(bool on) async => stats = on;
+
+  /// The announcements as notifications: whether this phone can have them,
+  /// whether Android lets the app show them (and does once asked), the token,
+  /// whether they're wanted, and what was asked of it.
+  bool pushAvailable = false;
+  bool notificationsAllowed = true;
+  bool allowWhenAsked = true;
+  String? token = 'fcm-token-1';
+  bool pushWantedSetting = true;
+  final pushCalls = <String>[];
+  @override
+  Future<({bool available, bool allowed})> pushState() async => (available: pushAvailable, allowed: notificationsAllowed);
+  @override
+  Future<bool> allowNotifications() async {
+    pushCalls.add('allow');
+    if (allowWhenAsked) notificationsAllowed = true;
+    return notificationsAllowed;
+  }
+
+  @override
+  Future<String?> pushToken(String name) async {
+    pushCalls.add('token $name');
+    return token;
+  }
+
+  @override
+  Future<void> pushOff() async => pushCalls.add('off');
+  @override
+  Future<bool> pushWanted() async => pushWantedSetting;
+  @override
+  Future<void> setPushWanted(bool on) async => pushWantedSetting = on;
   @override
   Future<List<String>> addresses() async => foundAt;
   @override

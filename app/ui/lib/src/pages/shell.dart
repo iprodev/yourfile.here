@@ -7,6 +7,7 @@ import '../backend.dart';
 import '../device.dart';
 import '../i18n.dart';
 import '../nearby.dart';
+import '../news.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'device.dart';
@@ -93,6 +94,10 @@ class _ShellState extends State<Shell> {
   Future<void> _handle(Incoming incoming) async {
     final services = Services.of(context);
     final navigator = Navigator.of(context);
+    if (incoming.news case final tapped?) {
+      NewsScope.read(context)?.tapped(tapped);
+      return;
+    }
     if (incoming.nearby) {
       navigator.popUntil((route) => route.isFirst);
       setState(() => _tab = 1);
@@ -129,6 +134,8 @@ class _ShellState extends State<Shell> {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    // For the site's statistics: which section is open, by the name the website gives it.
+    NewsScope.read(context)?.screen(const ['/', '/nearby', '/device'][_tab]);
     final bar = NavigationBar(
       selectedIndex: _tab,
       onDestinationSelected: (tab) => setState(() => _tab = tab),

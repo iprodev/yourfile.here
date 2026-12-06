@@ -57,6 +57,7 @@ tool/build-desktop.sh                         # the app for this computer, into 
 - Every text goes through `t()`, in English, as in the web app, and is translated in the web app's catalogs (`web/src/i18n/`). `node web/scripts/i18n.mjs` checks them, and `node web/scripts/i18n.mjs app` then writes this app's own (`assets/i18n/`).
 - `YOURFILE_SHOTS=/some/folder flutter test test/screens_test.dart` saves a picture of every screen there, which is how a change to a screen is looked at without a phone.
 - The APKs are signed with the key `android/key.properties` names (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`), which is never committed, and with the debug key without it. Releases get theirs from the repository's secrets (`.github/workflows/release.yml`).
+- The site's announcements come as notifications on Android only in a build made with the Firebase project's `google-services.json` at `android/app/` (never committed; the App workflow writes it from the `ANDROID_GOOGLE_SERVICES` secret). Without it the build has nothing of Firebase in it, and shows them only while it's open.
 
 ## On a phone
 

@@ -21,6 +21,13 @@ dependencies:
   camera: ^0.12.2
   url_launcher: ^6.3.3
   file_selector: ^1.0.3
+  http: ^1.2.0
+  # The site's announcements (NotifyCenter's own client, at a fixed commit).
+  notifycenter:
+    git:
+      url: https://github.com/iprodev/NotifyCenter.git
+      path: sdk/flutter
+      ref: 4f8fe99b96863e938a788c235d9462577c1a4351
 dev_dependencies:
   flutter_test:
     sdk: flutter

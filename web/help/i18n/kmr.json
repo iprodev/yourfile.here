@@ -167,7 +167,6 @@
  "t6kd4w": "Serverê me çi dibîne",
  "1qb5v91": "Ji bo ku du amûran bi hev bide nasîn, peyamên kurt di navbera wan de derbas dike: navnîşana te ya IP, navnîşanên ku girêdana rasterast hewce dike, û nav û cureya amûra te, ku amûrên li dora te dibînin. Heta ku tu girêdayî yî di bîrê de dimînin, û dema ku tu diçî winda dibin. Tiştek li ser dîskê nayê nivîsandin.",
  "1rywb2d": "Tiştê ku li ser amûra te dimîne",
- "x0srnq": "Navê amûra te, amûrên ku te pê re cot kirine, mîheng û dîroka te li ser amûra te tên parastin, û li tu derên din. Ne hesab, ne reklam, ne şopandin.",
  "fhxgqf": "Hemû hûrgilî, bi îngilîzî, di {privacy} de ne, di bin {about} de di sepanê de.",
  "4p4wkf": "Kamera tenê ji bo xwendina kodeke QR vedibe, an ji bo kêliyekê da ku geroka te karibe navnîşana amûra te ya li ser tora te nîşan bide. Tiştê ku dibîne nayê tomarkirin an şandin.",
  "356pl9": "Ji bo pelên xwe girêdanekê çêke. Kesê ku wê veke dikare wan dakêşe, li ser her amûrê, di her gerokê de.",
@@ -230,5 +229,11 @@
  "1c28gn": "Eger kodê duyemîn li ser her duyan yek be, li ser her yekê {pair} bitikîne. Paşê her du dibêjin bi kê re cotkirî ne. Eger kod cuda bin, {cancel} bitikîne.",
  "1u8f6qf": "Kodê duyemîn ji tiştên ku her du amûran ji hev re şandine tê çêkirin, ji ber vê yekê tenê dema ku tiştek nekeve navbera wan li ser her duyan yek e. Tiştê ku wan cot dike li ser her du amûran dimîne: server qet pê nizane.",
  "1ixblv6": "Amûreke ku bi guhertoyeke kevntir a yourfile.here re hatiye cotkirin, berî ku pelên wê werin dipirse. Ji bo guhertina vê, her du amûran dîsa cot bike.",
- "1tmy9yd": "Dengek, û li ser telefoneke Androidê lerizîneke kurt, dibêje dema ku tiştek tê pêşkêşkirin û dema ku gihîşt. Ji bo bêdeng bimînî, {setting} di {device} de vemirîne."
+ "1tmy9yd": "Dengek, û li ser telefoneke Androidê lerizîneke kurt, dibêje dema ku tiştek tê pêşkêşkirin û dema ku gihîşt. Ji bo bêdeng bimînî, {setting} di {device} de vemirîne.",
+ "x6fdv0": "Navê amûra te, amûrên ku te pê re cot kirine, mîheng û dîroka te li ser amûra te tên parastin, û li tu derên din. Ne hesab, ne reklam.",
+ "1f4wrfd": "Daxuyanî û statîstîk",
+ "fz2xg8": "Xizmet her wiha dijmêre ka kîjan beşên sepanê tên vekirin û serdanvan ji kîjan malperê tên, bêyî ku bizane ew kî ne. Pel, girêdan û tiştên ku tu dişînî qet ne beşek ji wê ne. Ji bo rawestandinê, {setting} di {device} de bigire. Gerokek ku ji malperan dixwaze wê neşopînin qet nayê jimartin.",
+ "1bhjhos": "Heke tu {setting} di {device} de vekî, yên nû wek agahdarî tên, heta dema ku rûpel girtî be jî. Xizmeta push a gerokê te bi xwe wan digihîne: ya Google, Apple an Mozillayê, bo nimûne.",
+ "1qg9zxa": "Nûçeyên li ser xizmetê, wek guhertoyek nû an karê li ser serverê, dikarin li jorê sepanê xuya bibin. Ji bo wan bistîne, sepan bi nasnameyek çêkirî ya amûra te, ku tiştekî li ser te nabêje, ji xizmeta me ya agahdariyê dipirse.",
+ "17vqrcn": "Di sepana Androidê de ew wek agahdarî jî tên, bi rêya Firebase Cloud Messaging a Googleê, heke tu {setting} di {device} de negirî."
 }

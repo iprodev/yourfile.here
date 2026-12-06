@@ -172,10 +172,11 @@
   color-scheme: dark;
 }
 
-/* Dark sheets, in both themes: dialogs, the Nearby panel, the update banner. */
+/* Dark sheets, in both themes: dialogs, the Nearby panel, the update banner, an announcement's toast. */
 .modal,
 .sheet-card,
-.update-banner {
+.update-banner,
+.news-toast {
   --ink: #ffffff;
   --ink-soft: rgb(255 255 255 / 0.74);
   --ink-faint: rgb(255 255 255 / 0.56);
@@ -2848,6 +2849,190 @@ summary.history__line::-webkit-details-marker {
     inset-inline-end: 1.5rem;
     bottom: 1.5rem;
     width: 26rem;
+  }
+}
+
+/* The site's announcements (News.tsx) --------------------------------------------- */
+
+.news-banners {
+  display: grid;
+  gap: 0.625rem;
+  margin-bottom: 1rem;
+}
+
+/* Its kind (info, success, warning, error) in a stripe on the leading side. */
+.news-banner {
+  --news-level: var(--ink-faint);
+  border-inline-start: 4px solid var(--news-level);
+}
+
+.news-banner--success,
+.news-toast--success {
+  --news-level: var(--live-dot);
+}
+
+.news-banner--warning,
+.news-toast--warning {
+  --news-level: #e2b100;
+}
+
+.news-banner--error,
+.news-toast--error {
+  --news-level: var(--alert);
+}
+
+.news-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.875rem 0.5rem 0.875rem 1rem;
+  border-radius: 1.25rem;
+  background: var(--surface);
+}
+
+.news-banner__main,
+.news-toast__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.news-text__title {
+  margin: 0;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.news-body {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.news-body p,
+.news-body ul,
+.news-body ol {
+  margin: 0.25rem 0 0;
+}
+
+.news-body ul,
+.news-body ol {
+  padding-inline-start: 1.25rem;
+}
+
+.news-body a {
+  color: var(--accent);
+}
+
+.news-body code {
+  padding: 0 0.25rem;
+  border-radius: 0.375rem;
+  background: var(--quiet);
+  font-size: 0.875em;
+}
+
+.news-image {
+  display: block;
+  width: 100%;
+  max-height: 14rem;
+  margin-top: 0.75rem;
+  border-radius: 1rem;
+  object-fit: cover;
+}
+
+.news-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.news-action {
+  height: 2.25rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--quiet);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.news-action--first {
+  background: var(--green);
+  color: var(--on-green);
+}
+
+.news-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.news-close .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+@media (hover: hover) {
+  .news-action:hover,
+  .news-close:hover {
+    background: var(--quiet-hover);
+  }
+
+  .news-action--first:hover {
+    background: var(--green-hover);
+  }
+}
+
+.news-toast {
+  position: fixed;
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: calc(5.75rem + env(safe-area-inset-bottom));
+  z-index: 5;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: 0.875rem 0.5rem 0.875rem 1.125rem;
+  border-inline-start: 4px solid var(--news-level, transparent);
+  border-radius: 1.25rem;
+  box-shadow: 0 18px 40px rgb(0 0 0 / 0.28);
+  animation: modal-in 320ms cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+.news-toast--top {
+  top: calc(4.75rem + env(safe-area-inset-top));
+  bottom: auto;
+}
+
+.app--bare .news-toast:not(.news-toast--top) {
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 64rem) {
+  .news-toast {
+    inset-inline-start: auto;
+    inset-inline-end: 1.5rem;
+    bottom: 1.5rem;
+    width: 26rem;
+  }
+
+  .news-toast.news-toast--top {
+    top: 5.5rem;
+    bottom: auto;
   }
 }
 

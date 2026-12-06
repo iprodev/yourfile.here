@@ -2,6 +2,7 @@ package app.yourfile.here
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.UiModeManager
 import android.content.ActivityNotFoundException
@@ -60,6 +61,11 @@ import kotlin.concurrent.thread
  *   device to join, with no internet behind it: a local-only hotspot, or a
  *   Wi-Fi Direct group where the phone won't make one. Its name and password
  *   come back, or why there is none.
+ * - push, pushAllow, pushToken, pushOff: the site's announcements as
+ *   notifications (Push.kt): whether this build and device can have them and
+ *   Android lets the app show them; asking for that; the token they're sent
+ *   to, with their channel named in the person's language; none any more. One
+ *   tapped comes as what the app was opened with (news).
  */
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
@@ -80,6 +86,9 @@ class MainActivity : FlutterActivity() {
     private var network: Map<String, Any?>? = null
     private var hotspotAsked: MethodChannel.Result? = null
     private var hotspotStarting = false
+
+    // Asking Android to let the app show notifications, for announcements.
+    private var notifyAsked: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -124,6 +133,16 @@ class MainActivity : FlutterActivity() {
                     }
                     "chime" -> {
                         chime(call.argument<String>("kind") == "offer")
+                        result.success(null)
+                    }
+                    "push" -> result.success(mapOf("available" to Push.available(this), "allowed" to notificationsAllowed()))
+                    "pushAllow" -> allowNotifications(result)
+                    "pushToken" -> {
+                        newsChannel(call.argument<String>("name"))
+                        Push.token(this) { result.success(it) }
+                    }
+                    "pushOff" -> {
+                        Push.stop(this)
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -238,9 +257,30 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /** What an intent hands the app, if anything: a link, a text, or files (read on another thread). */
+    /**
+     * What an intent hands the app, if anything: a link, a text, or files (read
+     * on another thread); or an announcement's notification, tapped (Firebase
+     * opens the app with its message's values), but not again when the app is
+     * opened from the recent apps with the intent it was first opened with.
+     */
     private fun read(intent: Intent?) {
         intent ?: return
+        val news = intent.getStringExtra("nc_id")
+        if (news != null) {
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+                deliver(
+                    mapOf(
+                        "news" to mapOf(
+                            "id" to news,
+                            "url" to intent.getStringExtra("nc_url"),
+                            "delivery" to intent.getStringExtra("nc_delivery"),
+                        ),
+                    ),
+                )
+            }
+            intent.removeExtra("nc_id")
+            return
+        }
         when (intent.action) {
             Intent.ACTION_VIEW -> intent.dataString?.let { deliver(mapOf("link" to it)) }
             NearbyTile.ACTION_NEARBY -> deliver(mapOf("tab" to "nearby"))
@@ -451,6 +491,7 @@ class MainActivity : FlutterActivity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             askedToNotify = true
+            noteAskedToNotify()
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY)
         }
         service.putExtra(TransferService.TITLE, title).putExtra(TransferService.TEXT, text)
@@ -459,6 +500,69 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
             // Android won't start it from the background: the transfer runs while the app is in front.
         }
+    }
+
+    // ---- Announcements as notifications
+
+    /** Whether Android lets the app show them: its notifications, and their channel, aren't turned off. */
+    private fun notificationsAllowed(): Boolean {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (!manager.areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT >= 26) {
+            val news = manager.getNotificationChannel(NEWS_CHANNEL)
+            if (news != null && news.importance == NotificationManager.IMPORTANCE_NONE) return false
+        }
+        return true
+    }
+
+    /**
+     * Asks Android to let the app show notifications: from Android 13 on, the
+     * person is asked, unless they've said no for good; then, as on older
+     * versions where only they can turn them back on, the app's notification
+     * settings open (its channel's, when only that is off). Answers whether it may.
+     */
+    private fun allowNotifications(result: MethodChannel.Result) {
+        if (notificationsAllowed()) return result.success(true)
+        if (notifyAsked != null) return result.success(false)
+        val granted = Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (!granted && (!askedToNotifyBefore() || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+            notifyAsked = result
+            askedToNotify = true
+            noteAskedToNotify()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY_NEWS)
+            return
+        }
+        val manager = getSystemService(NotificationManager::class.java)
+        val settings = if (Build.VERSION.SDK_INT >= 26 && manager.areNotificationsEnabled()) {
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, NEWS_CHANNEL)
+        } else if (Build.VERSION.SDK_INT >= 26) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+        }
+        try {
+            startActivity(settings)
+        } catch (_: ActivityNotFoundException) {
+            // A device without them: the app says where they are.
+        }
+        result.success(false)
+    }
+
+    // Whether the app has asked before: after a no, Android shows its question
+    // once more (a rationale is due), and after a second one never again.
+    private fun askedToNotifyBefore() = getPreferences(Context.MODE_PRIVATE).getBoolean(ASKED_TO_NOTIFY, false)
+
+    private fun noteAskedToNotify() = getPreferences(Context.MODE_PRIVATE).edit().putBoolean(ASKED_TO_NOTIFY, true).apply()
+
+    /** Their channel, named in the person's language (Android's settings show it); made the first time. */
+    private fun newsChannel(name: String?) {
+        if (Build.VERSION.SDK_INT < 26 || name.isNullOrBlank()) return
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(NEWS_CHANNEL, name, NotificationManager.IMPORTANCE_DEFAULT),
+        )
     }
 
     // ---- A network of this phone's own
@@ -485,6 +589,11 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == NOTIFY_NEWS) {
+            notifyAsked?.success(notificationsAllowed())
+            notifyAsked = null
+            return
+        }
         if (requestCode != HOTSPOT) return
         val result = hotspotAsked ?: return
         hotspotAsked = null
@@ -647,6 +756,11 @@ class MainActivity : FlutterActivity() {
         const val NOTIFY = 4702
         const val PICK_FOLDER = 4703
         const val HOTSPOT = 4704
+        const val NOTIFY_NEWS = 4705
+
+        // As the manifest names it for Firebase.
+        const val NEWS_CHANNEL = "news"
+        const val ASKED_TO_NOTIFY = "askedToNotify"
         const val COPIES = "picked"
 
         // As many files as the core sends at once (MAX_FILES in app/core/src/offer.rs),
