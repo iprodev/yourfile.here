@@ -94,6 +94,10 @@ class _ShellState extends State<Shell> {
   Future<void> _handle(Incoming incoming) async {
     final services = Services.of(context);
     final navigator = Navigator.of(context);
+    if (incoming.news case final tapped?) {
+      NewsScope.read(context)?.tapped(tapped);
+      return;
+    }
     if (incoming.nearby) {
       navigator.popUntil((route) => route.isFirst);
       setState(() => _tab = 1);

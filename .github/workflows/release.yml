@@ -101,6 +101,8 @@ jobs:
       - name: The builds that were tested
         env:
           GH_TOKEN: ${{ github.token }}
+          # Part of what the builds are made from (tested-builds.sh).
+          ANDROID_GOOGLE_SERVICES: ${{ secrets.ANDROID_GOOGLE_SERVICES }}
         run: |
           fingerprint=$(.github/tested-builds.sh fingerprint)
           if ! run=$(.github/tested-builds.sh find "$fingerprint"); then

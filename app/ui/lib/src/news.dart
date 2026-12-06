@@ -6,6 +6,13 @@
 /// device, nothing about the person), kept up to date while the app is in
 /// front. The app shows them its own way (pages/news.dart).
 ///
+/// On Android, in a build with Firebase in it, they come as notifications too
+/// while the app is closed, when the service sends with Firebase (it has the
+/// project's credentials): on unless turned off in This device, and when
+/// Android lets the app show notifications. The service then keeps this
+/// copy's Firebase token under its made-up ID. One tapped opens the app (and
+/// its link), and the service counts it as opened.
+///
 /// Statistics: which section of the app is on screen, by a name made here
 /// ('/nearby'), and nothing else: no device ID goes with them, so the service
 /// counts a visitor by a code made from the day, the address and the app,
@@ -67,10 +74,12 @@ class News extends ChangeNotifier {
   /// Every live one, highest first.
   List<NotifyItem> get items => _client?.items ?? const [];
 
-  /// Those under the bell.
-  List<NotifyItem> get listed => [for (final i in items) if (i.inbox && !i.state.dismissed) i];
-
-  int get unread => listed.where((i) => !i.state.read).length;
+  /// Those across the top of the screens: banners, and those meant for a list
+  /// (there's none), until closed.
+  List<NotifyItem> get banners => [
+    for (final i in items)
+      if ((i.display == NotifyDisplay.banner || i.display == NotifyDisplay.inbox) && !i.state.dismissed) i,
+  ];
 
   /// Whether this copy's screens are counted (This device).
   bool get stats => _stats;
@@ -98,10 +107,20 @@ class News extends ChangeNotifier {
     _client = client;
     client.addListener(_changed);
     i18n.addListener(_language);
-    _life = AppLifecycleListener(onShow: () => unawaited(client.resume()), onHide: client.pause);
+    _life = AppLifecycleListener(
+      onShow: () {
+        unawaited(client.resume());
+        unawaited(_pushAgain());
+      },
+      onHide: client.pause,
+    );
     notifyListeners();
     await client.start();
     _sendSoon();
+    final tapped = _tapped;
+    _tapped = null;
+    if (tapped != null) unawaited(client.trackPushOpen(tapped));
+    await _startPush(client);
   }
 
   void _changed() {
@@ -109,16 +128,140 @@ class News extends ChangeNotifier {
     _sendSoon();
   }
 
-  void _language() => _client?.setLocale(i18n.language.code);
+  void _language() {
+    _client?.setLocale(i18n.language.code);
+    // Their channel, named again in the new language.
+    if (_pushWanted && _pushAllowed && _client?.pushToken != null) unawaited(device.pushToken(t('Announcements')));
+  }
 
   /// Something the person did with one, as the service counts it.
   void seen(String id) => _client?.markSeen(id);
   void clicked(String id) => _client?.click(id);
   void dismiss(String id) => _client?.dismiss(id);
 
-  /// Everything under the bell read.
-  Future<void> readAll() async {
-    if (unread > 0) await _client?.markAllRead();
+  /// Opens one of their links: a web address in the browser, a page of the site there too.
+  void open(String url) {
+    final address = url.startsWith('/') ? '$site$url' : url;
+    final uri = Uri.tryParse(address);
+    if (uri == null || !(uri.scheme == 'https' || uri.scheme == 'http')) return;
+    unawaited(device.open(address));
+  }
+
+  // ---- As notifications (Android)
+
+  bool _pushOffered = false;
+  bool _pushWanted = true;
+  bool _pushAllowed = false;
+  bool _pushBusy = false;
+  PushNote? _pushNote;
+  Map<String, dynamic>? _tapped;
+
+  /// Whether they can come as notifications here: this build and this device
+  /// can have them, and the service sends them.
+  bool get pushOffered => _pushOffered;
+
+  /// Whether they do: turned on (as they are unless turned off), and Android
+  /// lets the app show notifications.
+  bool get push => _pushWanted && _pushAllowed;
+
+  /// While turning them on or off.
+  bool get pushBusy => _pushBusy;
+
+  /// Why they couldn't be turned on, the last time it was tried.
+  PushNote? get pushNote => _pushNote;
+
+  Future<void> _startPush(NotifyCenterClient client) async {
+    final state = await device.pushState();
+    if (!state.available || _disposed) return;
+    try {
+      if (!(await client.pushConfig()).fcm) return;
+    } catch (_) {
+      // Offline, or the service is down: not this time.
+      return;
+    }
+    if (_disposed) return;
+    _pushOffered = true;
+    _pushWanted = await device.pushWanted();
+    _pushAllowed = state.allowed;
+    notifyListeners();
+    // Even before Android lets the app show them: once it does (it asks the
+    // first time a transfer runs), they show.
+    if (_pushWanted) await _register(client);
+  }
+
+  /// This copy's token, with the service; whether it got there.
+  Future<bool> _register(NotifyCenterClient client) async {
+    final token = await device.pushToken(t('Announcements'));
+    if (token == null || _disposed) return false;
+    try {
+      await client.registerPushToken(token);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Back in the app: whether Android lets it show them now (its settings may have changed).
+  Future<void> _pushAgain() async {
+    final client = _client;
+    if (!_pushOffered || client == null || _pushBusy) return;
+    final allowed = (await device.pushState()).allowed;
+    if (_disposed) return;
+    if (allowed != _pushAllowed) {
+      _pushAllowed = allowed;
+      if (allowed && _pushNote == PushNote.blocked) _pushNote = null;
+      notifyListeners();
+    }
+    if (_pushWanted && client.pushToken == null) await _register(client);
+  }
+
+  /// Turns them on (asking Android to let the app show them) or off (the
+  /// token deleted, and forgotten by the service).
+  Future<void> setPush(bool on) async {
+    final client = _client;
+    if (client == null || _pushBusy) return;
+    _pushBusy = true;
+    _pushNote = null;
+    notifyListeners();
+    try {
+      _pushWanted = on;
+      await device.setPushWanted(on);
+      if (on) {
+        _pushAllowed = await device.allowNotifications();
+        if (!_pushAllowed) {
+          _pushNote = PushNote.blocked;
+        } else if (!await _register(client)) {
+          _pushWanted = false;
+          _pushNote = PushNote.failed;
+        }
+      } else {
+        final token = client.pushToken;
+        await device.pushOff();
+        if (token != null) {
+          try {
+            await client.unregisterPushToken(token);
+          } catch (_) {
+            // The service forgets it when Firebase says it's gone.
+          }
+        }
+      }
+    } finally {
+      _pushBusy = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// One of them tapped in Android's notifications: counted as opened, and its link opened.
+  void tapped(Map<String, String?> values) {
+    final opened = {'nc_id': values['id'], 'nc_delivery': values['delivery']};
+    final client = _client;
+    if (client != null) {
+      unawaited(client.trackPushOpen(opened));
+    } else {
+      _tapped = opened;
+    }
+    final url = values['url'];
+    if (url != null && url.isNotEmpty) open(url);
   }
 
   /// The section on screen, for the statistics: a name the caller makes, never an address.
@@ -172,6 +315,15 @@ class News extends ChangeNotifier {
     _own?.close();
     super.dispose();
   }
+}
+
+/// Why the announcements couldn't be turned on as notifications.
+enum PushNote {
+  /// Android doesn't let the app show notifications (its settings say so).
+  blocked,
+
+  /// No token could be had, or the service couldn't be told it.
+  failed,
 }
 
 /// The announcements, for the screens under it.

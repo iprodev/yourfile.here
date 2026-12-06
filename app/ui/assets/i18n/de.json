@@ -372,9 +372,11 @@
  "1dvvwok": "Ton",
  "1hzyopw": "Wenn diesem Gerät etwas angeboten wird und wenn eine Übertragung fertig ist.",
  "himqqz": "Ankündigungen",
- "1otduhl": "Ankündigungen: {n} neu",
- "lqppki": "Nichts Neues.",
  "17ykqay": "Statistik",
  "1d3ywba": "Meine Besuche zählen",
- "1lzydwk": "Welche Teile der App geöffnet werden, ohne zu verraten, wer du bist. Was du sendest, ist nie dabei."
+ "1lzydwk": "Welche Teile der App geöffnet werden, ohne zu verraten, wer du bist. Was du sendest, ist nie dabei.",
+ "dk2vw6": "Als Benachrichtigungen zeigen",
+ "1bbyzjc": "Benachrichtigungen konnten nicht eingeschaltet werden. Versuch es später noch einmal.",
+ "oyxbur": "Benachrichtigungen sind für diese App ausgeschaltet. Erlaube sie in den Android-Einstellungen und schalte das hier dann ein.",
+ "5ut63z": "Neue erscheinen als Benachrichtigungen, auch wenn die App geschlossen ist. Der Push-Dienst von Google stellt sie zu."
 }

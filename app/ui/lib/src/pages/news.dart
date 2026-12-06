@@ -1,6 +1,7 @@
 /// The site's announcements (news.dart), the app's own way, as the website
 /// shows them (web/src/components/News.tsx): banners on top of a screen, a
-/// toast that comes and goes, a dialog, and the list under the bell.
+/// toast that comes and goes, and a dialog. One meant only for a list shows as
+/// a banner: there's no list.
 library;
 
 import 'dart:async';
@@ -8,7 +9,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:notifycenter/notifycenter.dart' show NotificationBody, NotifyDisplay, NotifyItem, NotifyLevel;
 
-import '../app.dart';
 import '../i18n.dart';
 import '../news.dart';
 import '../theme.dart';
@@ -17,13 +17,10 @@ import '../widgets.dart';
 /// How long a toast stays when the announcement doesn't say.
 const _toastFor = Duration(seconds: 8);
 
-/// Opens one of its links: a web address in the browser, a page of the site there too.
-void _open(BuildContext context, News news, NotifyItem item, String url) {
+/// Opens one of its links (News.open), counted as a click.
+void _open(News news, NotifyItem item, String url) {
   news.clicked(item.id);
-  final address = url.startsWith('/') ? '${news.site}$url' : url;
-  final uri = Uri.tryParse(address);
-  if (uri == null || !(uri.scheme == 'https' || uri.scheme == 'http')) return;
-  unawaited(Services.of(context).device.open(address));
+  news.open(url);
 }
 
 Color _levelColor(NotifyLevel level, Palette p) => switch (level) {
@@ -33,26 +30,13 @@ Color _levelColor(NotifyLevel level, Palette p) => switch (level) {
   NotifyLevel.error => p.alert,
 };
 
-/// When it came: the time today, the date before (as the history says them).
-String _when(BuildContext context, DateTime at) {
-  final local = at.toLocal();
-  final now = DateTime.now();
-  final words = MaterialLocalizations.of(context);
-  return local.year == now.year && local.month == now.month && local.day == now.day
-      ? words.formatTimeOfDay(TimeOfDay.fromDateTime(local), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context))
-      : words.formatMediumDate(local);
-}
-
 /// One announcement: its kind in a stripe on the leading side, its words, its picture and its buttons.
 class NewsCard extends StatelessWidget {
-  const NewsCard({super.key, required this.news, required this.item, this.title = true, this.when = false, this.onClose, this.raised = false, this.after});
+  const NewsCard({super.key, required this.news, required this.item, this.title = true, this.onClose, this.raised = false, this.after});
 
   final News news;
   final NotifyItem item;
   final bool title;
-
-  /// Whether it says when it came (in the list).
-  final bool when;
 
   /// Its close button, where it may be closed.
   final VoidCallback? onClose;
@@ -99,11 +83,6 @@ class NewsCard extends StatelessWidget {
                                   )
                                 : const SizedBox.shrink(),
                           ),
-                          if (when)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 8, left: 8, right: 8),
-                              child: Text(_when(context, item.createdAt), style: type(13, 500, color: p.inkFaint)),
-                            ),
                           if (onClose != null)
                             IconButton(
                               onPressed: onClose,
@@ -116,11 +95,11 @@ class NewsCard extends StatelessWidget {
                         ],
                       ),
                       Padding(
-                        padding: EdgeInsets.only(top: title || when ? 2 : 0, right: onClose == null ? 0 : 10),
+                        padding: EdgeInsets.only(top: title ? 2 : 0, right: onClose == null ? 0 : 10),
                         child: NotificationBody(
                           item: item,
                           style: type(15, 450, color: p.inkSoft, height: 1.5),
-                          onLink: (uri) => _open(context, news, item, uri.toString()),
+                          onLink: (uri) => _open(news, item, uri.toString()),
                         ),
                       ),
                       if (image != null && image.startsWith('https://'))
@@ -148,7 +127,7 @@ class NewsCard extends StatelessWidget {
                                   a.label,
                                   kind: i == 0 ? PillKind.green : PillKind.quiet,
                                   onPressed: () {
-                                    _open(context, news, item, a.url);
+                                    _open(news, item, a.url);
                                     after?.call();
                                   },
                                 ),
@@ -167,74 +146,8 @@ class NewsCard extends StatelessWidget {
   }
 }
 
-/// The bell, while there's something under it; it opens the list.
-class NewsBell extends StatelessWidget {
-  const NewsBell({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final news = NewsScope.of(context);
-    if (news == null || !news.on || news.listed.isEmpty) return const SizedBox.shrink();
-    final p = Palette.of(context);
-    final unread = news.unread;
-    final label = unread > 0 ? t('Announcements: {n} new', {'n': unread}) : t('Announcements');
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(start: 8),
-      child: IconButton(
-        onPressed: () => _inbox(context, news),
-        tooltip: label,
-        color: p.ink,
-        style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(40, 40)),
-        icon: Badge(
-          isLabelVisible: unread > 0,
-          label: Text(num_(unread)),
-          backgroundColor: p.ink,
-          textColor: p.bg,
-          child: const Icon(Icons.notifications_none_rounded),
-        ),
-      ),
-    );
-  }
-
-  static Future<void> _inbox(BuildContext context, News news) async {
-    // Opened: everything in it has been seen.
-    unawaited(news.readAll());
-    final height = MediaQuery.sizeOf(context).height;
-    await showSheet<void>(
-      context,
-      ListenableBuilder(
-        listenable: news,
-        builder: (context, _) {
-          final listed = news.listed;
-          return Sheet(
-            title: t('Announcements'),
-            children: [
-              if (listed.isEmpty)
-                Text(t('Nothing new.'), style: type(15, 500, color: Palette.of(context).inkSoft))
-              else
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: height * 0.7),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: listed.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (context, i) => NewsCard(
-                      news: news,
-                      item: listed[i],
-                      when: true,
-                      onClose: listed[i].dismissible ? () => news.dismiss(listed[i].id) : null,
-                    ),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// Banners on top of a screen, until closed (where they may be).
+/// Banners on top of a screen, until closed (where they may be). One meant for
+/// a list (inbox) is one of them too, and can always be closed.
 class NewsBanners extends StatelessWidget {
   const NewsBanners({super.key});
 
@@ -242,8 +155,12 @@ class NewsBanners extends StatelessWidget {
   Widget build(BuildContext context) {
     final news = NewsScope.of(context);
     if (news == null) return const SizedBox.shrink();
-    final banners = [for (final i in news.items) if (i.display == NotifyDisplay.banner && !i.state.dismissed) i];
+    final banners = news.banners;
     if (banners.isEmpty) return const SizedBox.shrink();
+    // Shown: seen.
+    for (final item in banners) {
+      if (!item.state.seen) scheduleMicrotask(() => news.seen(item.id));
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -253,7 +170,7 @@ class NewsBanners extends StatelessWidget {
             child: NewsCard(
               news: news,
               item: item,
-              onClose: item.dismissible ? () => news.dismiss(item.id) : null,
+              onClose: item.dismissible || item.display == NotifyDisplay.inbox ? () => news.dismiss(item.id) : null,
             ),
           ),
       ],

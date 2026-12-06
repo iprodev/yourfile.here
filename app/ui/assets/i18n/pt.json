@@ -372,12 +372,11 @@
  "1dvvwok": "Som",
  "1hzyopw": "Quando algo é oferecido a este dispositivo e quando uma transferência termina.",
  "himqqz": "Avisos",
- "1otduhl": {
-  "one": "Avisos: {n} novo",
-  "other": "Avisos: {n} novos"
- },
- "lqppki": "Nada de novo.",
  "17ykqay": "Estatísticas",
  "1d3ywba": "Contar as minhas visitas",
- "1lzydwk": "Que partes do app são abertas, sem dizer quem você é. O que você envia nunca faz parte disso."
+ "1lzydwk": "Que partes do app são abertas, sem dizer quem você é. O que você envia nunca faz parte disso.",
+ "dk2vw6": "Mostrar como notificações",
+ "1bbyzjc": "Não foi possível ativar as notificações. Tente novamente mais tarde.",
+ "oyxbur": "As notificações estão desativadas para este app. Permita nas configurações do Android e depois ative isto.",
+ "5ut63z": "Os novos aparecem como notificações, mesmo com o app fechado. Quem os entrega é o serviço de push do Google."
 }

@@ -346,20 +346,6 @@ function flushEvents(closing = false): void {
   if (events.length) flushEvents(closing)
 }
 
-/** Every announcement under Announcements read. */
-export function readAllNews(): void {
-  if (!service || !items.some((i) => i.inbox && !i.state.read)) return
-  items = items.map((i) => (i.inbox && !i.state.read ? { ...i, state: { ...i.state, seen: true, read: true } } : i))
-  emit()
-  void fetch(`${service.server}/v1/inbox/read-all?key=${encodeURIComponent(service.key)}`, {
-    method: 'POST',
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-    headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ user, platform: 'web', locale, version: __APP_VERSION__ }),
-  }).catch(() => {})
-}
-
 /** Whether the browser asks sites not to track it (Do Not Track, Global Privacy Control). */
 export function doNotTrack(): boolean {
   const n = navigator as Navigator & { globalPrivacyControl?: boolean }

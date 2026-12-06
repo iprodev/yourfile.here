@@ -523,11 +523,6 @@
  "1dvvwok": "Son",
  "1hzyopw": "Quand quelque chose est proposé à cet appareil, et quand un transfert est terminé.",
  "himqqz": "Annonces",
- "1otduhl": {
-  "one": "Annonces : {n} nouvelle",
-  "other": "Annonces : {n} nouvelles"
- },
- "lqppki": "Rien de nouveau.",
  "17ykqay": "Statistiques",
  "1d3ywba": "Compter mes visites",
  "9s6hs1": "Votre navigateur demande aux sites de ne pas le pister : rien n’est donc compté.",
@@ -537,5 +532,7 @@
  "fk3ed2": "Pour les recevoir en notifications sur iPhone et iPad, ajoutez l’app à votre écran d’accueil et activez-les depuis celle-ci.",
  "hcl54e": "Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages de votre navigateur, puis activez ceci.",
  "1bbyzjc": "Les notifications n’ont pas pu être activées. Réessayez plus tard.",
- "8ebyt6": "Les nouvelles s’affichent en notifications, même avec cette page fermée. C’est le service push de votre navigateur qui les livre."
+ "8ebyt6": "Les nouvelles s’affichent en notifications, même avec cette page fermée. C’est le service push de votre navigateur qui les livre.",
+ "oyxbur": "Les notifications sont désactivées pour cette app. Autorisez-les dans les réglages d’Android, puis activez ceci.",
+ "5ut63z": "Les nouvelles s’affichent en notifications, même avec l’app fermée. C’est le service push de Google qui les livre."
 }

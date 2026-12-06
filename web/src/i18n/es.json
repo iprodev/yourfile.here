@@ -523,11 +523,6 @@
  "1dvvwok": "Sonido",
  "1hzyopw": "Cuando se ofrece algo a este dispositivo y cuando termina una transferencia.",
  "himqqz": "Avisos",
- "1otduhl": {
-  "one": "Avisos: {n} nuevo",
-  "other": "Avisos: {n} nuevos"
- },
- "lqppki": "Nada nuevo.",
  "17ykqay": "Estadísticas",
  "1d3ywba": "Contar mis visitas",
  "9s6hs1": "Tu navegador pide a los sitios que no lo rastreen, así que no se cuenta nada.",
@@ -537,5 +532,7 @@
  "fk3ed2": "Para recibirlos como notificaciones en iPhone y iPad, añade la app a tu pantalla de inicio y actívalos desde allí.",
  "hcl54e": "Las notificaciones están bloqueadas para este sitio. Permítelas en los ajustes de tu navegador y luego activa esto.",
  "1bbyzjc": "No se pudieron activar las notificaciones. Inténtalo más tarde.",
- "8ebyt6": "Los nuevos aparecen como notificaciones, incluso con esta página cerrada. Los entrega el servicio push de tu propio navegador."
+ "8ebyt6": "Los nuevos aparecen como notificaciones, incluso con esta página cerrada. Los entrega el servicio push de tu propio navegador.",
+ "oyxbur": "Las notificaciones están desactivadas para esta app. Permítelas en los ajustes de Android y luego activa esto.",
+ "5ut63z": "Los nuevos aparecen como notificaciones, incluso con la app cerrada. Los entrega el servicio push de Google."
 }

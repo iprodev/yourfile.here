@@ -260,7 +260,7 @@ function PrivacyPage({ onOpen }: PageProps) {
       <h3>Announcements and statistics</h3>
       <p>
         The website and the apps show our announcements, such as a new version or planned work on the server: as a
-        banner, a short message, or in the list under the bell at the top. They come from NotifyCenter, a notification
+        banner at the top, a short message or a dialog. They come from NotifyCenter, a notification
         service we run ourselves. To get them, your browser or the app makes up a random ID for your device (it starts
         with “anon-” and says nothing about you), keeps it on your device, and sends it with your language, the app’s
         version and its kind (website, Android and so on). The service keeps which announcements that ID has seen, read,
@@ -273,6 +273,14 @@ function PrivacyPage({ onOpen }: PageProps) {
         subscription’s address and keys, which it keeps under your device’s made-up ID until you turn them off. New
         announcements then go through that push service, encrypted, and your browser shows them, even with the page
         closed.
+      </p>
+      <p>
+        The Android app gets them as notifications through Google’s Firebase Cloud Messaging, unless you turn off Show
+        them as notifications in This device. For that it asks Google Play services on your phone for a token for this
+        copy of the app, and gives it to our notification service, which keeps it under your device’s made-up ID. New
+        announcements then go through Google to your phone, which shows them, even with the app closed; Google sees what
+        they say, as it carries them. Turned off, the token is deleted, on your phone and by our service. A copy built
+        without Firebase, or a phone without Google Play services, never does any of this.
       </p>
       <p>
         The same service counts visits: which part of the app is opened, by its name (like Nearby, never the page’s
@@ -354,7 +362,8 @@ function PrivacyPage({ onOpen }: PageProps) {
         </li>
         <li>
           It contains no advertising code, and connects only to our server, the relay (ours or yours), our relay for
-          apps, our notification service (described above), Cloudflare’s STUN server and the other device. A copy downloaded from GitHub also asks GitHub for
+          apps, our notification service and, on Android, Google’s Firebase Cloud Messaging for its notifications (both
+          described above), Cloudflare’s STUN server and the other device. A copy downloaded from GitHub also asks GitHub for
           the list of releases when you tap Check for updates, to see whether there’s a newer version; GitHub sees your
           IP address, as any website does.
         </li>

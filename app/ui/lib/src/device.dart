@@ -53,7 +53,7 @@ class ReceivedFile {
 /// What the app was opened with, or handed while open: a link to receive
 /// from, or files or a text another app shared to send.
 class Incoming {
-  const Incoming({this.link, this.items = const [], this.text, this.nearby = false});
+  const Incoming({this.link, this.items = const [], this.text, this.nearby = false, this.news});
 
   final String? link;
   final List<SendItem> items;
@@ -62,7 +62,10 @@ class Incoming {
   /// Nothing handed over: the app was opened to show Around you (Android's Quick Settings tile).
   final bool nearby;
 
-  bool get isEmpty => link == null && items.isEmpty && (text == null || text!.isEmpty) && !nearby;
+  /// An announcement's notification, tapped (Android): its id, url and delivery (News.tapped).
+  final Map<String, String?>? news;
+
+  bool get isEmpty => link == null && items.isEmpty && (text == null || text!.isEmpty) && !nearby && news == null;
 }
 
 /// What's in a folder the person picked to send: its files, each named by its
@@ -352,6 +355,12 @@ class Device {
       items: [..._items(value['items']), for (final path in _strings(value['paths'])) itemAt(path)],
       text: value['text'] as String?,
       nearby: value['tab'] == 'nearby',
+      news: value['news'] is Map && (value['news'] as Map)['id'] is String
+          ? {
+              for (final key in const ['id', 'url', 'delivery'])
+                key: (value['news'] as Map)[key] is String ? (value['news'] as Map)[key] as String : null,
+            }
+          : null,
     );
   }
 
@@ -603,6 +612,58 @@ class Device {
 
   /// How the announcements reach the service: null for the usual way (tests stand in).
   http.Client? get newsHttp => null;
+
+  /// Whether the announcements can come as notifications on this device
+  /// (Android, with Firebase in the build and Google Play services on the
+  /// device), and whether Android lets the app show notifications.
+  Future<({bool available, bool allowed})> pushState() async {
+    if (!Platform.isAndroid) return (available: false, allowed: false);
+    try {
+      final state = await _channel.invokeMethod<Object?>('push');
+      if (state is Map) return (available: state['available'] == true, allowed: state['allowed'] == true);
+    } catch (_) {
+      // An Android side without it: none.
+    }
+    return (available: false, allowed: false);
+  }
+
+  /// Asks Android to let the app show notifications (from Android 13 on the
+  /// person is asked; once they've said no for good, the app's notification
+  /// settings open): whether it may.
+  Future<bool> allowNotifications() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await _channel.invokeMethod<bool>('pushAllow') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// This copy's token for the notifications, with their channel named [name]
+  /// (Android's settings show it); null when none can be had.
+  Future<String?> pushToken(String name) async {
+    if (!Platform.isAndroid) return null;
+    try {
+      return await _channel.invokeMethod<String>('pushToken', {'name': name});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// No more notifications: the token is deleted.
+  Future<void> pushOff() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('pushOff');
+    } catch (_) {
+      // Nothing to delete.
+    }
+  }
+
+  /// Whether the announcements come as notifications (on unless turned off).
+  Future<bool> pushWanted() async => (await _settings())['push'] != false;
+
+  Future<void> setPushWanted(bool on) => _set('push', on ? null : false);
 
   Future<void> attention() async {
     if (!desktop) return;

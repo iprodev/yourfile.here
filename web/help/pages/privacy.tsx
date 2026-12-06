@@ -38,10 +38,14 @@ export const privacy: HelpPage = {
       </Section>
       <Section title={t('Announcements and statistics')}>
         <p>
-          {t('News about the service, such as a new version or work on the server, can show in the app, and under the bell at the top. To get it, the app asks our notification service with a made-up ID for your device, which says nothing about you.')}
+          {t('News about the service, such as a new version or work on the server, can show at the top of the app. To get it, the app asks our notification service with a made-up ID for your device, which says nothing about you.')}
         </p>
         <p>
           {tx('If you turn on {setting} in {device}, new ones come as notifications, even with the page closed. Your browser’s own push service delivers them: Google’s, Apple’s or Mozilla’s, for example.', {
+            setting: <Ui>{t('Show them as notifications')}</Ui>,
+            device: <Ui>{t('This device')}</Ui>,
+          })}{' '}
+          {tx('In the Android app they come as notifications too, through Google’s Firebase Cloud Messaging, unless you turn off {setting} in {device}.', {
             setting: <Ui>{t('Show them as notifications')}</Ui>,
             device: <Ui>{t('This device')}</Ui>,
           })}

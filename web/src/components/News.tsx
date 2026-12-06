@@ -1,9 +1,9 @@
 // The site's announcements (lib/notify.ts), in the app's own design: banners
-// over the page, a toast that comes and goes, a dialog, and the list under the
-// bell in the app bar.
+// over the page, a toast that comes and goes, and a dialog. One meant only for
+// a list shows as a banner: there's no list.
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
-import { clock, day, num, t } from '../lib/i18n'
-import { type Notice, readAllNews, safeHref, trackNews, useNews } from '../lib/notify'
+import { t } from '../lib/i18n'
+import { type Notice, safeHref, trackNews, useNews } from '../lib/notify'
 import { Icon } from './Icon'
 import { Modal } from './Modal'
 
@@ -135,63 +135,17 @@ function Close({ onClose }: { onClose(): void }) {
   )
 }
 
-/** When it came: the time today, the date before. */
-function when(at: number): string {
-  return new Date(at).toDateString() === new Date().toDateString() ? clock(at) : day(at)
-}
-
-/** The bell in the app bar, while there's something to list; it opens the list. */
-export function NewsBell() {
-  const { on, items } = useNews()
-  const [open, setOpen] = useState(false)
-  const listed = items.filter((i) => i.inbox && !i.state.dismissed)
-  const unread = listed.filter((i) => !i.state.read).length
-  // Opened: everything in it has been seen.
-  useEffect(() => {
-    if (open && unread) readAllNews()
-  }, [open, unread])
-  if (!on || (!listed.length && !open)) return null
-  const label = unread ? t('Announcements: {n} new', { n: unread }) : t('Announcements')
-  return (
-    <>
-      <button className="chip chip--icon news-bell" onClick={() => setOpen(true)} aria-label={label} title={label}>
-        <Icon name="bell" />
-        {unread > 0 && (
-          <span className="news-bell__count" aria-hidden="true">
-            {num(unread)}
-          </span>
-        )}
-      </button>
-      <Modal open={open} title={t('Announcements')} variant="page" onClose={() => setOpen(false)}>
-        {listed.length ? (
-          <ul className="news-list">
-            {listed.map((item) => (
-              <li key={item.id} className={`news-item news-item--${item.level}`}>
-                <div className="news-item__head">
-                  <p className="news-item__title" dir={item.dir || undefined} lang={item.locale || undefined}>
-                    {item.title}
-                  </p>
-                  <span className="news-item__when">{when(item.createdAt)}</span>
-                  {item.dismissible && <Close onClose={() => trackNews(item.id, 'dismiss')} />}
-                </div>
-                <NewsText item={item} title={false} />
-                <NewsImage item={item} />
-                <NewsActions item={item} />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="muted">{t('Nothing new.')}</p>
-        )}
-      </Modal>
-    </>
-  )
-}
-
-/** Banners across the top of the page, until closed (when they may be). */
+/**
+ * Banners across the top of the page, until closed (when they may be). One
+ * meant for a list (inbox) is one of them too, and can always be closed.
+ */
 export function NewsBanners() {
   const { items } = useNews()
-  const banners = items.filter((i) => i.display === 'banner' && !i.state.dismissed)
+  const banners = items.filter((i) => (i.display === 'banner' || i.display === 'inbox') && !i.state.dismissed)
+  // Shown: seen.
+  useEffect(() => {
+    for (const item of banners) if (!item.state.seen) trackNews(item.id, 'seen')
+  }, [banners])
   if (!banners.length) return null
   return (
     <div className="news-banners">
@@ -202,7 +156,7 @@ export function NewsBanners() {
             <NewsImage item={item} />
             <NewsActions item={item} />
           </div>
-          {item.dismissible && <Close onClose={() => trackNews(item.id, 'dismiss')} />}
+          {(item.dismissible || item.display === 'inbox') && <Close onClose={() => trackNews(item.id, 'dismiss')} />}
         </section>
       ))}
     </div>

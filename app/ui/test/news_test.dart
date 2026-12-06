@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:yourfile/src/device.dart' show Incoming;
 import 'package:yourfile/src/news.dart';
 
 import 'fakes.dart';
@@ -50,11 +51,10 @@ void main() {
     }
   });
 
-  testWidgets('announcements: a banner, a toast, the bell and its list, and the statistics', (tester) async {
+  testWidgets('announcements: banners, a toast, and the statistics', (tester) async {
     final asked = <Uri>[];
     final events = <Map<String, Object?>>[];
     final collected = <Map<String, Object?>>[];
-    var readAll = 0;
     final items = [
       item('b1', 'banner', 'Maintenance tonight', {'level': 'warning', 'html': '<p>From <strong>22:00</strong>.</p>'}),
       item('i1', 'inbox', 'Version 9.9 is out', {'html': '<p>Try it.</p>', 'url': 'https://example.com/v9'}),
@@ -73,9 +73,6 @@ void main() {
           for (final e in (jsonDecode(request.body) as Map)['events'] as List) {
             events.add(Map<String, Object?>.from(e as Map));
           }
-          return http.Response('{}', 202);
-        case '/v1/inbox/read-all':
-          readAll++;
           return http.Response('{}', 202);
         case '/v1/collect':
           collected.add(Map<String, Object?>.from(jsonDecode(request.body) as Map));
@@ -115,25 +112,26 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     expect(find.text('Something new'), findsNothing);
 
-    // The bell lists the one for it; opened, it's read.
-    expect(find.byIcon(Icons.notifications_none_rounded), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.notifications_none_rounded));
-    await tester.pumpAndSettle();
-    expect(find.text('Announcements'), findsOneWidget);
+    // The one meant for a list is a banner too (there's no list), seen as it shows.
     expect(find.text('Version 9.9 is out'), findsOneWidget);
-    expect(readAll, 1);
+    expect(did(), contains('i1 seen'));
+    expect(find.byIcon(Icons.notifications_none_rounded), findsNothing);
     await tester.tap(find.text('Open'));
     await tester.pump(const Duration(seconds: 1));
     expect(device.opened.last, 'https://example.com/v9');
     expect(did(), contains('i1 click'));
-    await tester.tapAt(const Offset(10, 10));
-    await tester.pumpAndSettle();
 
-    // Closing the banner.
-    await tester.tap(find.descendant(of: find.ancestor(of: find.text('Maintenance tonight'), matching: find.byType(Material)).first, matching: find.byIcon(Icons.close)));
+    // Closing the banners.
+    Finder closeOf(String title) =>
+        find.descendant(of: find.ancestor(of: find.text(title), matching: find.byType(Material)).first, matching: find.byIcon(Icons.close));
+    await tester.tap(closeOf('Maintenance tonight'));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Maintenance tonight'), findsNothing);
     expect(did(), contains('b1 dismiss'));
+    await tester.tap(closeOf('Version 9.9 is out'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Version 9.9 is out'), findsNothing);
+    expect(did(), contains('i1 dismiss'));
 
     // This device counts as a section of its own, and has the switch; off, nothing more is counted.
     await tester.tap(find.text('This device'));
@@ -152,13 +150,110 @@ void main() {
     expect(views(), ['/', '/device'], reason: 'turned off');
   });
 
+  testWidgets('as notifications: the token with the service, the switch, and one tapped', (tester) async {
+    final sent = <String, List<Map<String, Object?>>>{};
+    var fcm = true;
+    final service = MockClient((request) async {
+      final path = request.url.path;
+      if (path == '/v1/inbox') {
+        return http.Response(jsonEncode({'items': <Object>[], 'pollAfter': 60}), 200, headers: {'content-type': 'application/json'});
+      }
+      if (path == '/v1/push/config') {
+        return http.Response(jsonEncode({'webPush': {'enabled': false}, 'fcm': {'enabled': fcm}}), 200, headers: {'content-type': 'application/json'});
+      }
+      if (path.startsWith('/v1/push/')) {
+        (sent[path] ??= []).add(Map<String, Object?>.from(jsonDecode(request.body) as Map));
+        return http.Response('{"fcmConfigured":true,"removed":true}', 200, headers: {'content-type': 'application/json'});
+      }
+      return http.Response('{}', 202);
+    });
+    final device = FakeDevice()
+      ..notify = NotifyService(Uri.parse('https://notify.example.com'), 'pk_ExampleExampleExample1')
+      ..newsHttp = service
+      ..pushAvailable = true
+      ..notificationsAllowed = false;
+
+    await pumpApp(tester, backend: FakeBackend(), device: device);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+
+    // On unless turned off: the token goes to the service even before Android
+    // lets the app show them, with their channel named.
+    expect(device.pushCalls, ['token Announcements']);
+    final subscribed = sent['/v1/push/subscriptions']!.single;
+    expect(subscribed['type'], 'fcm');
+    expect(subscribed['token'], 'fcm-token-1');
+    expect(subscribed['user'], 'anon-0123456789abcdef01234567');
+
+    // The switch is off while Android doesn't let them show; turned on, it's asked.
+    await tester.tap(find.text('This device'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Show them as notifications'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    SwitchListTile toggle() => tester.widget<SwitchListTile>(find.ancestor(of: find.text('Show them as notifications'), matching: find.byType(SwitchListTile)));
+    expect(toggle().value, isFalse);
+    await tester.tap(find.text('Show them as notifications'));
+    await tester.pumpAndSettle();
+    expect(device.pushCalls, ['token Announcements', 'allow', 'token Announcements']);
+    expect(toggle().value, isTrue);
+    expect(find.text('New ones show as notifications, even with the app closed. Google’s push service delivers them.'), findsOneWidget);
+
+    // Off: the token deleted, and forgotten by the service.
+    await tester.tap(find.text('Show them as notifications'));
+    await tester.pumpAndSettle();
+    expect(device.pushCalls.last, 'off');
+    expect(sent['/v1/push/unsubscribe']!.single, {'type': 'fcm', 'token': 'fcm-token-1'});
+    expect(device.pushWantedSetting, isFalse);
+    expect(toggle().value, isFalse);
+
+    // On again where Android won't let them show: it says where to allow them.
+    device
+      ..notificationsAllowed = false
+      ..allowWhenAsked = false;
+    await tester.tap(find.text('Show them as notifications'));
+    await tester.pumpAndSettle();
+    expect(toggle().value, isFalse);
+    expect(find.text('Notifications are off for this app. Allow them in Android’s settings, then turn this on.'), findsOneWidget);
+
+    // One tapped in Android's notifications: counted as opened, its link opened.
+    device.handed.add(const Incoming(news: {'id': 'n1', 'url': '/about', 'delivery': 'd-123'}));
+    await tester.pump(const Duration(seconds: 1));
+    expect(sent['/v1/push/opened']!.single, {'delivery': 'd-123'});
+    expect(device.opened.last, 'https://yourfile.here/about');
+  });
+
+  testWidgets("not where they can't come as notifications", (tester) async {
+    final service = MockClient((request) async {
+      if (request.url.path == '/v1/inbox') {
+        return http.Response(jsonEncode({'items': <Object>[], 'pollAfter': 60}), 200, headers: {'content-type': 'application/json'});
+      }
+      if (request.url.path == '/v1/push/config') {
+        return http.Response(jsonEncode({'fcm': {'enabled': false}}), 200, headers: {'content-type': 'application/json'});
+      }
+      return http.Response('{}', 202);
+    });
+    final device = FakeDevice()
+      ..notify = NotifyService(Uri.parse('https://notify.example.com'), 'pk_ExampleExampleExample1')
+      ..newsHttp = service
+      ..pushAvailable = true;
+    await pumpApp(tester, backend: FakeBackend(), device: device);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    expect(device.pushCalls, isEmpty, reason: 'the service has no Firebase credentials');
+    await tester.tap(find.text('This device'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Count my visits'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Show them as notifications'), findsNothing);
+  });
+
   testWidgets('without a service, nothing of it shows', (tester) async {
-    final device = FakeDevice();
+    final device = FakeDevice()..pushAvailable = true;
     await pumpApp(tester, backend: FakeBackend(), device: device);
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.notifications_none_rounded), findsNothing);
     await tester.tap(find.text('This device'));
     await tester.pumpAndSettle();
     expect(find.text('Count my visits'), findsNothing);
+    expect(find.text('Show them as notifications'), findsNothing);
+    expect(device.pushCalls, isEmpty);
   });
 }

@@ -232,7 +232,8 @@
  "1tmy9yd": "Um som, e num celular Android uma vibração curta, avisa quando algo é oferecido e quando chegou. Para ficar em silêncio, desative {setting} em {device}.",
  "x6fdv0": "O nome do seu dispositivo, os dispositivos com que você pareou, as suas configurações e o seu histórico ficam no seu dispositivo, e em nenhum outro lugar. Sem contas e sem anúncios.",
  "1f4wrfd": "Avisos e estatísticas",
- "byvh4x": "As novidades do serviço, como uma versão nova ou trabalhos no servidor, podem aparecer no app e debaixo do sino no topo. Para recebê-las, o app consulta o nosso serviço de notificações com um identificador inventado para o seu dispositivo, que não diz nada sobre você.",
  "fz2xg8": "O serviço também conta que partes do app são abertas e de que site vêm os visitantes, sem saber quem são. Os seus arquivos, os seus links e o que você envia nunca fazem parte disso. Para parar, desative {setting} em {device}. Um navegador que pede aos sites que não o rastreiem nunca é contado.",
- "1bhjhos": "Se você ativar {setting} em {device}, os novos chegam como notificações, mesmo com a página fechada. Quem os entrega é o serviço de push do seu próprio navegador: o do Google, da Apple ou da Mozilla, por exemplo."
+ "1bhjhos": "Se você ativar {setting} em {device}, os novos chegam como notificações, mesmo com a página fechada. Quem os entrega é o serviço de push do seu próprio navegador: o do Google, da Apple ou da Mozilla, por exemplo.",
+ "1qg9zxa": "As novidades do serviço, como uma versão nova ou trabalhos no servidor, podem aparecer no topo do app. Para recebê-las, o app consulta o nosso serviço de notificações com um identificador inventado para o seu dispositivo, que não diz nada sobre você.",
+ "17vqrcn": "No app para Android, elas também chegam como notificações, pelo Firebase Cloud Messaging do Google, a menos que você desative {setting} em {device}."
 }

@@ -523,8 +523,6 @@
  "1dvvwok": "Ses",
  "1hzyopw": "Bu cihaza bir şey gönderilmek istendiğinde ve bir aktarım bittiğinde.",
  "himqqz": "Duyurular",
- "1otduhl": "Duyurular: {n} yeni",
- "lqppki": "Yeni bir şey yok.",
  "17ykqay": "İstatistikler",
  "1d3ywba": "Ziyaretlerimi say",
  "9s6hs1": "Tarayıcınız sitelerden kendisini izlememelerini istiyor, bu yüzden hiçbir şey sayılmıyor.",
@@ -534,5 +532,7 @@
  "fk3ed2": "iPhone ve iPad'de bildirim olarak almak için uygulamayı Ana Ekranınıza ekleyin ve orada açın.",
  "hcl54e": "Bu site için bildirimler engellenmiş. Tarayıcınızın ayarlarından izin verin, sonra bunu açın.",
  "1bbyzjc": "Bildirimler açılamadı. Daha sonra yeniden deneyin.",
- "8ebyt6": "Yenileri, bu sayfa kapalıyken bile bildirim olarak görünür. Onları tarayıcınızın kendi anlık bildirim hizmeti iletir."
+ "8ebyt6": "Yenileri, bu sayfa kapalıyken bile bildirim olarak görünür. Onları tarayıcınızın kendi anlık bildirim hizmeti iletir.",
+ "oyxbur": "Bu uygulama için bildirimler kapalı. Android ayarlarından izin verin, sonra bunu açın.",
+ "5ut63z": "Yenileri, uygulama kapalıyken bile bildirim olarak görünür. Onları Google'ın anlık bildirim hizmeti iletir."
 }

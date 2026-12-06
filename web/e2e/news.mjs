@@ -1,6 +1,6 @@
 // The site's announcements and statistics (lib/notify.ts, components/News.tsx),
-// against a stand-in for NotifyCenter: a banner, the bell and its list, a toast
-// that comes live, closing things, and the statistics, which carry only the
+// against a stand-in for NotifyCenter: banners (one meant for a list among
+// them: there's no list), a toast that comes live, closing things, and the statistics, which carry only the
 // tab's name (never a link's code or key, never a device ID), stop when the
 // person turns them off, and never start when the browser asks not to be
 // tracked. The page's policy lets it reach the service and nothing else.
@@ -128,11 +128,6 @@ const service = createServer(async (req, res) => {
     }
     return res.writeHead(202).end('{}')
   }
-  if (url.pathname === '/v1/inbox/read-all') {
-    events.push({ type: 'read-all' })
-    for (const it of items) if (it.inbox) Object.assign(stateOf(sent.user, it.id), { seen: true, read: true })
-    return res.writeHead(202).end('{}')
-  }
   if (url.pathname === '/v1/push/config') {
     res.writeHead(200, { 'Content-Type': 'application/json' })
     return res.end(JSON.stringify({ webPush: { enabled: true, publicKey: vapid }, fcm: { enabled: false }, telegram: { enabled: false } }))
@@ -206,15 +201,11 @@ try {
   assert.ok(asked.version)
   ok('a banner, with its safe tags and links only, for a made-up device ID')
 
-  // The bell: one new; opened, everything in it is read.
-  const bell = await page.waitForSelector('.news-bell', { visible: true })
-  assert.equal(await bell.$eval('.news-bell__count', (el) => el.textContent), '1')
-  await bell.click()
-  await page.waitForSelector('.news-list ::-p-text(Version 9.9 is out)', { visible: true })
-  await until(() => events.some((e) => e.type === 'read-all'), 'everything read')
-  await page.waitForFunction(() => !document.querySelector('.news-bell__count'))
-  await clickText(page, 'Done')
-  ok('the bell lists it, and opening the list reads it')
+  // One meant for a list shows as a banner too, and is seen there.
+  await page.waitForSelector('.news-banner ::-p-text(Version 9.9 is out)', { visible: true })
+  await until(() => events.some((e) => e.id === 'i1' && e.type === 'seen'), 'the list one seen')
+  assert.equal(await page.$('.news-bell, .news-list'), null, 'no bell, no list')
+  ok('one meant for a list shows as a banner, and is seen')
 
   // A toast that comes while the page is open: shown once, and seen.
   items.push(item('t1', 'toast', 'Something new', { level: 'success', appearance: { duration: 3 } }))
@@ -224,11 +215,13 @@ try {
   await page.waitForFunction(() => !document.querySelector('.news-toast'), { timeout: 8_000 })
   ok('a toast comes live, is seen, and goes by itself')
 
-  // Closing the banner.
-  await page.click('.news-banner .news-close')
+  // Closing the banners.
+  await page.click('.news-banner--warning .news-close')
   await until(() => events.some((e) => e.id === 'b1' && e.type === 'dismiss'), 'the banner closed')
+  await page.click('.news-banner .news-close')
+  await until(() => events.some((e) => e.id === 'i1' && e.type === 'dismiss'), 'the list one closed')
   await page.waitForFunction(() => !document.querySelector('.news-banner'))
-  ok('a banner closes for good')
+  ok('banners close for good')
 
   // Statistics: the tab's name, never an address; no device ID.
   await clickText(page, 'Nearby', '.app-nav')
@@ -330,7 +323,7 @@ try {
   await careful.evaluateOnNewDocument(() => Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true }))
   const counted = collected.length
   await careful.goto(BASE)
-  await careful.waitForSelector('.news-bell', { visible: true })
+  await careful.waitForSelector('.news-banner', { visible: true })
   await clickText(careful, 'Nearby', '.app-nav')
   await sleep(2500)
   assert.equal(collected.length, counted, 'nothing from a browser that asks not to be tracked')

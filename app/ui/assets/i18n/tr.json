@@ -372,9 +372,11 @@
  "1dvvwok": "Ses",
  "1hzyopw": "Bu cihaza bir şey gönderilmek istendiğinde ve bir aktarım bittiğinde.",
  "himqqz": "Duyurular",
- "1otduhl": "Duyurular: {n} yeni",
- "lqppki": "Yeni bir şey yok.",
  "17ykqay": "İstatistikler",
  "1d3ywba": "Ziyaretlerimi say",
- "1lzydwk": "Uygulamanın hangi bölümlerinin açıldığı, kim olduğunuzu söylemeden. Gönderdikleriniz asla buna dahil değildir."
+ "1lzydwk": "Uygulamanın hangi bölümlerinin açıldığı, kim olduğunuzu söylemeden. Gönderdikleriniz asla buna dahil değildir.",
+ "dk2vw6": "Bildirim olarak göster",
+ "1bbyzjc": "Bildirimler açılamadı. Daha sonra yeniden deneyin.",
+ "oyxbur": "Bu uygulama için bildirimler kapalı. Android ayarlarından izin verin, sonra bunu açın.",
+ "5ut63z": "Yenileri, uygulama kapalıyken bile bildirim olarak görünür. Onları Google'ın anlık bildirim hizmeti iletir."
 }

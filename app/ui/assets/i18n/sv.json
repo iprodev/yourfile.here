@@ -372,12 +372,11 @@
  "1dvvwok": "Ljud",
  "1hzyopw": "När något erbjuds den här enheten och när en överföring är klar.",
  "himqqz": "Meddelanden",
- "1otduhl": {
-  "one": "Meddelanden: {n} nytt",
-  "other": "Meddelanden: {n} nya"
- },
- "lqppki": "Inget nytt.",
  "17ykqay": "Statistik",
  "1d3ywba": "Räkna mina besök",
- "1lzydwk": "Vilka delar av appen som öppnas, utan att säga vem du är. Det du skickar ingår aldrig."
+ "1lzydwk": "Vilka delar av appen som öppnas, utan att säga vem du är. Det du skickar ingår aldrig.",
+ "dk2vw6": "Visa som aviseringar",
+ "1bbyzjc": "Aviseringarna gick inte att slå på. Försök igen senare.",
+ "oyxbur": "Aviseringar är avstängda för den här appen. Tillåt dem i Androids inställningar och slå sedan på det här.",
+ "5ut63z": "Nya visas som aviseringar, även när appen är stängd. Googles push-tjänst levererar dem."
 }

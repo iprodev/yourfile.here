@@ -2854,28 +2854,6 @@ summary.history__line::-webkit-details-marker {
 
 /* The site's announcements (News.tsx) --------------------------------------------- */
 
-.news-bell {
-  position: relative;
-  overflow: visible;
-}
-
-.news-bell__count {
-  position: absolute;
-  top: -0.125rem;
-  inset-inline-end: -0.125rem;
-  display: grid;
-  place-items: center;
-  min-width: 1.125rem;
-  height: 1.125rem;
-  padding: 0 0.3rem;
-  border-radius: 99px;
-  background: var(--badge);
-  box-shadow: 0 0 0 2px var(--bg);
-  color: var(--badge-ink);
-  font-size: 0.6875rem;
-  font-weight: 800;
-}
-
 .news-banners {
   display: grid;
   gap: 0.625rem;
@@ -2883,26 +2861,22 @@ summary.history__line::-webkit-details-marker {
 }
 
 /* Its kind (info, success, warning, error) in a stripe on the leading side. */
-.news-banner,
-.news-item {
+.news-banner {
   --news-level: var(--ink-faint);
   border-inline-start: 4px solid var(--news-level);
 }
 
 .news-banner--success,
-.news-item--success,
 .news-toast--success {
   --news-level: var(--live-dot);
 }
 
 .news-banner--warning,
-.news-item--warning,
 .news-toast--warning {
   --news-level: #e2b100;
 }
 
 .news-banner--error,
-.news-item--error,
 .news-toast--error {
   --news-level: var(--alert);
 }
@@ -2922,8 +2896,7 @@ summary.history__line::-webkit-details-marker {
   min-width: 0;
 }
 
-.news-text__title,
-.news-item__title {
+.news-text__title {
   margin: 0;
   font-weight: 800;
   line-height: 1.35;
@@ -3061,44 +3034,6 @@ summary.history__line::-webkit-details-marker {
     top: 5.5rem;
     bottom: auto;
   }
-}
-
-.news-list {
-  display: grid;
-  gap: 0.75rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.news-item {
-  padding: 1rem 0.5rem 1rem 1rem;
-  border-radius: 1.25rem;
-  background: var(--surface);
-}
-
-.news-item__head {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-}
-
-.news-item__title {
-  flex: 1;
-  min-width: 0;
-}
-
-.news-item__when {
-  flex: none;
-  padding-top: 0.125rem;
-  color: var(--ink-faint);
-  font-size: 0.8125rem;
-}
-
-.news-item .news-text,
-.news-item .news-image,
-.news-item .news-actions {
-  padding-inline-end: 0.5rem;
 }
 
 /* Pages linked from a share link ------------------------------------------------- */

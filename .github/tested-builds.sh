@@ -8,7 +8,10 @@
 #
 #   .github/tested-builds.sh fingerprint
 #       what this commit's builds are made from, in 16 characters: the same
-#       for every commit where none of it changed
+#       for every commit where none of it changed. With ANDROID_GOOGLE_SERVICES
+#       (the repository's secret: the Android app's Firebase project, for
+#       announcements as notifications) the project is part of it, so builds
+#       made before it was added, or with another one, aren't taken for these.
 #   .github/tested-builds.sh check
 #       what the fingerprint covers is what app.yml runs for
 #   .github/tested-builds.sh find FINGERPRINT
@@ -31,8 +34,13 @@ PARTS="android linux-x64 linux-arm64 windows-x64 windows-arm64 macos cli-linux c
 
 fingerprint() {
   # The commits' own record of each path (a folder's tree, a file's blob).
-  # shellcheck disable=SC2086
-  git -C "$root" ls-tree HEAD -- $PATHS | sha256sum | cut -c1-16
+  {
+    # shellcheck disable=SC2086
+    git -C "$root" ls-tree HEAD -- $PATHS
+    if [ -n "${ANDROID_GOOGLE_SERVICES:-}" ]; then
+      printf 'firebase %s\n' "$(printf '%s' "$ANDROID_GOOGLE_SERVICES" | sha256sum | cut -c1-64)"
+    fi
+  } | sha256sum | cut -c1-16
 }
 
 check() {

@@ -523,8 +523,6 @@
  "1dvvwok": "Ton",
  "1hzyopw": "Wenn diesem Gerät etwas angeboten wird und wenn eine Übertragung fertig ist.",
  "himqqz": "Ankündigungen",
- "1otduhl": "Ankündigungen: {n} neu",
- "lqppki": "Nichts Neues.",
  "17ykqay": "Statistik",
  "1d3ywba": "Meine Besuche zählen",
  "9s6hs1": "Dein Browser bittet Websites, ihn nicht zu verfolgen, deshalb wird nichts gezählt.",
@@ -534,5 +532,7 @@
  "fk3ed2": "Um sie auf iPhone und iPad als Benachrichtigungen zu bekommen, füge die App zum Home-Bildschirm hinzu und schalte sie dort ein.",
  "hcl54e": "Benachrichtigungen sind für diese Seite blockiert. Erlaube sie in den Einstellungen deines Browsers und schalte das hier dann ein.",
  "1bbyzjc": "Benachrichtigungen konnten nicht eingeschaltet werden. Versuch es später noch einmal.",
- "8ebyt6": "Neue erscheinen als Benachrichtigungen, auch wenn diese Seite geschlossen ist. Der Push-Dienst deines Browsers stellt sie zu."
+ "8ebyt6": "Neue erscheinen als Benachrichtigungen, auch wenn diese Seite geschlossen ist. Der Push-Dienst deines Browsers stellt sie zu.",
+ "oyxbur": "Benachrichtigungen sind für diese App ausgeschaltet. Erlaube sie in den Android-Einstellungen und schalte das hier dann ein.",
+ "5ut63z": "Neue erscheinen als Benachrichtigungen, auch wenn die App geschlossen ist. Der Push-Dienst von Google stellt sie zu."
 }

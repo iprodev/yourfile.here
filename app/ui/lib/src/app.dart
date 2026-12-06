@@ -185,7 +185,6 @@ class Screen extends StatelessWidget {
                         ),
                       ),
                       ...actions,
-                      const NewsBell(),
                     ],
                   ),
                 ),

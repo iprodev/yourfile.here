@@ -523,11 +523,6 @@
  "1dvvwok": "Ljud",
  "1hzyopw": "När något erbjuds den här enheten och när en överföring är klar.",
  "himqqz": "Meddelanden",
- "1otduhl": {
-  "one": "Meddelanden: {n} nytt",
-  "other": "Meddelanden: {n} nya"
- },
- "lqppki": "Inget nytt.",
  "17ykqay": "Statistik",
  "1d3ywba": "Räkna mina besök",
  "9s6hs1": "Din webbläsare ber webbplatser att inte spåra den, så inget räknas.",
@@ -537,5 +532,7 @@
  "fk3ed2": "För att få dem som aviseringar på iPhone och iPad lägger du appen på hemskärmen och slår på dem där.",
  "hcl54e": "Aviseringar är blockerade för den här webbplatsen. Tillåt dem i webbläsarens inställningar och slå sedan på det här.",
  "1bbyzjc": "Aviseringarna gick inte att slå på. Försök igen senare.",
- "8ebyt6": "Nya visas som aviseringar, även när den här sidan är stängd. Din webbläsares egen push-tjänst levererar dem."
+ "8ebyt6": "Nya visas som aviseringar, även när den här sidan är stängd. Din webbläsares egen push-tjänst levererar dem.",
+ "oyxbur": "Aviseringar är avstängda för den här appen. Tillåt dem i Androids inställningar och slå sedan på det här.",
+ "5ut63z": "Nya visas som aviseringar, även när appen är stängd. Googles push-tjänst levererar dem."
 }

@@ -297,6 +297,23 @@ class _DevicePageState extends State<DevicePage> {
           t('A list of what you sent and received, kept on this device only. Turning it off clears it.'),
           style: hint,
         ),
+        // The site's announcements as notifications, where they can be (news.dart).
+        if (NewsScope.of(context) case final news? when news.pushOffered) ...[
+          const SizedBox(height: 22),
+          Text(t('Announcements'), style: heading),
+          const SizedBox(height: 10),
+          _Toggle(
+            value: news.push,
+            onChanged: (on) => news.pushBusy ? null : news.setPush(on),
+            title: t('Show them as notifications'),
+          ),
+          const SizedBox(height: 8),
+          Text(switch (news.pushNote) {
+            PushNote.blocked => t('Notifications are off for this app. Allow them in Android’s settings, then turn this on.'),
+            PushNote.failed => t('Notifications couldn’t be turned on. Try again later.'),
+            null => t('New ones show as notifications, even with the app closed. Google’s push service delivers them.'),
+          }, style: hint),
+        ],
         // The site's statistics, when it has a service for them (news.dart).
         if (NewsScope.of(context) case final news? when news.on) ...[
           const SizedBox(height: 22),

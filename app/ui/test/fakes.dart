@@ -494,6 +494,37 @@ class FakeDevice extends Device {
   Future<bool> statsOn() async => stats;
   @override
   Future<void> setStats(bool on) async => stats = on;
+
+  /// The announcements as notifications: whether this phone can have them,
+  /// whether Android lets the app show them (and does once asked), the token,
+  /// whether they're wanted, and what was asked of it.
+  bool pushAvailable = false;
+  bool notificationsAllowed = true;
+  bool allowWhenAsked = true;
+  String? token = 'fcm-token-1';
+  bool pushWantedSetting = true;
+  final pushCalls = <String>[];
+  @override
+  Future<({bool available, bool allowed})> pushState() async => (available: pushAvailable, allowed: notificationsAllowed);
+  @override
+  Future<bool> allowNotifications() async {
+    pushCalls.add('allow');
+    if (allowWhenAsked) notificationsAllowed = true;
+    return notificationsAllowed;
+  }
+
+  @override
+  Future<String?> pushToken(String name) async {
+    pushCalls.add('token $name');
+    return token;
+  }
+
+  @override
+  Future<void> pushOff() async => pushCalls.add('off');
+  @override
+  Future<bool> pushWanted() async => pushWantedSetting;
+  @override
+  Future<void> setPushWanted(bool on) async => pushWantedSetting = on;
   @override
   Future<List<String>> addresses() async => foundAt;
   @override

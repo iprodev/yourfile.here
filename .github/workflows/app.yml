@@ -62,6 +62,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          ANDROID_GOOGLE_SERVICES: ${{ secrets.ANDROID_GOOGLE_SERVICES }}
         run: |
           .github/tested-builds.sh check
           fingerprint=$(.github/tested-builds.sh fingerprint)
@@ -174,12 +175,28 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: app/ui/tool/signing-key.sh >> "$GITHUB_OUTPUT"
 
+      # Announcements as notifications (Firebase Cloud Messaging), when the
+      # repository has the Firebase project's google-services.json among its
+      # secrets; without it the app shows them only while it's open.
+      - name: Firebase
+        id: firebase
+        env:
+          ANDROID_GOOGLE_SERVICES: ${{ secrets.ANDROID_GOOGLE_SERVICES }}
+        run: |
+          if [ -n "$ANDROID_GOOGLE_SERVICES" ]; then
+            printf '%s' "$ANDROID_GOOGLE_SERVICES" > app/ui/android/app/google-services.json
+            echo "with=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No ANDROID_GOOGLE_SERVICES secret: built without Firebase."
+            echo "with=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build the APKs and the bundle
         run: app/ui/tool/build-apks.sh
 
       - name: Remove the key
         if: always()
-        run: rm -f "$RUNNER_TEMP/yourfile-release.jks" app/ui/android/key.properties
+        run: rm -f "$RUNNER_TEMP/yourfile-release.jks" app/ui/android/key.properties app/ui/android/app/google-services.json
 
       # The same app is the one for TVs and Chromebooks. There's no TV emulator
       # to try it on here (Google's TV system images for x86 computers are
@@ -201,6 +218,25 @@ jobs:
             echo "It requires hardware a TV or a Chromebook may not have." >&2; exit 1
           fi
           "$aapt2" dump xmltree --file AndroidManifest.xml "$apk" | grep -q "defaultWidth" || { echo "It has no window size for a Chromebook." >&2; exit 1; }
+
+      # Firebase is in it when it should be, and never asks for the advertising ID.
+      - name: Its notifications
+        working-directory: app/ui
+        env:
+          FIREBASE: ${{ steps.firebase.outputs.with }}
+        run: |
+          aapt2=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          apk=build/apks/yourfile.here-$VERSION-android-arm64-v8a.apk
+          "$aapt2" dump xmltree --file AndroidManifest.xml "$apk" > "$RUNNER_TEMP/manifest.txt"
+          if grep -q "com.google.android.gms.permission.AD_ID" "$RUNNER_TEMP/manifest.txt"; then
+            echo "It asks for the advertising ID." >&2; exit 1
+          fi
+          if [ "$FIREBASE" = true ]; then
+            grep -q "com.google.firebase.messaging.FirebaseMessagingService" "$RUNNER_TEMP/manifest.txt" || { echo "Firebase isn't in it." >&2; exit 1; }
+            "$aapt2" dump resources "$apk" | grep -q "string/google_app_id" || { echo "It has no Firebase project." >&2; exit 1; }
+          elif grep -q "com.google.firebase" "$RUNNER_TEMP/manifest.txt"; then
+            echo "Firebase is in a build without a project." >&2; exit 1
+          fi
 
       # The one for today's phones on its own, to try on one.
       - uses: actions/upload-artifact@v4

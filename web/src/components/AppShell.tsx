@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { msg, num, t } from '../lib/i18n'
 import { Icon, type IconName } from './Icon'
-import { NewsBanners, NewsBell, NewsPopups } from './News'
+import { NewsBanners, NewsPopups } from './News'
 import { PipMark } from './Pip'
 import { UpdateBanner } from './UpdateBanner'
 
@@ -35,7 +35,6 @@ export function AppShell({ live = false, actions, nav, children }: Props) {
             </p>
           )}
           {actions}
-          <NewsBell />
         </div>
       </header>
       {nav}
