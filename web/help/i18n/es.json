@@ -232,8 +232,8 @@
  "1tmy9yd": "Un sonido, y en un teléfono Android una vibración corta, avisa cuando te ofrecen algo y cuando ha llegado. Para que no suene, desactiva {setting} en {device}.",
  "x6fdv0": "El nombre de tu dispositivo, los dispositivos con los que te vinculaste, tu configuración y tu historial se guardan en tu dispositivo, y en ningún otro sitio. Sin cuentas y sin anuncios.",
  "1f4wrfd": "Avisos y estadísticas",
- "fz2xg8": "El servicio también cuenta qué partes de la app se abren y de qué sitio vienen los visitantes, sin saber quiénes son. Tus archivos, tus enlaces y lo que envías nunca forman parte de ello. Para detenerlo, desactiva {setting} en {device}. Un navegador que pide a los sitios que no lo rastreen nunca se cuenta.",
  "1bhjhos": "Si activas {setting} en {device}, los nuevos llegan como notificaciones, incluso con la página cerrada. Los entrega el servicio push de tu propio navegador: el de Google, el de Apple o el de Mozilla, por ejemplo.",
  "1qg9zxa": "Las novedades del servicio, como una versión nueva o trabajos en el servidor, pueden aparecer en la parte de arriba de la app. Para recibirlas, la app consulta nuestro servicio de notificaciones con un identificador inventado para tu dispositivo, que no dice nada de ti.",
- "17vqrcn": "En la app de Android también llegan como notificaciones, a través de Firebase Cloud Messaging de Google, a menos que desactives {setting} en {device}."
+ "17vqrcn": "En la app de Android también llegan como notificaciones, a través de Firebase Cloud Messaging de Google, a menos que desactives {setting} en {device}.",
+ "xgti7t": "El servicio también cuenta qué partes de la app se abren, de qué sitio vienen los visitantes y algunas cosas que se hacen en ella: instalarla, una versión nueva, elegir un idioma o un aspecto. No sabe quién eres, y tus archivos, tus enlaces y lo que envías nunca forman parte de ello. Un navegador que pide a los sitios que no lo rastreen nunca se cuenta."
 }

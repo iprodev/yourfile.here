@@ -51,10 +51,7 @@ export const privacy: HelpPage = {
           })}
         </p>
         <p>
-          {tx('The service also counts which parts of the app are opened, and which site visitors come from, without knowing who they are. Your files, your links and what you send are never part of it. To stop it, turn off {setting} in {device}. A browser that asks sites not to track it is never counted.', {
-            setting: <Ui>{t('Count my visits')}</Ui>,
-            device: <Ui>{t('This device')}</Ui>,
-          })}
+          {t('The service also counts which parts of the app are opened, which site visitors come from, and a few things done in it: installing it, a new version, a language or a look chosen. It doesn’t know who you are, and your files, your links and what you send are never part of it. A browser that asks sites not to track it is never counted.')}
         </p>
       </Section>
       <Notes title={t('Good to know')}>

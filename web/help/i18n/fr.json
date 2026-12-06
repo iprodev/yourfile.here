@@ -232,8 +232,8 @@
  "1tmy9yd": "Un son, et sur un téléphone Android une courte vibration, signale qu’on vous propose quelque chose et que c’est arrivé. Pour rester au calme, désactivez {setting} dans {device}.",
  "x6fdv0": "Le nom de votre appareil, les appareils associés, vos réglages et votre historique sont gardés sur votre appareil, et nulle part ailleurs. Pas de compte, pas de publicité.",
  "1f4wrfd": "Annonces et statistiques",
- "fz2xg8": "Le service compte aussi quelles parties de l’app sont ouvertes, et de quel site viennent les visiteurs, sans savoir qui ils sont. Vos fichiers, vos liens et ce que vous envoyez n’en font jamais partie. Pour l’arrêter, désactivez {setting} dans {device}. Un navigateur qui demande aux sites de ne pas le pister n’est jamais compté.",
  "1bhjhos": "Si vous activez {setting} dans {device}, les nouvelles arrivent en notifications, même avec la page fermée. C’est le service push de votre navigateur qui les livre : celui de Google, d’Apple ou de Mozilla, par exemple.",
  "1qg9zxa": "Les nouvelles du service, comme une nouvelle version ou des travaux sur le serveur, peuvent s’afficher en haut de l’app. Pour les recevoir, l’app interroge notre service de notifications avec un identifiant inventé pour votre appareil, qui ne dit rien de vous.",
- "17vqrcn": "Dans l’app Android, elles arrivent aussi en notifications, par Firebase Cloud Messaging de Google, sauf si vous désactivez {setting} dans {device}."
+ "17vqrcn": "Dans l’app Android, elles arrivent aussi en notifications, par Firebase Cloud Messaging de Google, sauf si vous désactivez {setting} dans {device}.",
+ "xgti7t": "Le service compte aussi les parties de l’app qui sont ouvertes, les sites d’où viennent les visiteurs, et quelques actions faites dans l’app : l’installer, une nouvelle version, une langue ou une apparence choisie. Il ne sait pas qui vous êtes, et vos fichiers, vos liens et ce que vous envoyez n’en font jamais partie. Un navigateur qui demande aux sites de ne pas le suivre n’est jamais compté."
 }

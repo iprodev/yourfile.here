@@ -1,14 +1,18 @@
 // The site's announcements (lib/notify.ts), in the app's own design: banners
-// over the page, a toast that comes and goes, and a dialog. One meant only for
-// a list shows as a banner: there's no list.
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+// over the page, a toast that comes and goes, and a dialog, each where, as
+// large, as late and for as long as it says (its appearance, set in the
+// service). One meant only for a list shows as a banner: there's no list.
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../lib/i18n'
-import { type Notice, safeHref, trackNews, useNews } from '../lib/notify'
+import { type Notice, answerPushOffer, safeHref, trackNews, useNews } from '../lib/notify'
 import { Icon } from './Icon'
 import { Modal } from './Modal'
 
 /** How long a toast stays when the announcement doesn't say. */
-const TOAST_SECONDS = 8
+const TOAST_SECONDS = 6
+
+/** How long after the page opens notifications are offered, the first time. */
+const OFFER_AFTER_MS = 3000
 
 /** Opens an announcement's link: one on this site in place, any other in a new tab. */
 function openLink(href: string, id: string): void {
@@ -135,22 +139,97 @@ function Close({ onClose }: { onClose(): void }) {
   )
 }
 
-/**
- * Banners across the top of the page, until closed (when they may be). One
- * meant for a list (inbox) is one of them too, and can always be closed.
- */
-export function NewsBanners() {
-  const { items } = useNews()
-  const banners = items.filter((i) => (i.display === 'banner' || i.display === 'inbox') && !i.state.dismissed)
-  // Shown: seen.
+// What this page has done with them: when each one with a delay first came
+// (it shows that long after), and since when each banner or dialog with a
+// duration has been up (it goes when the time is over, and, being shown once,
+// doesn't come back on the next visit).
+const cameAt = new Map<string, number>()
+const upSince = new Map<string, number>()
+
+/** Whether its delay is over; until then, when it will be. */
+function readyAt(item: Notice, now: number): number {
+  if (!item.appearance.delay) return 0
+  if (!cameAt.has(item.id)) cameAt.set(item.id, now)
+  return (cameAt.get(item.id) ?? now) + item.appearance.delay * 1000
+}
+
+/** A banner or dialog with a duration: when it goes (0 when it has none, or isn't up yet). */
+function goesAt(item: Notice): number {
+  const seconds = item.appearance.duration
+  const since = upSince.get(item.id)
+  return seconds && since !== undefined ? since + seconds * 1000 : 0
+}
+
+/** Whether a banner or dialog may be up now: its delay over, and, with a duration, not yet shown or still in its time. */
+function showable(item: Notice, now: number): boolean {
+  if (readyAt(item, now) > now) return false
+  if (!item.appearance.duration) return true
+  if (!upSince.has(item.id)) return !item.state.seen
+  return goesAt(item) > now
+}
+
+/** Renders again when the next of these times comes (a delay over, a time up). */
+function useAt(times: number[]): number {
+  const [, setTick] = useState(0)
+  const now = Date.now()
+  const next = Math.min(...times.filter((at) => at > now))
   useEffect(() => {
-    for (const item of banners) if (!item.state.seen) trackNews(item.id, 'seen')
-  }, [banners])
-  if (!banners.length) return null
+    if (!Number.isFinite(next)) return
+    const timer = setTimeout(() => setTick((n) => n + 1), Math.max(0, next - Date.now()) + 20)
+    return () => clearTimeout(timer)
+  }, [next])
+  return now
+}
+
+function sizeClass(base: string, item: Notice): string {
+  return item.appearance.size === 'medium' ? '' : ` ${base}--${item.appearance.size}`
+}
+
+/**
+ * Banners, at the top of the page or fixed at the bottom of the screen, until
+ * closed (when they may be) or their time is over. One meant for a list
+ * (inbox) is one of them too, at the top, and can always be closed.
+ */
+export function NewsBanners({ place = 'top' }: { place?: 'top' | 'bottom' }) {
+  const { items } = useNews()
+  const now = Date.now()
+  const mine = items.filter(
+    (i) =>
+      (i.display === 'banner' || i.display === 'inbox') &&
+      !i.state.dismissed &&
+      (i.appearance.position === 'bottom') === (place === 'bottom'),
+  )
+  const banners = mine.filter((i) => showable(i, now))
+  for (const item of banners) if (item.appearance.duration && !upSince.has(item.id)) upSince.set(item.id, now)
+  useAt([...mine.map((i) => readyAt(i, now)), ...banners.map(goesAt)])
+  // Shown: seen.
+  const unseen = banners.filter((i) => !i.state.seen).map((i) => i.id).join(' ')
+  useEffect(() => {
+    for (const id of unseen.split(' ')) if (id) trackNews(id, 'seen')
+  }, [unseen])
+  // Those at the bottom: toasts come above them (--news-below in styles.css).
+  const below = useRef<HTMLDivElement>(null)
+  const shown = banners.length > 0
+  useEffect(() => {
+    const box = below.current
+    if (place !== 'bottom' || !shown || !box || typeof ResizeObserver !== 'function') return
+    const root = document.documentElement.style
+    const watch = new ResizeObserver(() => root.setProperty('--news-below', `${box.offsetHeight + 10}px`))
+    watch.observe(box)
+    return () => {
+      watch.disconnect()
+      root.removeProperty('--news-below')
+    }
+  }, [place, shown])
+  if (!shown) return null
   return (
-    <div className="news-banners">
+    <div ref={below} className={place === 'bottom' ? 'news-banners news-banners--bottom' : 'news-banners'}>
       {banners.map((item) => (
-        <section key={item.id} className={`news-banner news-banner--${item.level}`} aria-label={item.title}>
+        <section
+          key={item.id}
+          className={`news-banner news-banner--${item.level}${sizeClass('news-banner', item)}`}
+          aria-label={item.title}
+        >
           <div className="news-banner__main">
             <NewsText item={item} />
             <NewsImage item={item} />
@@ -163,11 +242,22 @@ export function NewsBanners() {
   )
 }
 
-/** A toast for each new one, one at a time, and the dialog for one that asks for it. */
+/**
+ * A toast for each new one, one at a time, where it says; the dialog for one
+ * that asks for it; and, the first time the site is opened, the offer of
+ * notifications.
+ */
 export function NewsPopups() {
-  const { items } = useNews()
+  const { items, offering } = useNews()
   const [toast, setToast] = useState<Notice | null>(null)
-  const next = items.find((i) => i.display === 'toast' && !i.state.seen && !i.state.dismissed)
+  const now = Date.now()
+  const toasts = items.filter((i) => i.display === 'toast' && !i.state.seen && !i.state.dismissed)
+  const next = toasts.find((i) => readyAt(i, now) <= now)
+  const dialogs = items.filter((i) => i.display === 'modal' && !i.state.dismissed && !(i.dismissible && i.state.clicked))
+  // A dialog stays until it's closed, or, when it can't be, until it ends or its time is over.
+  const modal = dialogs.find((i) => showable(i, now))
+  if (modal?.appearance.duration && !upSince.has(modal.id)) upSince.set(modal.id, now)
+  useAt([...toasts.map((i) => readyAt(i, now)), ...dialogs.map((i) => readyAt(i, now)), ...(modal ? [goesAt(modal)] : [])])
 
   // A new one shows once: it's seen as soon as it's up.
   useEffect(() => {
@@ -178,20 +268,28 @@ export function NewsPopups() {
 
   useEffect(() => {
     if (!toast) return
-    const timer = setTimeout(() => setToast(null), (toast.duration || TOAST_SECONDS) * 1000)
+    const seconds = toast.appearance.duration ?? TOAST_SECONDS
+    if (!seconds) return
+    const timer = setTimeout(() => setToast(null), seconds * 1000)
     return () => clearTimeout(timer)
   }, [toast])
 
-  // A dialog stays until it's closed, or, when it can't be, until it ends.
-  const modal = items.find((i) => i.display === 'modal' && !i.state.dismissed && !(i.dismissible && i.state.clicked))
   useEffect(() => {
     if (modal && !modal.state.seen) trackNews(modal.id, 'seen')
   }, [modal])
 
+  // The offer, a few seconds after the page opens, while no toast is up.
+  const [offerNow, setOfferNow] = useState(false)
+  useEffect(() => {
+    if (!offering) return
+    const timer = setTimeout(() => setOfferNow(true), OFFER_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [offering])
+
   return (
     <>
       {toast && (
-        <div className={`news-toast news-toast--${toast.level}${toast.top ? ' news-toast--top' : ''}`} role="status">
+        <div className={`news-toast news-toast--${toast.level}${toastPlace(toast)}${sizeClass('news-toast', toast)}`} role="status">
           <div className="news-toast__main">
             <NewsText item={toast} />
             <NewsActions item={toast} after={() => setToast(null)} />
@@ -204,11 +302,32 @@ export function NewsPopups() {
           />
         </div>
       )}
+      {!toast && offering && offerNow && (
+        <div className="news-toast news-toast--success news-offer" role="dialog" aria-label={t('Get announcements as notifications?')}>
+          <div className="news-toast__main">
+            <div className="news-text">
+              <p className="news-text__title">{t('Get announcements as notifications?')}</p>
+              <div className="news-body">
+                <p>{t('News about the service, such as a new version, even with the page closed.')}</p>
+              </div>
+            </div>
+            <div className="news-actions">
+              <button className="news-action news-action--first" onClick={() => void answerPushOffer(true)}>
+                {t('Turn on')}
+              </button>
+              <button className="news-action" onClick={() => void answerPushOffer(false)}>
+                {t('Not now')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {modal && (
         <Modal
           open
           title={modal.title}
           dismissible={modal.dismissible}
+          className={`news-modal${modal.appearance.position && modal.appearance.position !== 'center' ? ` news-modal--${modal.appearance.position}` : ''}${sizeClass('news-modal', modal)}`}
           onClose={() => {
             if (modal.dismissible) trackNews(modal.id, 'dismiss')
           }}
@@ -220,4 +339,10 @@ export function NewsPopups() {
       )}
     </>
   )
+}
+
+/** A toast's place: at the top or the bottom, and on a wide screen, at the start, in the middle or at the end. */
+function toastPlace(item: Notice): string {
+  const [edge = 'bottom', side = 'end'] = (item.appearance.position || 'bottom-end').split('-')
+  return `${edge === 'top' ? ' news-toast--top' : ''}${side === 'end' ? '' : ` news-toast--${side}`}`
 }

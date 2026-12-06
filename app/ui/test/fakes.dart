@@ -485,15 +485,14 @@ class FakeDevice extends Device {
   NotifyService? notify;
   @override
   http.Client? newsHttp;
-  bool stats = true;
+  /// The version it ran before this start (null: its first start).
+  String? previous = appVersion;
   @override
   Future<NotifyService?> notifyService(String site) async => notify;
   @override
   Future<String> newsId() async => 'anon-0123456789abcdef01234567';
   @override
-  Future<bool> statsOn() async => stats;
-  @override
-  Future<void> setStats(bool on) async => stats = on;
+  Future<String?> get previousVersion async => previous;
 
   /// The announcements as notifications: whether this phone can have them,
   /// whether Android lets the app show them (and does once asked), the token,

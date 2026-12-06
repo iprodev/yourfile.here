@@ -1,7 +1,8 @@
 /// The site's announcements (news.dart), the app's own way, as the website
-/// shows them (web/src/components/News.tsx): banners on top of a screen, a
-/// toast that comes and goes, and a dialog. One meant only for a list shows as
-/// a banner: there's no list.
+/// shows them (web/src/components/News.tsx): banners on top of a screen or at
+/// the bottom, a toast that comes and goes, and a dialog, each where, as
+/// large, as late and for as long as it says (News keeps the times). One meant
+/// only for a list shows as a banner: there's no list.
 library;
 
 import 'dart:async';
@@ -15,7 +16,14 @@ import '../theme.dart';
 import '../widgets.dart';
 
 /// How long a toast stays when the announcement doesn't say.
-const _toastFor = Duration(seconds: 8);
+const _toastFor = Duration(seconds: 6);
+
+/// Its size, as the announcement says: small, medium or large.
+double _scale(NotifyItem item) => switch (item.appearance.size) {
+  'small' => 0.9,
+  'large' => 1.15,
+  _ => 1,
+};
 
 /// Opens one of its links (News.open), counted as a click.
 void _open(News news, NotifyItem item, String url) {
@@ -51,6 +59,7 @@ class NewsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final image = item.imageUrl;
+    final scale = item.display == NotifyDisplay.inbox ? 1.0 : _scale(item);
     final actions = [for (final a in item.actions) if (a.url != null && a.url!.isNotEmpty) (label: a.label, url: a.url!)];
     if (actions.isEmpty && (item.url ?? '').isNotEmpty) actions.add((label: t('Open'), url: item.url!));
     return Material(
@@ -66,7 +75,7 @@ class NewsCard extends StatelessWidget {
             Container(width: 4, color: _levelColor(item.level, p)),
             Expanded(
               child: Padding(
-                padding: EdgeInsetsDirectional.fromSTEB(14, 12, onClose == null ? 14 : 4, 14),
+                padding: EdgeInsetsDirectional.fromSTEB(14, 12 * scale, onClose == null ? 14 : 4, 14 * scale),
                 child: Directionality(
                   textDirection: item.direction,
                   child: Column(
@@ -79,7 +88,7 @@ class NewsCard extends StatelessWidget {
                             child: title
                                 ? Padding(
                                     padding: const EdgeInsets.only(top: 6),
-                                    child: Text(item.title, style: type(16, 800, color: p.ink, height: 1.35)),
+                                    child: Text(item.title, style: type(16 * scale, 800, color: p.ink, height: 1.35)),
                                   )
                                 : const SizedBox.shrink(),
                           ),
@@ -98,7 +107,7 @@ class NewsCard extends StatelessWidget {
                         padding: EdgeInsets.only(top: title ? 2 : 0, right: onClose == null ? 0 : 10),
                         child: NotificationBody(
                           item: item,
-                          style: type(15, 450, color: p.inkSoft, height: 1.5),
+                          style: type(15 * scale, 450, color: p.inkSoft, height: 1.5),
                           onLink: (uri) => _open(news, item, uri.toString()),
                         ),
                       ),
@@ -146,8 +155,9 @@ class NewsCard extends StatelessWidget {
   }
 }
 
-/// Banners on top of a screen, until closed (where they may be). One meant for
-/// a list (inbox) is one of them too, and can always be closed.
+/// Banners on top of a screen, until closed (where they may be) or their time
+/// is over. One meant for a list (inbox) is one of them too, and can always be
+/// closed. (Those meant for the bottom are over every screen: NewsPopups.)
 class NewsBanners extends StatelessWidget {
   const NewsBanners({super.key});
 
@@ -155,31 +165,38 @@ class NewsBanners extends StatelessWidget {
   Widget build(BuildContext context) {
     final news = NewsScope.of(context);
     if (news == null) return const SizedBox.shrink();
-    final banners = news.banners;
+    final banners = news.banners();
     if (banners.isEmpty) return const SizedBox.shrink();
-    // Shown: seen.
-    for (final item in banners) {
-      if (!item.state.seen) scheduleMicrotask(() => news.seen(item.id));
-    }
+    _seen(news, banners);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final item in banners)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: NewsCard(
-              news: news,
-              item: item,
-              onClose: item.dismissible || item.display == NotifyDisplay.inbox ? () => news.dismiss(item.id) : null,
-            ),
+            child: _banner(news, item),
           ),
       ],
     );
   }
 }
 
-/// Over every screen: a toast for each new one, one at a time, and the
-/// dialog of one that asks for it.
+Widget _banner(News news, NotifyItem item, {bool raised = false}) => NewsCard(
+  news: news,
+  item: item,
+  raised: raised,
+  onClose: item.dismissible || item.display == NotifyDisplay.inbox ? () => news.dismiss(item.id) : null,
+);
+
+/// Shown: seen.
+void _seen(News news, List<NotifyItem> shown) {
+  for (final item in shown) {
+    if (!item.state.seen) scheduleMicrotask(() => news.seen(item.id));
+  }
+}
+
+/// Over every screen: a toast for each new one, one at a time, where it says;
+/// banners meant for the bottom; and the dialog of one that asks for it.
 class NewsPopups extends StatefulWidget {
   const NewsPopups({super.key, required this.news, required this.child});
 
@@ -211,77 +228,121 @@ class _NewsPopupsState extends State<NewsPopups> {
     if (!mounted) return;
     final news = widget.news;
     if (_toast == null) {
-      for (final item in news.items) {
-        if (item.display == NotifyDisplay.toast && !item.state.seen && !item.state.dismissed) {
-          // Shown once: it's seen as soon as it's up.
-          _toast = item;
-          news.seen(item.id);
-          _timer = Timer(item.appearance.duration ?? _toastFor, _hide);
-          break;
-        }
+      final next = news.nextToast;
+      if (next != null) {
+        // Shown once: it's seen as soon as it's up. It stays for its time, or
+        // until it's closed when that's none.
+        _toast = next;
+        news.seen(next.id);
+        final stays = next.appearance.duration ?? _toastFor;
+        if (stays > Duration.zero) _timer = Timer(stays, _hide);
       }
     }
-    final modal = _modal;
-    if (modal != null && !modal.state.seen) news.seen(modal.id);
+    final dialog = news.dialog;
+    if (dialog != null && !dialog.state.seen) news.seen(dialog.id);
     setState(() {});
   }
 
   void _hide() {
     _timer?.cancel();
     if (mounted) setState(() => _toast = null);
-  }
-
-  NotifyItem? get _modal {
-    for (final i in widget.news.items) {
-      if (i.display == NotifyDisplay.modal && !i.state.dismissed && !(i.dismissible && i.state.clicked)) return i;
-    }
-    return null;
+    // The next one, if one is waiting.
+    if (mounted) _changed();
   }
 
   @override
   Widget build(BuildContext context) {
     final news = widget.news;
     final toast = _toast;
-    final modal = _modal;
+    final modal = news.dialog;
+    final below = news.banners(bottom: true);
+    _seen(news, below);
     final pad = MediaQuery.paddingOf(context);
+    final wide = MediaQuery.sizeOf(context).width >= 700;
     final p = Palette.of(context);
+    final position = toast?.appearance.position ?? 'bottom-end';
+    final toastAtTop = position.startsWith('top');
+    // On a wide screen a toast sits at the start, in the middle or at the end,
+    // as wide as its size; on a phone, across.
+    Widget? toastCard;
+    if (toast != null) {
+      toastCard = Align(
+        alignment: !wide
+            ? Alignment.center
+            : position.endsWith('start')
+            ? AlignmentDirectional.centerStart
+            : position.endsWith('center')
+            ? Alignment.center
+            : AlignmentDirectional.centerEnd,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: switch (toast.appearance.size) {
+              'small' => 360,
+              'large' => 620,
+              _ => 520,
+            },
+          ),
+          child: Semantics(
+            liveRegion: true,
+            child: NewsCard(
+              news: news,
+              item: toast,
+              raised: true,
+              after: _hide,
+              onClose: () {
+                news.dismiss(toast.id);
+                _hide();
+              },
+            ),
+          ),
+        ),
+      );
+    }
+    final bottom = [
+      if (toastCard != null && !toastAtTop) toastCard,
+      for (final item in below)
+        Center(
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: _banner(news, item, raised: true)),
+        ),
+    ];
+    final dialogAt = switch (modal?.appearance.position) {
+      'top' => Alignment.topCenter,
+      'bottom' => Alignment.bottomCenter,
+      _ => Alignment.center,
+    };
     return Stack(
       children: [
         widget.child,
-        if (toast != null)
+        if (toastCard != null && toastAtTop) Positioned(left: 16, right: 16, top: pad.top + 64, child: toastCard),
+        if (bottom.isNotEmpty)
           Positioned(
             left: 16,
             right: 16,
-            top: toast.appearance.position?.startsWith('top') ?? false ? pad.top + 64 : null,
-            bottom: toast.appearance.position?.startsWith('top') ?? false ? null : pad.bottom + 96,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: Semantics(
-                  liveRegion: true,
-                  child: NewsCard(
-                    news: news,
-                    item: toast,
-                    raised: true,
-                    after: _hide,
-                    onClose: () {
-                      news.dismiss(toast.id);
-                      _hide();
-                    },
-                  ),
-                ),
-              ),
+            bottom: pad.bottom + 96,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, card) in bottom.indexed) Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : 10), child: card),
+              ],
             ),
           ),
         if (modal != null) ...[
           const Positioned.fill(child: ModalBarrier(color: Color(0x8a000000), dismissible: false)),
           Positioned.fill(
             child: SafeArea(
-              child: Center(
+              child: Align(
+                alignment: dialogAt,
                 child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 440),
+                    constraints: BoxConstraints(
+                      maxWidth: switch (modal.appearance.size) {
+                        'small' => 360,
+                        'large' => 600,
+                        _ => 440,
+                      },
+                    ),
                     child: Material(
                       color: p.bg,
                       borderRadius: BorderRadius.circular(28),
@@ -294,7 +355,7 @@ class _NewsPopupsState extends State<NewsPopups> {
                           children: [
                             Directionality(
                               textDirection: modal.direction,
-                              child: Text(modal.title, style: type(22, 750, color: p.ink, spacing: -0.3)),
+                              child: Text(modal.title, style: type(22 * _scale(modal), 750, color: p.ink, spacing: -0.3)),
                             ),
                             const SizedBox(height: 12),
                             NewsCard(news: news, item: modal, title: false),

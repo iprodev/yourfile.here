@@ -44,6 +44,7 @@ export function AppShell({ live = false, actions, nav, children }: Props) {
           {children}
         </div>
       </main>
+      <NewsBanners place="bottom" />
       <NewsPopups />
       <UpdateBanner />
     </div>

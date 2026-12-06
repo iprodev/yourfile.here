@@ -22,6 +22,8 @@ dependencies:
   url_launcher: ^6.3.3
   file_selector: ^1.0.3
   http: ^1.2.0
+  # The time, as the tests can move it (when announcements show: news.dart).
+  clock: ^1.1.3
   # The site's announcements (NotifyCenter's own client, at a fixed commit).
   notifycenter:
     git:

@@ -605,10 +605,27 @@ class Device {
     return made;
   }
 
-  /// Whether the site's statistics count this copy's screens (on unless turned off).
-  Future<bool> statsOn() async => (await _settings())['stats'] != false;
+  /// The version this copy ran before this start, and this one noted for the
+  /// next: null on its very first start, '' for a copy from before versions
+  /// were noted (0.17.0). Ask it before anything else writes the settings on
+  /// a first start (News.start does).
+  Future<String?> get previousVersion => _previousVersion ??= _notePreviousVersion();
+  Future<String?>? _previousVersion;
 
-  Future<void> setStats(bool on) => _set('stats', on ? null : false);
+  Future<String?> _notePreviousVersion() async {
+    String? before;
+    try {
+      await _kept.update((settings) {
+        final noted = settings['version'];
+        before = noted is String ? noted : (settings.isEmpty ? null : '');
+        settings['version'] = version;
+      });
+    } catch (_) {
+      // Can't be noted: as if it were this one, then.
+      return version;
+    }
+    return before;
+  }
 
   /// How the announcements reach the service: null for the usual way (tests stand in).
   http.Client? get newsHttp => null;

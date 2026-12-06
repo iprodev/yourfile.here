@@ -263,12 +263,15 @@ function PrivacyPage({ onOpen }: PageProps) {
         banner at the top, a short message or a dialog. They come from NotifyCenter, a notification
         service we run ourselves. To get them, your browser or the app makes up a random ID for your device (it starts
         with “anon-” and says nothing about you), keeps it on your device, and sends it with your language, the app’s
-        version and its kind (website, Android and so on). The service keeps which announcements that ID has seen, read,
+        version and its kind (website, Android and so on); the website also the kind of system your browser runs on and
+        whether it’s installed as an app, and the Android app whether it’s on a TV, so that an announcement can be meant
+        for those. The service keeps which announcements that ID has seen, read,
         opened or closed, so that they don’t come back, for as long as it keeps the announcement. While the app is open
         it stays connected to the service, so that a new announcement shows at once.
       </p>
       <p>
-        If you turn on Show them as notifications in This device, your browser subscribes to them with its own push
+        The first time you open the website it offers them as notifications. If you turn them on, there or later with
+        Show them as notifications in This device, your browser subscribes to them with its own push
         service (Google’s for Chrome, Apple’s for Safari, Mozilla’s for Firefox) and gives our notification service the
         subscription’s address and keys, which it keeps under your device’s made-up ID until you turn them off. New
         announcements then go through that push service, encrypted, and your browser shows them, even with the page
@@ -276,7 +279,8 @@ function PrivacyPage({ onOpen }: PageProps) {
       </p>
       <p>
         The Android app gets them as notifications through Google’s Firebase Cloud Messaging, unless you turn off Show
-        them as notifications in This device. For that it asks Google Play services on your phone for a token for this
+        them as notifications in This device; the first time it opens, Android asks you whether it may show
+        notifications at all. For that it asks Google Play services on your phone for a token for this
         copy of the app, and gives it to our notification service, which keeps it under your device’s made-up ID. New
         announcements then go through Google to your phone, which shows them, even with the app closed; Google sees what
         they say, as it carries them. Turned off, the token is deleted, on your phone and by our service. A copy built
@@ -288,11 +292,17 @@ function PrivacyPage({ onOpen }: PageProps) {
         connection, your country and the kind of browser, system and device. Your device’s ID doesn’t go with these, and
         neither IP addresses nor browser details are stored: a visitor is counted by a code made from the day, the IP
         address and the browser, which changes every day and can’t be traced back. Visits are kept for 90 days, and the
-        totals per day for two years. Your files, your links and what you send are never part of it.
+        totals per day for two years. Your files, your links and what you send are never part of it. The apps say the
+        kind of system and device they run on, as a browser does.
       </p>
       <p>
-        To stop the counting, turn off Count my visits in This device. Your browser’s Do Not Track or Global Privacy
-        Control setting stops it too. Announcements still show. Like any website, the service sees your IP address while
+        It also counts a few things done in the app: the website installed as an app, the app’s first start, each new
+        version (which one), and a language or a look chosen (which one). These go with your device’s made-up ID, which
+        the service uses only to see whether you opened an announcement shortly before (within a day), so that it can
+        credit the announcement with them, and doesn’t keep.
+      </p>
+      <p>
+        Your browser’s Do Not Track or Global Privacy Control setting stops the counting. Announcements still show. Like any website, the service sees your IP address while
         it answers, and pictures in an announcement load only from it.
       </p>
 
