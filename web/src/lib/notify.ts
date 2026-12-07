@@ -591,6 +591,16 @@ export function keyBytes(text: string): Uint8Array<ArrayBuffer> {
 }
 
 /** Who and what the service was last told: told again when any of it changes, and once a day. */
+/**
+ * What the service needs of a subscription: where to send and the keys to
+ * encrypt with. Chrome and Firefox add an expirationTime, which versions of
+ * the service before 1.7 refuse ("unknown field"), so it's left out.
+ */
+function subscriptionOf(sub: PushSubscription): { endpoint: string; keys: { p256dh: string; auth: string } } {
+  const json = sub.toJSON()
+  return { endpoint: sub.endpoint, keys: { p256dh: json.keys?.p256dh ?? '', auth: json.keys?.auth ?? '' } }
+}
+
 function pushSignature(): string {
   return [user, locale, __APP_VERSION__, tags.join(','), new Date().toISOString().slice(0, 10)].join('|')
 }
@@ -602,7 +612,7 @@ async function tellService(sub: PushSubscription): Promise<void> {
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
     headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ user, type: 'webpush', subscription: sub.toJSON(), platform: 'web', locale, version: __APP_VERSION__, tags }),
+    body: JSON.stringify({ user, type: 'webpush', subscription: subscriptionOf(sub), platform: 'web', locale, version: __APP_VERSION__, tags }),
   })
   if (!res.ok) throw new Error(`subscriptions: ${res.status}`)
   store(PUSH_KEY, pushSignature())

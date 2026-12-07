@@ -135,6 +135,9 @@ const service = createServer(async (req, res) => {
     return res.end(JSON.stringify({ webPush: { enabled: true, publicKey: vapid }, fcm: { enabled: false }, telegram: { enabled: false } }))
   }
   if (url.pathname === '/v1/push/subscriptions') {
+    // As strict as the service before 1.7, which refused fields it didn't know.
+    const unknown = Object.keys(sent.subscription ?? {}).filter((k) => k !== 'endpoint' && k !== 'keys')
+    if (unknown.length) return res.writeHead(400).end(JSON.stringify({ error: { code: 'invalid_body', message: `unknown field "${unknown[0]}"` } }))
     subscribed.push(sent)
     return res.writeHead(201).end('{}')
   }
@@ -282,7 +285,8 @@ try {
     const sub = {
       endpoint: 'https://push.example/one',
       options: { applicationServerKey: null },
-      toJSON: () => ({ endpoint: 'https://push.example/one', keys: { p256dh: 'p', auth: 'a' } }),
+      // As Chrome's, with the expirationTime the service once refused.
+      toJSON: () => ({ endpoint: 'https://push.example/one', expirationTime: null, keys: { p256dh: 'p', auth: 'a' } }),
       unsubscribe: async () => {
         window.subscribedNow = false
         return true
