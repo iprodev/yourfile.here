@@ -6,7 +6,7 @@
 import './setup'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { elsewhere, keyBytes, notice, safeHref, webTags } from '../src/lib/notify'
+import { elsewhere, keyBytes, notice, retryAfter, safeHref, webTags } from '../src/lib/notify'
 
 ;(globalThis as { location?: unknown }).location = new URL('https://yourfile.here/#nearby')
 
@@ -110,4 +110,13 @@ test('tags: the kind of system, and an installed app', () => {
   assert.deepEqual(webTags('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36', 0, false), ['windows'])
   assert.deepEqual(webTags('Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0', 0, false), ['linux'])
   assert.deepEqual(webTags('', 0, false), [])
+})
+
+test('told to wait: its Retry-After, kept between 1 and 60 seconds, and up to 3 seconds more', () => {
+  assert.equal(retryAfter('2', 0), 2000)
+  assert.equal(retryAfter('2', 1), 5000)
+  assert.equal(retryAfter(null, 0), 5000)
+  assert.equal(retryAfter('soon', 0), 5000)
+  assert.equal(retryAfter('0', 0), 5000)
+  assert.equal(retryAfter('600', 0), 60000)
 })

@@ -131,7 +131,7 @@ class _DevicePageState extends State<DevicePage> {
   }
 
   Future<void> _look(String look) async {
-    NewsScope.read(context)?.event('appearance: $look');
+    NewsScope.read(context)?.event('appearance', {'appearance': look});
     setState(() => _appearance = look);
     appearance.value = themeModeOf(look);
     await Services.of(context).device.setAppearance(look);
@@ -600,7 +600,7 @@ class _LanguageSheetState extends State<LanguageSheet> {
   }
 
   Future<void> _choose(String? code) async {
-    NewsScope.read(context)?.event('language: ${code ?? 'auto'}');
+    NewsScope.read(context)?.event('language', {'language': code ?? 'auto'});
     final device = Services.of(context).device;
     setState(() => _chosen = code);
     await device.chooseLanguage(code);

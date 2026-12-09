@@ -77,7 +77,7 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
                 checked={theme === value}
                 onChange={() => {
                   setTheme(value)
-                  trackEvent(`appearance: ${value}`)
+                  trackEvent('appearance', { appearance: value })
                 }}
               />
               <span>{t(label)}</span>
@@ -97,7 +97,7 @@ export function DevicePanel({ nearby }: { nearby: Nearby }) {
           value={chosenLang() ?? 'auto'}
           onChange={(e) => {
             const chosen = e.target.value === 'auto' ? null : (e.target.value as Lang)
-            trackEvent(`language: ${chosen ?? 'auto'}`)
+            trackEvent('language', { language: chosen ?? 'auto' })
             void chooseLang(chosen)
           }}
         >

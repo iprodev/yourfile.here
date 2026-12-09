@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -117,7 +118,7 @@ void main() {
     expect(collected.where((c) => (c['events'] as List).any((e) => (e as Map)['type'] == 'pageview')).single.containsKey('user'), isFalse);
     expect(happened().single['user'], 'anon-0123456789abcdef01234567');
     expect(happened().single['events'], [
-      {'type': 'event', 'name': 'update: $appVersion', 'props': {'from': '0.16.0'}},
+      {'type': 'event', 'name': 'update', 'props': {'version': appVersion, 'from': '0.16.0', 'system': Platform.operatingSystem}},
     ]);
 
     // The toast goes by itself.
@@ -154,7 +155,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 3));
     expect(happened().last['events'], [
-      {'type': 'event', 'name': 'appearance: dark'},
+      {'type': 'event', 'name': 'appearance', 'props': {'appearance': 'dark'}},
     ]);
     await tester.scrollUntilVisible(find.text('Advanced'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Count my visits'), findsNothing);
@@ -219,13 +220,14 @@ void main() {
 
     // The first start ever is an event.
     expect([for (final c in collected) if (c['user'] != null) ...c['events'] as List], [
-      {'type': 'event', 'name': 'install: app'},
+      {'type': 'event', 'name': 'install', 'props': {'kind': 'app', 'system': Platform.operatingSystem}},
     ]);
   });
 
   testWidgets('as notifications: the token with the service, the switch, and one tapped', (tester) async {
     final sent = <String, List<Map<String, Object?>>>{};
     var fcm = true;
+    var refused = 0;
     final service = MockClient((request) async {
       final path = request.url.path;
       if (path == '/v1/inbox') {
@@ -233,6 +235,10 @@ void main() {
       }
       if (path == '/v1/push/config') {
         return http.Response(jsonEncode({'webPush': {'enabled': false}, 'fcm': {'enabled': fcm}}), 200, headers: {'content-type': 'application/json'});
+      }
+      // The first registration waits, as when many devices share one address.
+      if (path == '/v1/push/subscriptions' && refused++ == 0) {
+        return http.Response('{"error":{"code":"rate_limited","message":"Too many registrations."}}', 429, headers: {'content-type': 'application/json', 'retry-after': '5'});
       }
       if (path.startsWith('/v1/push/')) {
         (sent[path] ??= []).add(Map<String, Object?>.from(jsonDecode(request.body) as Map));
@@ -248,6 +254,10 @@ void main() {
 
     await pumpApp(tester, backend: FakeBackend(), device: device);
     await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    // Told to wait, it tries again a few seconds later.
+    expect(sent['/v1/push/subscriptions'], isNull);
+    await tester.pump(const Duration(seconds: 9));
     await tester.pump();
 
     // On unless turned off: the token goes to the service even before Android
