@@ -39,7 +39,7 @@ cleanup() {
   docker rm -f "$APP_TEST" >/dev/null 2>&1 || true
   builder_remove
   docker buildx rm other-project >/dev/null 2>&1 || true
-  docker image rm other-project:latest >/dev/null 2>&1 || true
+  docker image rm other-project:latest ${OTHER_OLD:+"$OTHER_OLD"} >/dev/null 2>&1 || true
   rm -rf "$ENV_FILE" "$OTHER" "$OUT"
 }
 trap cleanup EXIT
@@ -73,15 +73,20 @@ builder_remove # from an earlier run here
 printf 'FROM alpine:3.21\nCOPY data /data\nRUN wc -c /data > /size\n' >"$OTHER/Dockerfile"
 head -c 300000 /dev/urandom >"$OTHER/data"
 docker build -q -t other-project:latest --label com.docker.compose.project=other-project "$OTHER" >/dev/null
+# And with a builder of its own, as this project builds, twice: the image the
+# second took the tag from is an old image of that project.
+docker buildx create --name other-project --driver docker-container >/dev/null
+head -c 300000 /dev/urandom >"$OTHER/data"
+docker buildx build -q --builder other-project --load -t other-project:latest --label com.docker.compose.project=other-project "$OTHER" >/dev/null
 OTHER_OLD=$(docker image inspect -f '{{.Id}}' other-project:latest)
 head -c 300000 /dev/urandom >"$OTHER/data"
-docker build -q -t other-project:latest --label com.docker.compose.project=other-project "$OTHER" >/dev/null
+docker buildx build -q --builder other-project --load -t other-project:latest --label com.docker.compose.project=other-project "$OTHER" >/dev/null
 # Docker's own image store keeps an image a newer one took the tag from;
-# with containerd's (Docker 29's default) it's gone at once.
+# containerd's may not.
 KEEPS_OLD=0
 ! docker image inspect "$OTHER_OLD" >/dev/null 2>&1 || KEEPS_OLD=1
-docker buildx create --name other-project --driver docker-container >/dev/null
-docker buildx build -q --builder other-project "$OTHER" >/dev/null 2>&1
+# GitHub's runners keep them, so there the old images are checked too.
+[[ -z "${CI:-}" ]] || ((KEEPS_OLD)) || fail "Docker here doesn't keep old images: they can't be checked"
 SHARED=$(shared_ids)
 OTHER_RECORDS=$(records_of buildx_buildkit_other-project0)
 [[ -n "$SHARED" && -n "$OTHER_RECORDS" ]] || fail "no cache of the other project to compare"
