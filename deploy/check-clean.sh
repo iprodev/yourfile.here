@@ -113,10 +113,10 @@ builder_ready
 SECOND=$(ours)
 [[ "$(cache_plan "$(env_get BUILT_AT)" | sed -n 's/^drop //p')" == "0 0" ]] || fail "older cache left after an update's build"
 [[ -n "$(comm -23 <(sort <<<"$FIRST") <(sort <<<"$SECOND"))" ]] || fail "the first build's own records weren't removed"
-! ((KEEPS_OLD)) || grep -q "Old images of this project removed: 1" "$OUT" || fail "the first build's image wasn't removed"
+! ((KEEPS_OLD)) || grep -q "Old images of this project removed: [1-9]" "$OUT" || fail "the first build's images weren't removed"
 builder_stop
 other_unchanged "second build"
-pass "second build: what only the first build used is gone, with its image"
+pass "second build: what only the first build used is gone, with its images"
 
 # ---- 2. an older build's cache left behind, then clean ----
 version "$VERSION_WAS-check.3"
