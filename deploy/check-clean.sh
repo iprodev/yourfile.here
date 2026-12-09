@@ -170,9 +170,11 @@ docker run -d --name "$APP_TEST" -p 127.0.0.1:18091:8080 --read-only "$IMAGE" >/
 for _ in $(seq 1 30); do curl -fs http://127.0.0.1:18091/healthz >/dev/null && break; sleep 1; done
 curl -fs http://127.0.0.1:18091/healthz >/dev/null || fail "the app built after clean doesn't answer"
 docker rm -f "$APP_TEST" >/dev/null
-(( $(cache_size) > 0 )) || fail "doctor can't see the cache's size"
+# As doctor reads it, as root (Docker's volumes are root's).
+size=$(sudo bash -c 'source "$1"; trap - ERR; cache_size' _ "$HERE/../yourfile")
+((size > 0)) || fail "doctor can't see the cache's size"
 other_unchanged "the next update"
-pass "the next update starts from the cache clean kept, and its app answers; the cache is $(bytes "$(cache_size)")"
+pass "the next update starts from the cache clean kept, and its app answers; the cache is $(bytes "$size")"
 
 # ---- 4. uninstall ----
 builder_remove
