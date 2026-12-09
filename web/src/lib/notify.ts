@@ -22,7 +22,8 @@
 // address). No device ID goes with them: the service counts visitors by a
 // hash of the day's address and browser, which it can't trace from one day to
 // the next. A few events too (trackEvent): the site installed as an app, a
-// language or a look chosen. They go with the device's made-up ID, which the
+// language or a look chosen, each named for the action with its details in
+// props, which the service breaks down by value. They go with the device's made-up ID, which the
 // service uses only to credit them to an announcement opened shortly before
 // (a conversion) and doesn't keep. None of it when the browser asks sites not
 // to track it.
@@ -213,7 +214,7 @@ function installed(): boolean {
 function countInstall(): void {
   if (stored(INSTALLED_KEY)) return
   store(INSTALLED_KEY, '1')
-  trackEvent('install: pwa')
+  trackEvent('install', { kind: 'pwa', system: webTags(navigator.userAgent, navigator.maxTouchPoints, false)[0] ?? '' })
 }
 
 /**
@@ -494,10 +495,11 @@ function sendPages(closing = false): void {
 }
 
 /**
- * Something the person did, for the statistics: the site installed as an app
- * ('install: pwa'), a language or a look chosen ('language: fa',
- * 'appearance: dark'). The name says it all, as the service lists events by
- * name; nothing about what's sent or received is ever one.
+ * Something the person did, for the statistics, named for the action, with
+ * the details in props, which the service breaks down by value: the site
+ * installed as an app ('install', { kind: 'pwa', system: 'android' }), a
+ * language or a look chosen ('language', { language: 'fa' }; 'appearance',
+ * { appearance: 'dark' }). Nothing about what's sent or received is ever one.
  */
 export function trackEvent(name: string, props?: Record<string, string>): void {
   if (!counting()) return
@@ -607,15 +609,28 @@ function pushSignature(): string {
 
 async function tellService(sub: PushSubscription): Promise<void> {
   if (!service) throw new Error('no service')
-  const res = await fetch(`${service.server}/v1/push/subscriptions?key=${encodeURIComponent(service.key)}`, {
-    method: 'POST',
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-    headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ user, type: 'webpush', subscription: subscriptionOf(sub), platform: 'web', locale, version: __APP_VERSION__, tags }),
-  })
-  if (!res.ok) throw new Error(`subscriptions: ${res.status}`)
+  // Everyone behind one address shares the service's limit on these (a class
+  // on one Wi-Fi, a mobile network): told to wait (429), it tries again after
+  // Retry-After, and a little more to spread them out, up to three times.
+  for (let tries = 0; ; tries++) {
+    const res = await fetch(`${service.server}/v1/push/subscriptions?key=${encodeURIComponent(service.key)}`, {
+      method: 'POST',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ user, type: 'webpush', subscription: subscriptionOf(sub), platform: 'web', locale, version: __APP_VERSION__, tags }),
+    })
+    if (res.ok) break
+    if (res.status !== 429 || tries >= 3) throw new Error(`subscriptions: ${res.status}`)
+    await new Promise((resolve) => setTimeout(resolve, retryAfter(res.headers.get('Retry-After'))))
+  }
   store(PUSH_KEY, pushSignature())
+}
+
+/** How long to wait when the service says so: its Retry-After (1 to 60 seconds; 5 without one), and up to 3 seconds more. */
+export function retryAfter(header: string | null, jitter = Math.random()): number {
+  const seconds = Number(header)
+  return Math.min(60, Math.max(1, Number.isFinite(seconds) && seconds > 0 ? seconds : 5)) * 1000 + jitter * 3000
 }
 
 /**

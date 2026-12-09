@@ -23,9 +23,11 @@
 /// ('/nearby'), and nothing else: no device ID goes with them, so the service
 /// counts a visitor by a code made from the day, the address and the app,
 /// which it can't trace from one day to the next. The app says what kind of
-/// system it runs on (its User-Agent), as a browser does. A few events too:
-/// the app's first start ('install: app'), a new version ('update: 0.17.1'),
-/// a language or a look chosen. They go with the made-up ID, which the
+/// system it runs on (its User-Agent), as a browser does. A few events too,
+/// each named for the action with its details in props, which the service
+/// breaks down by value: the app's first start ('install'), a new version
+/// ('update', with the version and the one before), a language or a look
+/// chosen. They go with the made-up ID, which the
 /// service uses only to credit them to an announcement opened shortly before
 /// (a conversion) and doesn't keep.
 library;
@@ -33,6 +35,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
@@ -235,9 +238,9 @@ class News extends ChangeNotifier {
     notifyListeners();
     final previous = await before;
     if (previous == null) {
-      event('install: app');
+      event('install', {'kind': 'app', 'system': Platform.operatingSystem});
     } else if (previous != device.version) {
-      event('update: ${device.version}', {'from': previous.isEmpty ? 'older' : previous});
+      event('update', {'version': device.version, 'from': previous.isEmpty ? 'older' : previous, 'system': Platform.operatingSystem});
     }
     await client.start();
     _sendSoon();
@@ -313,17 +316,33 @@ class News extends ChangeNotifier {
     if (_pushWanted) await _register(client);
   }
 
-  /// This copy's token, with the service; whether it got there.
+  /// This copy's token, with the service; whether it got there. Everyone
+  /// behind one address shares the service's limit on these (a mobile
+  /// network, a class on one Wi-Fi): told to wait (429), it tries again a few
+  /// seconds later, a little apart from the others, up to three times.
   Future<bool> _register(NotifyCenterClient client) async {
     final token = await device.pushToken(t('Announcements'));
     if (token == null || _disposed) return false;
-    try {
-      await client.registerPushToken(token);
-      return true;
-    } catch (_) {
-      return false;
+    for (var tries = 0; ; tries++) {
+      try {
+        await client.registerPushToken(token);
+        return true;
+      } on NotifyCenterException catch (e) {
+        if (e.statusCode != 429 || tries >= 3 || _disposed) return false;
+        await Future<void>.delayed(retryWait(_random.nextDouble()));
+        if (_disposed) return false;
+      } catch (_) {
+        return false;
+      }
     }
   }
+
+  final _random = Random();
+
+  /// How long to wait when the service says to: five seconds (the Flutter
+  /// client doesn't pass its Retry-After on), and up to three more.
+  @visibleForTesting
+  static Duration retryWait(double jitter) => Duration(milliseconds: 5000 + (jitter * 3000).round());
 
   /// Back in the app: whether Android lets it show them now (its settings may have changed).
   Future<void> _pushAgain() async {
@@ -398,9 +417,9 @@ class News extends ChangeNotifier {
     _sendSoon();
   }
 
-  /// Something the person did, for the statistics, named so that the
-  /// service's list of events says it all: 'install: app', 'update: 0.17.1',
-  /// 'language: fa', 'appearance: dark'. Never anything about what's sent.
+  /// Something the person did, for the statistics, named for the action, with
+  /// the details in [props], which the service breaks down by value:
+  /// ('language', {'language': 'fa'}). Never anything about what's sent.
   void event(String name, [Map<String, String>? props]) {
     if (_disposed) return;
     if (_happenings.length >= 50) _happenings.removeAt(0);

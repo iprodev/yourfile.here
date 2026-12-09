@@ -83,6 +83,7 @@ const inboxAsked = []
 const events = []
 const collected = []
 const subscribed = []
+let refusedOnce = false
 const unsubscribed = []
 const opened = []
 const streams = new Set()
@@ -135,6 +136,11 @@ const service = createServer(async (req, res) => {
     return res.end(JSON.stringify({ webPush: { enabled: true, publicKey: vapid }, fcm: { enabled: false }, telegram: { enabled: false } }))
   }
   if (url.pathname === '/v1/push/subscriptions') {
+    // The first one waits, as when many devices behind one address share the limit.
+    if (!refusedOnce) {
+      refusedOnce = true
+      return res.writeHead(429, { 'Retry-After': '1' }).end(JSON.stringify({ error: { code: 'rate_limited', message: 'Too many registrations.' } }))
+    }
     // As strict as the service before 1.7, which refused fields it didn't know.
     const unknown = Object.keys(sent.subscription ?? {}).filter((k) => k !== 'endpoint' && k !== 'keys')
     if (unknown.length) return res.writeHead(400).end(JSON.stringify({ error: { code: 'invalid_body', message: `unknown field "${unknown[0]}"` } }))
@@ -348,7 +354,8 @@ try {
   }
   assert.ok(shown, 'the push shown')
   assert.deepEqual(await shown.jsonValue(), [['Back online', 'All is well again.', 'nc-p1']])
-  ok('turned on, the browser subscribes, and a push shows as a notification')
+  assert.ok(refusedOnce, 'told to wait once')
+  ok('turned on, the browser subscribes (again when told to wait), and a push shows as a notification')
 
   await clickText(pusher, 'Show them as notifications')
   await until(() => unsubscribed.length === 1, 'the service told to forget it')
@@ -361,10 +368,11 @@ try {
   await page.goto(`${BASE}/#device`)
   assert.equal(await page.$('::-p-text(Count my visits)'), null, 'no switch for the statistics')
   await clickText(page, 'Dark')
-  await until(() => collected.some((c) => c.events.some((e) => e.name === 'appearance: dark')), 'the look counted')
-  const chosen = collected.find((c) => c.events.some((e) => e.name === 'appearance: dark'))
+  const dark = (c) => c.events.some((e) => e.name === 'appearance' && e.props?.appearance === 'dark')
+  await until(() => collected.some(dark), 'the look counted')
+  const chosen = collected.find(dark)
   assert.match(chosen.user, /^anon-[0-9a-f]{24}$/)
-  assert.deepEqual(chosen.events.map((e) => e.type), ['event'])
+  assert.deepEqual(chosen.events, [{ type: 'event', name: 'appearance', props: { appearance: 'dark' } }])
   ok('a look chosen is an event, credited by the device and nothing else')
 
   // A browser that asks not to be tracked is never counted.
