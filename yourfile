@@ -9,12 +9,14 @@
 #   sudo ./yourfile doctor       find and explain problems
 #   sudo ./yourfile https        encrypt Cloudflare → this server too (Full (strict))
 #   sudo ./yourfile p2p          turn on the relay for apps (p2p off: turn it off)
+#   sudo ./yourfile clean        what of this project's build cache can go (--yes: remove it)
 #   sudo ./yourfile uninstall    remove this app (other apps are not touched)
 #   ./yourfile version
 #
 # Safe on servers that already run other apps: it only adds its own Docker
-# project, one nginx site and firewall rules for its own ports. It never
-# restarts nginx (it tests, then reloads) and never touches other containers.
+# project (and a builder of its own, so its build cache is its own), one nginx
+# site and firewall rules for its own ports. It never restarts nginx (it
+# tests, then reloads) and never touches other containers or their cache.
 #
 # Options: --yes (accept the suggested answers), --purge (uninstall: also
 # delete settings and the certificates). Answers can be preset with
@@ -33,6 +35,14 @@ TURN_IMAGE="yourfile-here-turn:latest"
 GUARD_UNIT="yourfile-here-firewall.service"
 GUARD_FILE="/etc/systemd/system/$GUARD_UNIT"
 GUARD_BRIDGE="yf-turn"
+# The builder of this project's own (see "build cache" below), with BuildKit
+# pinned by digest as the Dockerfiles' images are.
+BUILDER="yourfile-here"
+BUILDER_CONTAINER="buildx_buildkit_${BUILDER}0"
+BUILDER_VOLUME="${BUILDER_CONTAINER}_state"
+BUILDKIT_IMAGE="moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c"
+# doctor says a build cache this large could be cleaned.
+CACHE_LARGE=$((5 * 1000 * 1000 * 1000))
 ASSUME_YES=0
 PURGE=0
 
@@ -1035,6 +1045,239 @@ p2p_disable() {
   fw_close "$(env_get P2P_PORT)/tcp" "$(env_get P2P_QUIC_PORT)/udp"
 }
 
+# ----------------------------------------------------------- build cache ----
+#
+# This project's images are built by a builder of its own: a BuildKit
+# container (BUILDER_CONTAINER) that runs only while it builds, with its cache
+# in a volume of its own (BUILDER_VOLUME), at most 2 GB of memory and less CPU
+# than other containers when they're busy. So its cache can be cleaned as a
+# whole, inside that builder, and nothing of another project's builds is ever
+# touched: Docker's built-in builder, whose cache every project on the server
+# shares, is used only when this one can't be.
+#
+# Its settings are kept in .buildx here (BUILDX_CONFIG), not in the ~/.docker
+# of whoever runs this, so it isn't among the builders anyone else sees and
+# never becomes theirs.
+
+bx() { BUILDX_CONFIG="$ROOT/.buildx" docker buildx "$@"; }
+
+builder_exists() { bx inspect "$BUILDER" >/dev/null 2>&1; }
+builder_running() { [[ "$(docker container inspect -f '{{.State.Running}}' "$BUILDER_CONTAINER" 2>/dev/null)" == true ]]; }
+builder_stop() { bx stop "$BUILDER" >/dev/null 2>&1 || true; }
+
+builder_ready() { # makes the builder if there's none, and starts it; 1 if it can't be
+  docker buildx version >/dev/null 2>&1 || return 1
+  mkdir -p "$ROOT/.buildx"
+  if ! builder_exists; then
+    # Uninstalling removes BuildKit's image only if this project brought it.
+    if [[ -f "$ENV_FILE" ]] && ! docker image inspect "$BUILDKIT_IMAGE" >/dev/null 2>&1; then
+      env_set BUILDKIT_IMAGE_PULLED 1
+    fi
+    bx create --name "$BUILDER" --driver docker-container --driver-opt "image=$BUILDKIT_IMAGE" \
+      --driver-opt memory=2g --driver-opt cpu-shares=512 >/dev/null 2>&1 ||
+      bx create --name "$BUILDER" --driver docker-container --driver-opt "image=$BUILDKIT_IMAGE" >/dev/null 2>&1 ||
+      return 1
+  fi
+  bx inspect --bootstrap "$BUILDER" >/dev/null 2>&1 && return 0
+  # A buildx too old for the limits: make it again without them.
+  bx rm "$BUILDER" >/dev/null 2>&1 || true
+  bx create --name "$BUILDER" --driver docker-container --driver-opt "image=$BUILDKIT_IMAGE" >/dev/null 2>&1 &&
+    bx inspect --bootstrap "$BUILDER" >/dev/null 2>&1
+}
+
+builder_remove() { # the builder, its container and its cache (uninstall)
+  if builder_exists; then bx rm "$BUILDER" >/dev/null 2>&1 || true; fi
+  # Left by a builder whose settings are gone: by their own names only.
+  if docker container inspect "$BUILDER_CONTAINER" >/dev/null 2>&1; then docker rm -f "$BUILDER_CONTAINER" >/dev/null; fi
+  if docker volume inspect "$BUILDER_VOLUME" >/dev/null 2>&1; then docker volume rm "$BUILDER_VOLUME" >/dev/null; fi
+  rm -rf "$ROOT/.buildx"
+}
+
+# Labels as Compose gives the images it builds, so old ones are known as ours.
+build_one() { # build_one SERVICE IMAGE [DOCKERFILE] CONTEXT
+  local service=$1 image=$2 file=() context
+  if (($# == 4)); then file=(-f "$3"); context=$4; else context=$3; fi
+  BUILDX_NO_DEFAULT_ATTESTATIONS=1 bx build --builder "$BUILDER" --load \
+    --label "com.docker.compose.project=$PROJECT" --label "com.docker.compose.service=$service" \
+    -t "$image" "${file[@]}" "$context"
+}
+
+build_images() { # the app's and the TURN server's images (docker-compose.yml builds the same)
+  local started; started=$(date +%s)
+  if builder_ready; then
+    if build_one app "$IMAGE" "$ROOT" && build_one turn "$TURN_IMAGE" "$ROOT/deploy/turn.Dockerfile" "$ROOT/deploy"; then
+      [[ ! -f "$ENV_FILE" ]] || env_set BUILT_AT "$started"
+      cache_trim "$started"
+      builder_stop
+      images_trim
+      return 0
+    fi
+    builder_stop
+    warn "This project's own builder couldn't build the images (above). Building them with Docker's built-in builder instead; its cache is shared with other projects, so 'sudo ./yourfile clean' can't clear what it leaves."
+  else
+    warn "This project's own builder couldn't be started (it needs docker buildx, and BuildKit's image from Docker Hub). Building with Docker's built-in builder instead; its cache is shared with other projects, so 'sudo ./yourfile clean' can't clear what it leaves."
+  fi
+  compose build
+}
+
+# What of the builder's cache can go: records last used before SINCE (the
+# newest build's start, epoch seconds; empty: an hour before the last record
+# was used), not in use, and that nothing which stays is built on. Read with
+# BuildKit's own tool in the builder, so the times and sizes are exact.
+# Prints "since EPOCH", "keep COUNT BYTES", "drop COUNT BYTES", then a "gone
+# ID" line for each record that can go. The builder has to be running.
+cache_plan() { # cache_plan [SINCE]
+  docker exec "$BUILDER_CONTAINER" buildctl du --format '{{json .}}' | python3 -c '
+import json, sys, datetime as dt
+def when(s):
+    s = s.rstrip("Z")
+    if "." in s:
+        head, frac = s.split(".", 1)
+        s = head + "." + frac[:6]
+    return dt.datetime.fromisoformat(s).replace(tzinfo=dt.timezone.utc).timestamp()
+records = json.load(sys.stdin) or []
+used = {r["id"]: when(r.get("lastUsedAt") or r["createdAt"]) for r in records}
+since = float(sys.argv[1]) if sys.argv[1] else (max(used.values(), default=0) - 3600)
+drop = {r["id"] for r in records if not r.get("inUse") and used[r["id"]] < since}
+by_id = {r["id"]: r for r in records}
+keep = [r["id"] for r in records if r["id"] not in drop]
+while keep:
+    parents = [p for k in keep for p in (by_id[k].get("parents") or []) if p in drop]
+    drop.difference_update(parents)
+    keep = parents
+size = lambda ids: sum(by_id[i].get("size") or 0 for i in ids)
+kept = [i for i in by_id if i not in drop]
+print("since %d" % since)
+print("keep %d %d" % (len(kept), size(kept)))
+print("drop %d %d" % (len(drop), size(drop)))
+for i in sorted(drop):
+    print("gone " + i)
+' "${1:-}"
+}
+
+cache_prune() { # cache_prune ID...: removes these records, each by its own id; prints "COUNT BYTES"
+  local left=("$@") gone round count=0 size=0 out
+  # Inside this project's builder, so only its cache can be reached, and one
+  # record at a time. One that something else was built on goes only after
+  # that, so in a later round.
+  for round in 1 2 3 4 5 6 7 8 9 10; do
+    ((${#left[@]})) || break
+    out=$(docker exec "$BUILDER_CONTAINER" sh -c 'for id; do buildctl prune --filter "id==$id" --format "{{json .}}"; done' sh "${left[@]}" | python3 -c '
+import json, sys
+gone = []
+for line in sys.stdin:
+    line = line.strip()
+    if line:
+        d = json.loads(line)
+        if d:
+            gone += d if isinstance(d, list) else [d]
+print(len(gone), sum(r.get("size") or 0 for r in gone))
+for r in gone:
+    print(r["id"])
+')
+    gone=$(sed -n '2,$p' <<<"$out")
+    read -r n bytes <<<"$out"
+    ((n > 0)) || break
+    count=$((count + n)) size=$((size + bytes))
+    mapfile -t left < <(comm -23 <(printf '%s\n' "${left[@]}" | sort) <(sort <<<"$gone"))
+  done
+  : "$round"
+  echo "$count $size"
+}
+
+cache_trim() { # cache_trim SINCE: after a build, only what that build used stays
+  local ids got
+  ids=$(cache_plan "$1" 2>/dev/null | sed -n 's/^gone //p') || return 0
+  [[ -n "$ids" ]] || return 0
+  # shellcheck disable=SC2086 # ids, one per line
+  got=$(cache_prune $ids 2>/dev/null) || return 0
+  [[ "${got%% *}" == 0 ]] || ok "Build cache of older builds removed: ${got%% *} records, $(bytes "${got#* }")"
+}
+
+old_images() { # images this project built that no tag points at any more
+  docker images -q --no-trunc --filter dangling=true --filter "label=com.docker.compose.project=$PROJECT" 2>/dev/null | sort -u
+}
+
+images_trim() { # removes them, by their own ids; one a container still uses stays
+  local id n=0 size=0 s
+  for id in $(old_images); do
+    s=$(docker image inspect -f '{{.Size}}' "$id" 2>/dev/null || echo 0)
+    if docker image rm "$id" >/dev/null 2>&1; then n=$((n + 1)) size=$((size + s)); fi
+  done
+  ((n == 0)) || ok "Old images of this project removed: $n, $(bytes "$size")"
+}
+
+bytes() { numfmt --to=si --suffix=B --format=%.1f "$1" 2>/dev/null | sed 's/\.0B$/B/' || printf '%s bytes' "$1"; }
+
+cache_size() { # bytes in the builder's volume, read where Docker keeps it (0: there's none)
+  local dir
+  dir=$(docker volume inspect -f '{{.Mountpoint}}' "$BUILDER_VOLUME" 2>/dev/null) || { echo 0; return; }
+  du -sb "$dir" 2>/dev/null | cut -f1 || echo 0
+}
+
+cmd_clean() {
+  need_root "$@"
+  [[ -f "$ENV_FILE" ]] || die "Not installed (no settings found in $ROOT)."
+  local was_running=0 plan since keep drop imgs id n=0 size=0 s
+  step "This project's build cache"
+  if builder_exists || docker volume inspect "$BUILDER_VOLUME" >/dev/null 2>&1; then
+    ! builder_running || was_running=1
+    builder_ready || die "This project's builder couldn't be started. Nothing was changed. See: sudo ./yourfile doctor"
+    plan=$(cache_plan "$(env_get BUILT_AT)")
+    since=$(sed -n 's/^since //p' <<<"$plan") keep=$(sed -n 's/^keep //p' <<<"$plan") drop=$(sed -n 's/^drop //p' <<<"$plan")
+    info "In this project's own builder ($BUILDER): ${keep%% *} records, $(bytes "${keep#* }"), are the newest build's (since $(date -d "@$since" '+%Y-%m-%d %H:%M')), which the next update starts from: they stay."
+    if [[ "${drop%% *}" == 0 ]]; then
+      info "Nothing older to remove."
+    else
+      info "${drop%% *} records, $(bytes "${drop#* }"), are from older builds: they can go."
+    fi
+  else
+    info "This project's builds have no cache of their own yet: the next update (sudo ./yourfile update) makes one."
+    drop="0 0"
+  fi
+  imgs=$(old_images)
+  for id in $imgs; do
+    s=$(docker image inspect -f '{{.Size}}' "$id" 2>/dev/null || echo 0)
+    n=$((n + 1)) size=$((size + s))
+  done
+  ((n == 0)) || info "$n old image(s) of this project, $(bytes "$size"), that no tag points at any more: they can go."
+  note "Builds before 0.17.3 used Docker's built-in builder, whose cache other projects share. This command never touches that cache."
+
+  if [[ "${drop%% *}" == 0 && $n == 0 ]]; then
+    ((was_running)) || builder_stop
+    printf '\n%s✔ Nothing to clean.%s\n' "$GREEN" "$N"
+    return 0
+  fi
+  if ! ((ASSUME_YES)); then
+    ((was_running)) || builder_stop
+    printf '\nNothing was changed. To remove it: sudo ./yourfile clean --yes\n'
+    return 0
+  fi
+
+  step "Removing"
+  local got freed=0
+  if [[ "${drop%% *}" != 0 ]]; then
+    plan=$(cache_plan "$since")
+    # shellcheck disable=SC2046 # ids, one per line
+    got=$(cache_prune $(sed -n 's/^gone //p' <<<"$plan"))
+    freed=${got#* }
+    ok "Build cache of older builds removed: ${got%% *} records, $(bytes "$freed")"
+  fi
+  if ((n > 0)); then
+    local gone=0 gone_size=0
+    for id in $imgs; do
+      s=$(docker image inspect -f '{{.Size}}' "$id" 2>/dev/null || echo 0)
+      if docker image rm "$id" >/dev/null 2>&1; then gone=$((gone + 1)) gone_size=$((gone_size + s)); fi
+    done
+    freed=$((freed + gone_size))
+    ok "Old images removed: $gone, $(bytes "$gone_size")$( ((gone < n)) && echo " ($((n - gone)) still used by a container, so kept)")"
+  fi
+  plan=$(cache_plan "$since")
+  keep=$(sed -n 's/^keep //p' <<<"$plan")
+  ((was_running)) || builder_stop
+  printf '\n%s✔ Freed %s. Left: %s records, %s, the newest build'"'"'s cache.%s\n' "$GREEN" "$(bytes "$freed")" "${keep%% *}" "$(bytes "${keep#* }")" "$N"
+}
+
 # --------------------------------------------------------------- install ----
 
 cmd_install() {
@@ -1171,6 +1414,9 @@ Then run the install again."
   else
     info "  • no UDP guard (needs nft and systemd)"
   fi
+  info "  • build the app with a Docker builder of its own ($BUILDER): a BuildKit container that runs"
+  info "    only while it builds (at most 2 GB of memory), with its cache in a volume of its own, so"
+  info "    'sudo ./yourfile clean' clears it without touching other projects' build cache"
   info "Other containers, sites and firewall rules are not touched."
   ask_yes "Go ahead?" || die "Stopped. Nothing was changed."
 
@@ -1190,7 +1436,8 @@ Then run the install again."
   ok "Settings saved"
 
   info "Building and starting the containers. The first build takes a few minutes…"
-  compose up -d --build
+  build_images || install_failed "The images couldn't be built (see above)."
+  compose up -d
   wait_healthy "$app_port" 90 || install_failed "The app didn't come up. Its last log lines:
 $(compose logs --tail 12 app 2>&1 | sed 's/^/    /')"
   ok "App is running"
@@ -1333,12 +1580,14 @@ cmd_update() {
   local turn_before turn_after p2p_before p2p_after
   turn_before=$(compose ps -q turn 2>/dev/null || true)
   p2p_before=$(compose --profile p2p ps -q p2p 2>/dev/null || true)
+  # Built while the running version keeps serving; only then restarted.
+  build_images || die "The new version couldn't be built (above). The running version was left as it was."
   if turn_network_old; then
     bridge_free || die "A network interface called $GUARD_BRIDGE already exists, and it isn't this project's. The TURN container's bridge needs that name; nothing was changed."
     info "The TURN network gets a fixed bridge name ($GUARD_BRIDGE), so this project's containers and networks are made again (a few seconds' pause)."
     compose down
   fi
-  compose up -d --build
+  compose up -d
   wait_healthy "$port" 90 || die "The new version didn't come up. See: sudo ./yourfile logs"
   ok "App is running"
   # coturn reads its config files only when it starts, and Compose doesn't
@@ -1416,7 +1665,7 @@ cmd_uninstall() {
   site=$(env_get NGINX_SITE)
   link=$(env_get NGINX_LINK)
   fw=$(env_get FIREWALL)
-  info "This removes yourfile.here's containers, its nginx site, its UDP guard${fw:+ and its firewall ports}."
+  info "This removes yourfile.here's containers, its builder and build cache, its nginx site, its UDP guard${fw:+ and its firewall ports}."
   info "Other apps are not touched.$( ((PURGE)) && echo ' Settings (.env) are deleted too.')"
   ask_yes "Uninstall?" || die "Stopped. Nothing was changed."
 
@@ -1426,6 +1675,11 @@ cmd_uninstall() {
   # The relay for apps' image is public: only if this project brought it here.
   [[ "$(env_get P2P_IMAGE_PULLED)" != 1 ]] || docker image rm "$(p2p_image)" >/dev/null 2>&1 || true
   ok "Containers removed"
+  for id in $(old_images); do docker image rm "$id" >/dev/null 2>&1 || true; done
+  builder_remove
+  # BuildKit's image only if this project brought it (and no other builder runs on it).
+  [[ "$(env_get BUILDKIT_IMAGE_PULLED)" != 1 ]] || docker image rm "$BUILDKIT_IMAGE" >/dev/null 2>&1 || true
+  ok "This project's builder and its build cache removed"
   if [[ -f "$GUARD_FILE" ]] || guard_loaded; then
     guard_remove
     ok "UDP guard removed ($GUARD_UNIT and the nftables table)"
@@ -1649,6 +1903,15 @@ cmd_doctor() {
   given=$(app_config "$port")
 
   if docker info >/dev/null 2>&1; then ok "Docker is running"; else problem "Docker isn't running." "sudo systemctl start docker"; fi
+  local cache; cache=$(cache_size)
+  if ((cache > CACHE_LARGE)); then
+    warn "This project's build cache is $(bytes "$cache"): more than its newest build needs."
+    info "    ${DIM}clean:${N} sudo ./yourfile clean"
+  elif builder_exists; then
+    ok "Build cache: $(bytes "$cache"), in this project's own builder ($BUILDER)"
+  else
+    note "This project's builds have no cache of their own yet: the next update makes one (its own builder)."
+  fi
   local health refused
   if health=$(curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/healthz" 2>/dev/null); then
     ok "App is up on 127.0.0.1:$port"
@@ -1831,6 +2094,7 @@ main() {
     status) cmd_status "$cmd" "$@" ;;
     logs) cmd_logs "$cmd" "$@" ;;
     doctor) cmd_doctor "$cmd" "$@" ;;
+    clean) cmd_clean "$cmd" "$@" ;;
     https) cmd_https "$cmd" "$@" ;;
     p2p)
       case ${sub:-on} in
@@ -1840,7 +2104,7 @@ main() {
       esac
       ;;
     version | --version) echo "yourfile.here $(cat "$ROOT/VERSION")" ;;
-    help | --help | -h) sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//' ;;
+    help | --help | -h) sed -n '3,24p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "Unknown command '$cmd'. Run: ./yourfile help" ;;
   esac
 }

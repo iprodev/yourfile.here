@@ -6,3 +6,4 @@ server/public/*
 .env
 app
 protocol
+.buildx

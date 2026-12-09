@@ -29,13 +29,15 @@ This project owns only:
 - one nginx site file for `yourfile.here` (and its `sites-enabled` symlink)
 - firewall allow rules for the TURN ports (both relays) and, once it's on, the relay for apps' two ports, if a firewall is active
 - the nftables table `inet yourfile_here` (the UDP guard, `deploy/udp-guard.nft`: drops UDP leaving `yf-turn` that is fragmented or larger than 1500 bytes) and the systemd unit `yourfile-here-firewall.service` that loads it at boot (`/etc/systemd/system/yourfile-here-firewall.service`)
-- this repository directory and its `.env`
+- its own Docker builder `yourfile-here` (a buildx builder with the docker-container driver, kept in `.buildx/` in this directory, not in anyone's `~/.docker`, so it isn't among the builders others see and never becomes their default): its container `buildx_buildkit_yourfile-here0`, which runs only while it builds (at most 2 GB of memory, lower CPU priority than other containers), its volume `buildx_buildkit_yourfile-here0_state` (this project's build cache), and the image `moby/buildkit` at the build `yourfile` pins (uninstalling removes it only if this project brought it to the server)
+- this repository directory (with `.buildx/`) and its `.env`
 
 Everything else on the server belongs to someone else. Never stop, restart, remove or edit other containers, images, volumes, networks, systemd services, nginx files or firewall rules, or other nftables tables (only ever `nft ... table inet yourfile_here`, never `nft flush ruleset`).
 
 Never run:
 
 - `docker system prune`, `docker volume prune`, `docker network prune`, `docker image prune -a`, or any `docker rm`/`docker stop` that could match other containers
+- `docker builder prune` or `docker buildx prune` on Docker's built-in builder (its cache is every project's): this project's build cache is in its own builder, and `sudo ./yourfile clean` is the way to clear it
 - `systemctl restart nginx` or `systemctl stop nginx` (use `nginx -t`, then a reload)
 - `ufw reset`, `ufw enable` on a server where ufw is inactive, `iptables -F`, or anything that rewrites existing rules
 - `apt upgrade`/`apt full-upgrade`, or upgrades of Docker or nginx: they can restart services
@@ -73,7 +75,8 @@ Check in particular:
 - **3479 udp and 49300-49499 udp** (the relay for transfers' extra connections, "lanes": a second coturn in the TURN container). If taken, pick another free port and a free range of up to 200 ports (`TURN_LANE_PORT`, `TURN_LANE_MIN_PORT`, `TURN_LANE_MAX_PORT`); Docker runs a process of about 1.7 MB per published port.
 - **3340 tcp and 7842 udp** (the relay for apps; only once the owner turns it on). `sudo ./yourfile p2p` picks free ones in 3340-3350 (TCP) and 7842-7850 (UDP) itself.
 - **nginx**: no existing `server_name yourfile.here`; whether the server uses `sites-available`/`sites-enabled` or `conf.d`; no other `upstream yourfile_app`, `$yourfile_connection` map, `$yourfile_via_cloudflare` geo, or `yourfile_site`/`yourfile_visitor` connection zones (the site file declares these at the http level); `worker_processes` and `worker_connections`, which set this site's connection limit.
-- **Memory**: the containers are capped at 256 MB each, and the first `docker compose build` needs roughly 1-2 GB while it runs.
+- **Memory**: the containers are capped at 256 MB each, and the first build needs roughly 1-2 GB while it runs (this project's builder is capped at 2 GB).
+- **Docker buildx**: `docker buildx version` works (Docker's own plugin), so the project builds with a builder of its own; without it, the installer builds with Docker's built-in builder and says that its cache is then shared.
 - **DNS**: `turn.yourfile.here` should resolve to this server's public IP (DNS only in Cloudflare). `yourfile.here` should resolve to Cloudflare addresses (proxied, SSL mode Flexible).
 
 Then present the plan: the exact files, ports and rules you will add. Wait for approval.
@@ -88,9 +91,14 @@ Then present the plan: the exact files, ports and rules you will add. Wait for a
    sed -i "s/^TURN_SECRET=.*/TURN_SECRET=$(openssl rand -hex 32)/" .env
    ```
    Set `APP_PORT`, `TURN_MIN_PORT`, `TURN_MAX_PORT`, `TURN_LANE_PORT`, `TURN_LANE_MIN_PORT` and `TURN_LANE_MAX_PORT` in `.env` if Phase 1 found conflicts. `ANDROID_APP_FINGERPRINTS` is optional: the owner gives it (the Android app's signing certificate, not a secret) when links should open in the app.
-3. **Containers** (Compose only touches this project):
+3. **Containers** (Compose only touches this project). Build with this project's own builder, as the installer does, so its cache isn't mixed into everyone's (`docker-compose.yml` builds the same two images):
    ```sh
-   sudo docker compose build
+   export BUILDX_CONFIG="$PWD/.buildx"
+   sudo -E docker buildx create --name yourfile-here --driver docker-container --driver-opt memory=2g --driver-opt cpu-shares=512 \
+     --driver-opt image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c   # the image `yourfile` pins (BUILDKIT_IMAGE)
+   sudo -E docker buildx build --builder yourfile-here --load -t yourfile-here:latest --label com.docker.compose.project=yourfile-here .
+   sudo -E docker buildx build --builder yourfile-here --load -t yourfile-here-turn:latest --label com.docker.compose.project=yourfile-here -f deploy/turn.Dockerfile deploy
+   sudo -E docker buildx stop yourfile-here
    sudo docker compose up -d
    sudo docker compose ps          # app becomes "healthy"
    curl -s http://127.0.0.1:${APP_PORT:-8080}/healthz
@@ -128,10 +136,12 @@ From a machine with Chrome, `FORCE_RELAY=1 BASE_URL=https://yourfile.here npm --
 
 ### Rollback
 
-`sudo ./yourfile uninstall` removes the containers, the nginx site (then tests and reloads nginx), the UDP guard and the firewall rules recorded in `.env`. By hand:
+`sudo ./yourfile uninstall` removes the containers, this project's builder and its build cache, the nginx site (then tests and reloads nginx), the UDP guard and the firewall rules recorded in `.env`. By hand:
 
 ```sh
 sudo docker compose down
+sudo BUILDX_CONFIG="$PWD/.buildx" docker buildx rm yourfile-here   # its container and its cache (volume) too
+sudo docker image rm moby/buildkit:v0.35.1   # only if BUILDKIT_IMAGE_PULLED=1 in .env (this project brought it)
 sudo rm /etc/nginx/sites-enabled/yourfile.here /etc/nginx/sites-available/yourfile.here
 sudo nginx -t && sudo systemctl reload nginx
 sudo systemctl disable --now yourfile-here-firewall.service    # also deletes table inet yourfile_here
@@ -164,6 +174,14 @@ sudo ufw delete allow 3340/tcp; sudo ufw delete allow 7842/udp     # the ports i
 ### Updating
 
 `sudo ./yourfile update` pulls, rebuilds and restarts only this project, and re-renders the nginx site from the template (keeping the old one if `nginx -t` fails). On an install from before 0.6.0 it first picks free ports for the lanes' relay, saves them in `.env` and, if a firewall is active, allows them (recorded for uninstall).
+
+It builds the new version with this project's own builder while the old one keeps running, and restarts the containers only once that worked. After a successful build it keeps only that build's cache (the next update starts from it: the web app's and the server's dependencies, the base images) and removes the rest of this project's cache, and this project's old images that no tag points at any more, each by its own id. If the builder can't be started (no buildx, or BuildKit's image can't be pulled) or fails to build, it builds with Docker's built-in builder instead and says so: that cache is shared, and nothing of this project cleans it.
+
+### Cleaning the build cache
+
+`sudo ./yourfile clean` shows what of this project's build cache and old images can go: everything but the newest build's cache, which the next update starts from. Without `--yes` it changes nothing (and says so); with `--yes` it removes that and reports what it freed and what it left. Run it without `--yes` first and show the owner what it would remove. It reads the cache with BuildKit's own tool in this project's builder and removes each record by its id there, so nothing outside that builder can be reached. `sudo ./yourfile doctor` shows the cache's size, and says when it's larger than 5 GB.
+
+Builds before 0.17.3 used Docker's built-in builder, whose cache every project on the server shares; `clean` never touches it. What those builds left there can only be told apart from other projects' cache by its descriptions, which aren't reliable (BuildKit reuses records across builds and overwrites them), so clear it only by hand, with the owner, one id at a time (`docker builder prune -f --filter id=<id>`), or leave it to Docker's own garbage collection.
 
 ## Changing the code
 
