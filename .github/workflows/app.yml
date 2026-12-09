@@ -260,28 +260,41 @@ jobs:
   # The app for a computer, built on each kind. Nobody is there to try it, so
   # the job starts it and looks that it's still up a while later; a picture of
   # the screen then is kept beside the build.
+  #
+  # The command-line app (tool/build-cli.sh) is built on the same machine, so
+  # a system's release needs one runner (Macs with Apple silicon can be scarce
+  # on GitHub): on Linux, its static programs for four kinds of processor,
+  # each started (under QEMU where it isn't this one); on a Mac, one for both
+  # kinds; on Windows, for Intel/AMD and for Arm.
   desktop:
     name: ${{ matrix.name }} build
     needs: inputs
     if: needs.inputs.outputs.built != 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+    timeout-minutes: 100
     env:
       VERSION: ${{ needs.inputs.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: Linux, os: ubuntu-latest, arch: x64, part: linux-x64, package: linux-x64.tar.gz }
+          - { name: Linux, os: ubuntu-latest, arch: x64, part: linux-x64, package: linux-x64.tar.gz, cli: linux }
           - { name: Linux arm64, os: ubuntu-24.04-arm, arch: arm64, part: linux-arm64, package: linux-arm64.tar.gz }
-          - { name: Windows, os: windows-latest, arch: x64, part: windows-x64, package: windows-x64-setup.exe }
+          - { name: Windows, os: windows-latest, arch: x64, part: windows-x64, package: windows-x64-setup.exe, cli: windows }
           - { name: Windows arm64, os: windows-11-arm, arch: arm64, part: windows-arm64, package: windows-arm64-setup.exe }
-          - { name: macOS, os: macos-latest, part: macos, package: macos.dmg }
+          - { name: macOS, os: macos-latest, part: macos, package: macos.dmg, cli: macos }
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+
+      # The command-line app's build (app/target), kept between runs.
+      - uses: Swatinem/rust-cache@v2
+        if: matrix.cli
+        with:
+          workspaces: app
+          key: cli-${{ matrix.cli }}
 
       - uses: subosito/flutter-action@v2
         if: matrix.os != 'windows-11-arm' && matrix.os != 'ubuntu-24.04-arm'
@@ -511,75 +524,28 @@ jobs:
           if (Test-Path $entry) { throw "Uninstalling left the Start menu entry." }
           if (Test-Path $sendTo) { throw "Uninstalling left the Send to entry." }
 
-      # What a release publishes: for Linux, the folder to unpack, the package
-      # and the AppImage.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-${{ needs.inputs.outputs.fingerprint }}-${{ matrix.part }}
-          path: |
-            app/ui/build/desktop/yourfile.here-${{ env.VERSION }}-${{ matrix.package }}
-            app/ui/build/desktop/yourfile.here-${{ env.VERSION }}-*.deb
-            app/ui/build/desktop/yourfile.here-${{ env.VERSION }}-*.AppImage
-          retention-days: 90
-          compression-level: 0
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screen-${{ matrix.part }}
-          path: app/ui/build/desktop/screen.png
-          retention-days: 14
-          if-no-files-found: ignore
-
-  # The command-line app for each kind of computer a release has it for
-  # (tool/build-cli.sh), each started once: Linux's static programs on four
-  # kinds of processor (under QEMU where it isn't this one), one for both
-  # kinds of Mac, and Windows on Intel/AMD and on Arm.
-  cli:
-    name: Command line (${{ matrix.system }})
-    needs: inputs
-    if: needs.inputs.outputs.built != 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    env:
-      VERSION: ${{ needs.inputs.outputs.version }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { system: linux, os: ubuntu-latest }
-          - { system: macos, os: macos-latest }
-          - { system: windows, os: windows-latest }
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: app
-          key: cli-${{ matrix.system }}
-
+      # The command-line app.
       - uses: mlugg/setup-zig@v2
-        if: matrix.system == 'linux'
+        if: matrix.cli == 'linux'
         with:
           version: 0.14.1
 
       - uses: taiki-e/install-action@v2
-        if: matrix.system == 'linux'
+        if: matrix.cli == 'linux'
         with:
           tool: cargo-zigbuild
 
-      - name: Build
+      - name: Build the command-line app
+        if: matrix.cli
         env:
-          SYSTEM: ${{ matrix.system }}
+          SYSTEM: ${{ matrix.cli }}
         run: app/tool/build-cli.sh "$SYSTEM" "$VERSION"
 
-      - name: Each one starts
+      - name: Each command-line app starts
+        if: matrix.cli
         working-directory: app/target/cli
         env:
-          SYSTEM: ${{ matrix.system }}
+          SYSTEM: ${{ matrix.cli }}
         run: |
           version=$VERSION
           says() {
@@ -613,11 +579,31 @@ jobs:
               ;;
           esac
 
-      # What a release publishes.
       - uses: actions/upload-artifact@v4
+        if: matrix.cli
         with:
-          name: release-${{ needs.inputs.outputs.fingerprint }}-cli-${{ matrix.system }}
+          name: release-${{ needs.inputs.outputs.fingerprint }}-cli-${{ matrix.cli }}
           path: app/target/cli/yourfile.here-cli-${{ env.VERSION }}-*
           retention-days: 90
           compression-level: 0
           if-no-files-found: error
+
+      # What a release publishes: for Linux, the folder to unpack, the package
+      # and the AppImage.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ needs.inputs.outputs.fingerprint }}-${{ matrix.part }}
+          path: |
+            app/ui/build/desktop/yourfile.here-${{ env.VERSION }}-${{ matrix.package }}
+            app/ui/build/desktop/yourfile.here-${{ env.VERSION }}-*.deb
+            app/ui/build/desktop/yourfile.here-${{ env.VERSION }}-*.AppImage
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screen-${{ matrix.part }}
+          path: app/ui/build/desktop/screen.png
+          retention-days: 14
+          if-no-files-found: ignore
