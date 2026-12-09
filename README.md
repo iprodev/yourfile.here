@@ -207,7 +207,8 @@ Run these from the folder you cloned the repository into: `cd /opt/yourfile.here
 | `sudo ./yourfile update` | Gets the newest version and restarts only this app. Links that are open at that moment stop working, so update when nobody is sending. Open and installed apps then switch to the new version by themselves (see [Updates](#updates)). |
 | `sudo ./yourfile logs` | Shows what the app is doing. Press **Ctrl+C** to stop watching. |
 | `sudo ./yourfile p2p` | Turns on the relay for apps. The phone and desktop apps send to each other over a connection of their own, faster than a browser's on long or lossy paths; when two of them are on different networks, this relay introduces them so they can connect directly, and carries their connection when they can't (encrypted end to end, like everything else). Shows its plan and asks first. `sudo ./yourfile p2p off` turns it off again. To check it from outside your server, run the **Live check** workflow on GitHub (Actions → Live check). |
-| `sudo ./yourfile uninstall` | Removes the app, its nginx site, its UDP guard and its firewall rules. Your settings are kept in case you reinstall. |
+| `sudo ./yourfile clean` | Shows how much of this app's build cache and old images can go: everything but the newest build's, which the next update starts from. Changes nothing until you add `--yes`, then removes it and says how much it freed. Updates already do this after each build; other projects' build cache on the server is never touched. |
+| `sudo ./yourfile uninstall` | Removes the app, its builder and build cache, its nginx site, its UDP guard and its firewall rules. Your settings are kept in case you reinstall. |
 | `sudo ./yourfile uninstall --purge` | The same, and also deletes the settings |
 | `./yourfile version` | Shows the installed version |
 

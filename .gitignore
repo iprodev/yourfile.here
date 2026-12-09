@@ -7,3 +7,5 @@ node_modules/
 .env
 /server/server
 /app/target/
+# This project's own Docker builder (../yourfile: build cache).
+/.buildx/

@@ -61,7 +61,7 @@ jobs:
         run: make test
 
       - name: Lint the installer
-        run: shellcheck -S warning yourfile deploy/turn-entrypoint.sh deploy/check-doctor.sh .github/tested-builds.sh app/ui/tool/both-macs.sh
+        run: shellcheck -S warning yourfile deploy/turn-entrypoint.sh deploy/check-doctor.sh deploy/check-clean.sh .github/tested-builds.sh app/ui/tool/both-macs.sh
 
       # A new suite in web/package.json's e2e script needs a job below too.
       - name: Every end-to-end suite has a job
@@ -156,6 +156,22 @@ jobs:
 
   # The app's core (app/), against the same protocol vectors the web app's
   # unit tests make (protocol/vectors/).
+  # The installer's build cache (yourfile: "build cache"), on a runner of its
+  # own: with another project's cache in Docker's built-in builder and in a
+  # builder of its own, this project's images are built as install and update
+  # build them, `clean` says what it would remove and changes nothing, `clean
+  # --yes` removes only this project's older cache and images, the next
+  # update starts from what it kept, and uninstall removes the builder; the
+  # other project's cache and image are all there at the end.
+  build-cache:
+    name: Build cache (yourfile clean)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Only this project's build cache is cleaned
+        run: deploy/check-clean.sh
+
   core:
     name: App core
     runs-on: ubuntu-latest
