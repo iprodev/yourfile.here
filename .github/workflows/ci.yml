@@ -92,6 +92,9 @@ jobs:
       # as nobody with no capabilities, keeps the secret off every command
       # line and out of their environment, and each hands out a relay session
       # for a credential signed with that secret (and none for one that isn't).
+      # Each answers one address's requests without credentials only up to
+      # its limit a second (unauthorized-ratelimit-rps), so it can't be used
+      # to flood a forged sender, and answers again the next second.
       - name: TURN container
         run: |
           docker build -q -t yourfile-here-turn:test -f deploy/turn.Dockerfile deploy
@@ -152,6 +155,32 @@ jobs:
             [[ $(python3 turn_auth.py ci-secret-7f3a $port) == allocated ]]
             [[ $(python3 turn_auth.py not-the-secret $port) == "refused 401" ]]
           done
+          cat >turn_flood.py <<'PY'
+          import os, socket, struct, sys
+          s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(1)
+          udp = struct.pack("!HH", 0x0019, 4) + bytes([17, 0, 0, 0])
+          for _ in range(300):
+              s.sendto(struct.pack("!HHI", 3, len(udp), 0x2112A442) + os.urandom(12) + udp, ("127.0.0.1", int(sys.argv[1])))
+          answered = 0
+          try:
+              while True:
+                  s.recvfrom(4096); answered += 1
+          except socket.timeout:
+              pass
+          print(answered)
+          PY
+          rps=$(sed -n 's/^unauthorized-ratelimit-rps=//p' deploy/turnserver.conf)
+          [[ "$rps" =~ ^[0-9]+$ ]]
+          for port in 3478 3479; do
+            sleep 1.1
+            answered=$(python3 turn_flood.py $port)
+            echo "port $port: 300 requests without credentials at once, $answered answered (limit $rps a second)"
+            # The burst may span the start of a second: two seconds' worth at most.
+            ((answered > 0 && answered <= 2 * rps))
+            sleep 1.1
+            [[ $(python3 turn_auth.py ci-secret-7f3a $port) == allocated ]]
+          done
+          docker logs turn-test 2>&1 | grep -q "401 rate-limit exceeded"
           docker rm -f turn-test
 
   # The app's core (app/), against the same protocol vectors the web app's
